@@ -1,11 +1,12 @@
 package main
 
 // clifr tui: a recording's window in the terminal. A timeline of the system
-// (CPU, memory, load, I/O pressure as sparklines; OOM kills as marks), a
-// cursor moved sample by sample, and a pane with a command's reconstruction
-// at the cursor. The recording is opened once and every pane is rendered
-// in this process by the same code as the command line (runCtx, the tools'
-// prepare), written through the same terminal filter.
+// (CPU, memory, load, I/O pressure, processes, forks as sparklines; OOM
+// kills as marks), a cursor moved sample by sample, and a pane with a
+// command's reconstruction at the cursor. The recording is opened once and
+// every pane is rendered in this process by the same code as the command
+// line (runCtx, the tools' prepare), written through the same terminal
+// filter.
 
 import (
 	"bytes"
@@ -66,11 +67,15 @@ type tuiPane struct {
 // tuiDefaultSpan is the window without --since: the last hour.
 const tuiDefaultSpan = time.Hour
 
-// tuiPoint is one system sample of the timeline. CPU and PSI are over the
-// interval since the previous sample (-1: unknown, the first one).
+// tuiPoint is one system sample of the timeline. CPU, PSI and forks are over
+// the interval since the previous sample (-1: unknown, the first one). procs
+// is the process count of the last process sample at or before it in the
+// window (-1: none yet): process samples come every --interval, system
+// samples more often.
 type tuiPoint struct {
 	ts                 int64
 	cpu, mem, load, io float64 // percent, percent, load average, percent
+	procs, forks       float64 // processes, forks per second
 }
 
 // tuiMark is an event on the timeline.
@@ -530,24 +535,31 @@ func tuiPoints(db *store.DB, from, to int64) ([]tuiPoint, error) {
 		SELECT s.ts, s.mem_total, s.mem_available, s.load1,
 			COALESCE(CAST(s.psi AS BIGINT), 0), COALESCE(s.psi_io_some, 0),
 			c.user + c.nice + c.system + c.irq + c.softirq + c.steal,
-			c.user + c.nice + c.system + c.idle + c.iowait + c.irq + c.softirq + c.steal
+			c.user + c.nice + c.system + c.idle + c.iowait + c.irq + c.softirq + c.steal,
+			s.forks, COALESCE(m.nproc, -1)
 		FROM sys_samples s JOIN cpu_samples c ON c.ts = s.ts AND c.cpu = -1
-		WHERE s.ts BETWEEN ? AND ? ORDER BY s.ts`, from, to)
+		LEFT JOIN (SELECT ts, max(nproc) nproc FROM samples
+			WHERE skipped = 0 AND nproc > 0 AND ts BETWEEN ?1 AND ?2 GROUP BY ts) m ON m.ts = s.ts
+		WHERE s.ts BETWEEN ?1 AND ?2 ORDER BY s.ts`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []tuiPoint
-	var pts, pbusy, ptotal, pio int64
+	var pts, pbusy, ptotal, pio, pforks int64
+	procs := -1.0
 	for rows.Next() {
-		var ts, memT, memA, load1, psi, io, busy, total int64
-		if err := rows.Scan(&ts, &memT, &memA, &load1, &psi, &io, &busy, &total); err != nil {
+		var ts, memT, memA, load1, psi, io, busy, total, forks, nproc int64
+		if err := rows.Scan(&ts, &memT, &memA, &load1, &psi, &io, &busy, &total, &forks, &nproc); err != nil {
 			return nil, err
 		}
 		if len(out) > 0 && ts == pts {
 			continue
 		}
-		p := tuiPoint{ts: ts, cpu: -1, io: -1, load: float64(load1) / 100}
+		if nproc > 0 {
+			procs = float64(nproc)
+		}
+		p := tuiPoint{ts: ts, cpu: -1, io: -1, load: float64(load1) / 100, procs: procs, forks: -1}
 		if memT > 0 {
 			p.mem = 100 * float64(memT-memA) / float64(memT)
 		}
@@ -558,9 +570,12 @@ func tuiPoints(db *store.DB, from, to int64) ([]tuiPoint, error) {
 			if psi != 0 && ts > pts && io >= pio {
 				p.io = min(100, 100*float64(io-pio)/float64((ts-pts)*1000))
 			}
+			if ts > pts && forks >= pforks { // lower: a reboot
+				p.forks = float64(forks-pforks) * 1000 / float64(ts-pts)
+			}
 		}
 		out = append(out, p)
-		pts, pbusy, ptotal, pio = ts, busy, total, io
+		pts, pbusy, ptotal, pio, pforks = ts, busy, total, io, forks
 	}
 	return out, rows.Err()
 }
@@ -1004,10 +1019,10 @@ func tuiRun(g *globals, db *store.DB, cmd string, w query.Window, diff, covered 
 
 // The fixed lines around the pane.
 const (
-	tuiLabelW = 8 // "PSI io  "
-	tuiValueW = 7 // "  100%"
-	tuiTop    = 9 // header, ruler, 4 graphs, marks, axis, tabs
-	tuiBottom = 2 // event line, keys
+	tuiLabelW = 8  // "PSI io  "
+	tuiValueW = 7  // "  100%"
+	tuiTop    = 11 // header, ruler, 6 graphs, marks, axis, tabs
+	tuiBottom = 2  // event line, keys
 )
 
 // cols is the timeline's width in columns.
@@ -1432,11 +1447,34 @@ func (u *tui) screen() string {
 	ruler[cc] = '▼'
 	line(strings.Repeat(" ", tuiLabelW) + string(ruler))
 
-	maxLoad := 1.0
+	maxLoad, maxForks := 1.0, 1.0
+	minProcs, maxProcs := math.Inf(1), 0.0
 	for _, q := range u.points {
-		maxLoad = max(maxLoad, q.load)
+		maxLoad, maxForks = max(maxLoad, q.load), max(maxForks, q.forks)
+		if q.procs >= 0 {
+			minProcs, maxProcs = min(minProcs, q.procs), max(maxProcs, q.procs)
+		}
 	}
-	// LOAD is relative to the window's highest load: one color, not levels.
+	// PROCS starts at the window's lowest count and spans up to its highest,
+	// at least 10% of the highest or 20 processes: the count barely moves, so
+	// from 0 it would be a flat line, and a few processes would fill it.
+	procsSpan := max(maxProcs-minProcs, maxProcs/10, 20)
+	procsBase := minProcs
+	procsVal := func(q tuiPoint) float64 {
+		if q.procs < 0 {
+			return -1
+		}
+		return q.procs - procsBase
+	}
+	procsNow, forksNow := "-", "-"
+	if p.procs >= 0 {
+		procsNow = fmt.Sprintf("%.0f", p.procs)
+	}
+	if p.forks >= 0 {
+		forksNow = rate(p.forks)
+	}
+	cyan := func(string) string { return tuiCyan }
+	// LOAD, PROCS and FORKS are relative to the window: one color, not levels.
 	graphs := []struct {
 		label string
 		val   func(tuiPoint) float64
@@ -1446,8 +1484,10 @@ func (u *tui) screen() string {
 	}{
 		{"CPU", func(q tuiPoint) float64 { return q.cpu }, 100, pct(p.cpu), levelColor},
 		{"MEM", func(q tuiPoint) float64 { return q.mem }, 100, pct(p.mem), levelColor},
-		{"LOAD", func(q tuiPoint) float64 { return q.load }, maxLoad, fmt.Sprintf("%.2f", p.load), func(string) string { return tuiCyan }},
+		{"LOAD", func(q tuiPoint) float64 { return q.load }, maxLoad, fmt.Sprintf("%.2f", p.load), cyan},
 		{"PSI io", func(q tuiPoint) float64 { return q.io }, 100, pct(p.io), levelColor},
+		{"PROCS", procsVal, procsSpan, procsNow, cyan},
+		{"FORKS", func(q tuiPoint) float64 { return q.forks }, maxForks, forksNow, cyan},
 	}
 	for _, gr := range graphs {
 		cells := u.spark(gr.val, gr.full)
@@ -1636,8 +1676,9 @@ func (u *tui) tuiHelp() []string {
 		"  q              quit",
 		"",
 		"Timeline: CPU busy, memory used (without page cache), the 1-minute load, the",
-		"share of time some task waited for I/O (PSI); each column is a stretch of the",
-		"window, its mean shown; blank: no sample there.",
+		"share of time some task waited for I/O (PSI), the number of processes (from",
+		"the window's lowest to its highest), forks per second; each column is a",
+		"stretch of the window, its mean shown; blank: no sample there.",
 		"",
 		"live · 5m (in the header; 5m: clifrd's flush interval, how often new samples",
 		"come): without --until the window's end follows the clock and",
@@ -1754,6 +1795,14 @@ func (u *tui) nearMark(ts int64) string {
 		t += fmt.Sprintf("   (+%d nearby)", more-1)
 	}
 	return termSafe(t)
+}
+
+// rate is a per-second rate in at most 7 columns.
+func rate(v float64) string {
+	if v < 10 {
+		return fmt.Sprintf("%.1f/s", v)
+	}
+	return fmt.Sprintf("%.0f/s", v)
 }
 
 func pct(v float64) string {

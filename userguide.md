@@ -168,7 +168,7 @@ On a terminal, output goes through clifr's pager when it does not fit on the scr
 
 ### Browsing a window: `clifr tui`
 
-When you do not yet know *which* moment to ask about, `clifr tui` shows a window of the recording in the terminal (the last hour by default, or `--since`/`--until`): CPU, memory, load and I/O pressure over time, the events that matter marked on a timeline, and below them one of the commands at a cursor you move through the samples.
+When you do not yet know *which* moment to ask about, `clifr tui` shows a window of the recording in the terminal (the last hour by default, or `--since`/`--until`): CPU, memory, load, I/O pressure, the number of processes and forks per second over time, the events that matter marked on a timeline, and below them one of the commands at a cursor you move through the samples.
 
 ```sh
 clifr tui                                                  # the last hour
@@ -201,7 +201,7 @@ Swap:           8191           5        8186     │ Swap:           8191       
  ←→ sample  ⇧←→ column  g go to  n/N event  space play  / filter  m mark A/B  d compare  tab pane  ↑↓ scroll
 ```
 
-**The timeline.** Each column is a stretch of the window and shows its mean: CPU busy, memory used without the page cache, the 1-minute load (scaled to the window's highest) and the share of time some task waited for I/O (PSI). CPU, MEM and PSI are green, yellow from half, red from three quarters; LOAD is one color, as it is relative. The `▼` above the graphs is the cursor, its values at the right. The *events* row marks, in this order of precedence when several fall in one column:
+**The timeline.** Each column is a stretch of the window and shows its mean: CPU busy, memory used without the page cache, the 1-minute load (scaled to the window's highest), the share of time some task waited for I/O (PSI), the number of processes (PROCS: what each process sample read, so processes that started and exited between two samples are not in it; scaled from the window's lowest count to its highest, over at least 10% of the highest or 20 processes) and forks per second (FORKS: every process started, short-lived ones too; scaled to the window's highest). CPU, MEM and PSI are green, yellow from half, red from three quarters; LOAD, PROCS and FORKS are one color, as they are relative. The `▼` above the graphs is the cursor, its values at the right. The *events* row marks, in this order of precedence when several fall in one column:
 
 | Mark | Meaning |
 |---|---|

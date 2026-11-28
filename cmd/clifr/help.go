@@ -115,7 +115,8 @@ Other commands:
                        = + - @ gets a ' (a spreadsheet would run it as a
                        formula); --csv-raw writes the cells as recorded
   clifr tui            browse a window in the terminal (default: the last
-                       hour): CPU, memory, load and I/O pressure over time,
+                       hour): CPU, memory, load, I/O pressure, processes
+                       and forks per second over time,
                        with OOM kills, boots, logins, failed or restarting
                        units, memory balloon changes and gaps marked; a cursor moved sample by sample
                        (arrows; shift: a timeline column; g: go to a time;

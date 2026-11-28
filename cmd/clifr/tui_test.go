@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"clifr/internal/query"
+	"clifr/internal/store"
+	"clifr/internal/testrec"
 )
 
 func TestSplitKeys(t *testing.T) {
@@ -684,5 +686,71 @@ func TestTUIFollow(t *testing.T) {
 	u.key("Tick")
 	if u.following() || fetches != n || u.tick() != 0 || strings.Contains(strings.SplitN(u.screen(), "\r\n", 2)[0], "live") {
 		t.Errorf("zoomed into the past: following %v, fetches %d", u.following(), fetches-n)
+	}
+}
+
+// TestTUIPoints: the process count of a process sample carries on to the
+// system samples after it; forks are a rate; skipped samples count nothing.
+func TestTUIPoints(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.Local).UnixMilli()
+	sys := func(ts, forks int64) store.SysSample {
+		return store.SysSample{TS: ts, MemTotal: 1000, MemAvailable: 500, Forks: forks}
+	}
+	cpu := func(ts int64) store.CPUSample { return store.CPUSample{TS: ts, CPU: -1, T: [10]int64{ts / 10}} }
+	batch := func(ts int64, nproc int, skipped bool, sy ...store.SysSample) *store.Batch {
+		b := &store.Batch{Sample: store.Sample{TS: ts, NProc: nproc, Skipped: skipped}, Sys: sy}
+		for _, s := range sy {
+			b.CPUs = append(b.CPUs, cpu(s.TS))
+		}
+		return b
+	}
+	db := testrec.Open(t, nil,
+		batch(t0, 0, false, sys(t0-20_000, 100), sys(t0-10_000, 150)), // before the first process count
+		batch(t0, 500, false, sys(t0, 200)),
+		batch(t0+30_000, 0, true, sys(t0+10_000, 200), sys(t0+20_000, 300), sys(t0+30_000, 350)),
+		batch(t0+60_000, 510, false, sys(t0+40_000, 350), sys(t0+50_000, 350), sys(t0+60_000, 10)), // 10: a reboot
+	)
+	pts, err := tuiPoints(db, t0-20_000, t0+60_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var procs, forks []float64
+	for _, p := range pts {
+		procs, forks = append(procs, p.procs), append(forks, p.forks)
+	}
+	if want := []float64{-1, -1, 500, 500, 500, 500, 500, 500, 510}; !slices.Equal(procs, want) {
+		t.Errorf("procs %v, want %v", procs, want)
+	}
+	if want := []float64{-1, 5, 5, 0, 10, 5, 0, 0, -1}; !slices.Equal(forks, want) {
+		t.Errorf("forks %v, want %v", forks, want)
+	}
+}
+
+// TestTUIProcsRow: the count spans the window's lowest to highest, with a
+// floor, and an unknown count is blank.
+func TestTUIProcsRow(t *testing.T) {
+	u := testTUI()
+	for i := range u.points {
+		u.points[i].procs, u.points[i].forks = 500, 2
+	}
+	u.points[0].procs = -1
+	u.points[len(u.points)-1].procs = 502 // 2 processes more: within the 50-process floor (10%)
+	u.cur = len(u.points) - 1
+	var procs, forks string
+	for _, l := range strings.Split(u.screen(), "\r\n") {
+		l = regexp.MustCompile("\x1b\\[[0-9;]*[A-Za-z]").ReplaceAllString(l, "")
+		switch {
+		case strings.HasPrefix(l, " PROCS"):
+			procs = l
+		case strings.HasPrefix(l, " FORKS"):
+			forks = l
+		}
+	}
+	cells := []rune(procs[tuiLabelW:])[:u.cols()]
+	if cells[0] != ' ' || strings.Trim(string(cells), "▁ ") != "" || cells[len(cells)-1] != '▁' || !strings.HasSuffix(procs, " 502") {
+		t.Errorf("PROCS row %q", procs)
+	}
+	if !strings.Contains(forks, "█") || !strings.HasSuffix(forks, "2.0/s") {
+		t.Errorf("FORKS row %q", forks)
 	}
 }
