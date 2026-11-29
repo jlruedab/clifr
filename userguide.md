@@ -181,24 +181,26 @@ Without `--until` the window follows the clock: the header says `live · 5m` (5m
 
 A long window puts more time in each column (a day on 100 columns: about 15 minutes a column); `⇧←` `⇧→` move the cursor a column, `g` goes to a time you type, `z` zooms in around the cursor and `Z` back out, so you can open a day, find the spike and zoom to it.
 
-Here marks A and B are ten minutes apart and the `free` pane compares them (a screen from 24 November, the host renamed):
+Here marks A and B are ten minutes apart and the `free` pane compares them (a screen from 29 November, the host renamed):
 
 ```
- clifr  desktop01  2026-11-24 18:50 – 19:50 ACDT   cursor 19:37:31  A 19:37:31  B 19:47:31
-                                                                          ▼─────────────B
- CPU    ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁         1%
- MEM    ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▂▂▂▂▂▂▂▂▂        11%
- LOAD   ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▄▂▂▂▂▂▂▇▅▃▃▂▁▁▁▂▁▁▆▃▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▅▃▂▁▁▁▃▃▂▂       0.08
- PSI io ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁         0%
- events                                                                                  ┈┈┈┈
-                     19:00         19:10         19:20         19:30         19:40
+ clifr  desktop01  2026-11-29 14:40 – 15:40 ACDT   cursor 15:37:24  A 15:27:24  B 15:37:24
+                                                                           A──────────────▼
+ CPU    ▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     2%
+ MEM    ▁▂▂▂▂▂▂▂▂▂▂▂▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁    12%
+ LOAD   ▂▃▂▁▁▂▃▃▃▂▂▂▃▇▇▄▃▂▂▁▁▁▁▁▁▁▁▁▄▅▄▃▂▃▂▁▂▂▁▁▁▁▁▁▂▂▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▁▁▂▂▁▁▁▁▁▁▁▁▁▁▁▂▂▃▂▂▂▃▂   0.54
+ PSI io ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁     0%
+ PROCS  ▂▂▂▂▂▁▁▁▁▁▁▁▁▂▃▄▄▄▄▄▄▄▂▂▂▃▃▃▃▄▃▄▄▃▃▄▄▄▄▄▃▃▃▃▂▂▃▃▃▃▃▂▂▂▂▂▂▃▃▄▄▃▄▃▃▃▃▃▃▃▃▃▃▃▃▄▄▃▄▄▄▄▄▄▅▄    524
+ FORKS  ▁▁▁▁▁▃▂▃▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▃▂▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▁▁▁  0.1/s
+ events
+        14:40         14:50         15:00          15:10         15:20         15:30
   top  ps  ss  lsof  free  vmstat  iostat  events  oom  df  mpstat ›   A → B (d: back, v: layout)
-── A 2026-11-24 19:37:31 ─────────────────────── │ ── B 2026-11-24 19:47:31 ───────────────────────
-               total        used        free     │                total        used        free
-Mem:           62464        7043        9359     │ Mem:           62464       12278        4011
-Swap:           8191           5        8186     │ Swap:           8191           5        8186
+── A 2026-11-29 15:27:24 ──────────────────────── │ ── B 2026-11-29 15:37:24 ────────────────────────
+               total        used        free      │                total        used        free
+Mem:           62464        6695       49453      │ Mem:           62464        7448       48637
+Swap:           8191           0        8191      │ Swap:           8191           0        8191
 …
- ←→ sample  ⇧←→ column  g go to  n/N event  space play  / filter  m mark A/B  d compare  tab pane  ↑↓ scroll
+ ←→ sample  ⇧←→ column  g go to  z/Z zoom  n/N event  space play  / filter  m mark A/B  d compare  tab pane  ↑↓ scroll
 ```
 
 **The timeline.** Each column is a stretch of the window and shows its mean: CPU busy, memory used without the page cache, the 1-minute load (scaled to the window's highest), the share of time some task waited for I/O (PSI), the number of processes (PROCS: what each process sample read, so processes that started and exited between two samples are not in it; scaled from the window's lowest count to its highest, over at least 10% of the highest or 20 processes) and forks per second (FORKS: every process started, short-lived ones too; scaled to the window's highest). CPU, MEM and PSI are green, yellow from half, red from three quarters; LOAD, PROCS and FORKS are one color, as they are relative. The `▼` above the graphs is the cursor, its values at the right. The *events* row marks, in this order of precedence when several fall in one column:

@@ -5,6 +5,10 @@
 
 <p align="center"><img src="clifr_demo.gif" alt="clifr demo"></p>
 
+<p align="center"><img src="clifr-tui_demo.gif" alt="clifr tui demo"></p>
+
+<p align="center">A full video with descriptions: <a href="https://www.youtube.com/watch?v=OEtYb0B2fYE">https://www.youtube.com/watch?v=OEtYb0B2fYE</a></p>
+
 ## What is clifr?
 
 clifr (**command line flight recorder**) is a "black box" for Linux servers: a flight recorder that keeps a continuous record of what happens on the system, so you can go back later and see what the machine looked like at any moment in the past.
