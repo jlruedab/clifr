@@ -1,5 +1,87 @@
 # Release notes
 
+## clifr 0.3.0 (pre-release), 2026-11
+
+`clifr tui`: browse a recording in the terminal to find the moment first, then see any tool at it. clifr is still a **working prototype**: tested in virtual machines and on one desktop, not yet on a production server.
+
+### Downloads
+
+| File | What |
+|---|---|
+| [`clifrd_0.3.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.3.0/clifrd_0.3.0_amd64.deb), [`clifrd-0.3.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.3.0/clifrd-0.3.0-1.x86_64.rpm) | the recorder: a static Go binary, the systemd unit, the sos plugin |
+| [`clifr_0.3.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.3.0/clifr_0.3.0_amd64.deb), [`clifr-0.3.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.3.0/clifr-0.3.0-1.x86_64.rpm) | the query tool (needs glibc 2.28 or later) |
+| [`SHA256SUMS`](https://github.com/jlruedab/clifr/releases/download/v0.3.0/SHA256SUMS), [`SHA256SUMS.asc`](https://github.com/jlruedab/clifr/releases/download/v0.3.0/SHA256SUMS.asc) | checksums, and their signature |
+
+Check the download before installing, with the same release key as before ([`KEYS`](https://raw.githubusercontent.com/jlruedab/clifr/v0.3.0/KEYS), fingerprint `2AD0 6804 EA2D 2396 1971  79AC 6336 C307 D721 2C5F`):
+
+```sh
+gpg --import KEYS                       # once: the release key, from the repository
+gpg --verify SHA256SUMS.asc SHA256SUMS  # must say "Good signature"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+### Upgrading from 0.2.0
+
+```sh
+sudo apt install ./clifrd_0.3.0_amd64.deb ./clifr_0.3.0_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./clifrd-0.3.0-1.x86_64.rpm ./clifr-0.3.0-1.x86_64.rpm  # RHEL, Rocky, Alma
+```
+
+- **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. 0.3.0 records schema 16 (0.2.0: schema 15), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
+- **The existing recording stays readable.** The only new values are a virtual machine's memory balloon; they are missing for the part recorded by 0.2.0.
+
+### What's new
+
+**`clifr tui`**: a window of the recording in the terminal (the last hour by default, or `--since`/`--until`, up to everything kept):
+- a timeline of CPU, memory, load, I/O pressure, the number of processes and forks per second, with OOM kills, boots, logins and logouts, failed and restarting units, memory balloon changes and gaps marked;
+- a cursor moved sample by sample, a timeline column at a time or to a time you type, to the next or previous event, or played; `z` and `Z` zoom in and out;
+- a pane at the cursor with `top`, `ps`, `ss`, `lsof`, `free`, `vmstat`, `iostat`, `events`, `oom`, `df`, `mpstat`, `iotop`, `pstree`, `dmesg`, `w`, `containers` or `systemctl`, filtered with a regular expression (`/`);
+- marks A and B, compared as `clifr diff` does, side by side or one above the other;
+- without `--until`, the window follows the clock and shows what clifrd writes as it comes, locally or with `--host`.
+
+The [user guide](https://github.com/jlruedab/clifr/blob/v0.3.0/userguide.md#browsing-a-window-clifr-tui) describes the screen and the keys, and the [demo video](https://www.youtube.com/watch?v=OEtYb0B2fYE) shows it.
+
+**Also new:**
+- **`clifr oom` says what ran out**: the whole machine, a memory cgroup (a container, a pod, `MemoryMax=`: with its limit and usage, and that cgroup's largest processes instead of the machine's), a cpuset or a memory policy. The kill is a table row with PPID, user and RSS.
+- **`clifr events`** prints a table (time, event, PID, PPID, user, exit status, lifetime, sender, command); **`--signal[=KILL,TERM]`** keeps only the exits a signal caused: what was killed and by whom in one command.
+- **Memory balloons**: in a virtual machine, `free` and `vmstat` say when the hypervisor took memory back or returned it (virtio and VMware; all balloon drivers on Linux 6.14+), and the tui marks it.
+- **The pager**: Home/End and PgUp/PgDn move within a single page.
+
+**Fixed:**
+- After a reboot, `life`, `events` and `containers` could shift the next boot's start times by the time between the boots (taken for a clock step), showing starts in the future and some processes twice.
+- `ps --changes` and `clifr diff` could show every process as gone and new between two samples: start times moved by a millisecond of clock jitter.
+- A subcommand's options (`--csv-raw`, `--integrity`, `--seal-key`, `--seal-anchor`) given with a tool command were ignored; they are refused now.
+
+**Security** (from a review of the whole code base):
+- clifr's own secrets (a seal verification key, a `--serve` token) are masked in recorded command lines whatever the redaction patterns; `clifr verify` warns when the key is given on the command line (`@FILE` instead).
+- `clifrd --data-dir` as root creates the directory before checking it, so another user cannot plant it in between.
+- The sos plugin collects only `/etc/clifr/clifrd.yml`, not the directory (web configurations, TLS keys).
+- `--serve` and `--metrics` limit connections, delayed bad-token requests and bcrypt checks, so clients that never authenticate cannot take the recorder's memory or CPU.
+- `clifr export` guards CSV cells against formula injection (`--csv-raw` writes them as recorded).
+- `clifr --host http://HOST` is refused unless HOST is a loopback address (the token would cross the network in clear).
+
+### Tested on
+
+| Distribution | Kernel | How |
+|---|---|---|
+| Ubuntu 26.04 | 7.0 | the development desktop, bare metal: daily use, the benchmarks |
+| Ubuntu 24.04 | 6.8 | KVM virtual machine |
+| Ubuntu 22.04 | 5.15 | KVM virtual machine |
+| Rocky Linux 8.10 | 4.18 (cgroup v1) | KVM virtual machine, SELinux enforcing |
+| AlmaLinux 9.8 | 5.14 | KVM virtual machine, SELinux enforcing |
+
+In each virtual machine the packages (snapshots of the release commit's code, 2026-11-29) pass the installed-service checks, eBPF in all three program modes, the end-to-end test, the ground-truth test (43 of 43 checks), the network features (`--metrics`, `--serve`, TLS) and the sos plugin: 23 of 23 checks on Rocky 8 and Alma 9 (with SELinux), 21 of 21 on Ubuntu. `clifr tui` was used on the desktop's own recording, three days at a time.
+
+### What it costs
+
+The recorder is unchanged but for the balloon counters (three more values a system sample), so the costs are 0.2.0's: at the busy-server benchmark (80,000 PostgreSQL transactions a second), **2.2% of one core**, about 290 MiB of memory on average, 330 MiB at most. `clifr tui` runs on the machine where you read the recording, not in the recorder.
+
+### Known limitations
+
+As in 0.2.0 and 0.1.0 (below), and:
+- The tui's PROCS row counts the processes each sample read: processes that started and exited between two samples are not in it (FORKS counts every process started).
+- The tui needs a terminal; `NO_COLOR` turns its colors off.
+
 ## clifr 0.2.0 (pre-release), 2026-11
 
 Ten more tools, who killed a process, and the rest of vmstat's and iostat's options. clifr is still a **working prototype**: tested in virtual machines and on one desktop, not yet on a production server.
