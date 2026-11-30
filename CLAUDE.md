@@ -150,6 +150,11 @@ wait for the user's go-ahead.
   row per id (closed row first). Ids = run start (Unix s) × 1e9 + counter, for every table
   of `pqstore.EntityTables` (fds_held's began at 1 in every run until 2026-11-07, so readers
   keep one fds_held row per id and first_seen: older recordings reuse its ids across runs).
+  `proc_samples` files are sorted by (proc_id, ts) since 2026-11-30 (`pqstore/sorted.go`; the
+  row groups' sorting columns say so): flush parts sorted, compaction a k-way merge (at most
+  `mergeFanIn` 16 parts at once, parts written with 16 KiB pages: a reader holds a decoded page per
+  column), a plain concatenation when a part is unsorted (older files). Desktop: 28.2 -> 15.0 bytes
+  a row (`TestLayoutCheck`, `CLIFR_LAYOUT_DIR`). Readers never rely on the order inside a file.
 - Network namespaces (schema 10, 2026-11-08): `netns` in `processes`, `tcp_conns` and
   `tcp_keyframes` (the namespace's inode number; 0 = the host's, init's; NULL before). The eBPF
   events carry it (`skc_net.net->ns.inum`, in the former padding); connections are keyed by

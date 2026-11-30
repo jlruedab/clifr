@@ -609,7 +609,7 @@ func (s *Store) flushOnce() error {
 	}
 	part("samples", len(s.samples), func(p string) error { return writeFile(p, s.samples) })
 	part("processes", s.procs.closed.len(), func(p string) error { return writeFile(p, s.procs.closed.chunks...) })
-	part("proc_samples", len(s.procSamples.rows), func(p string) error { return writeFile(p, s.procSamples.rows) })
+	part("proc_samples", len(s.procSamples.rows), func(p string) error { return writeProcSamples(p, &s.procSamples) })
 	part("sockets", s.socks.closed.len(), func(p string) error { return writeFile(p, s.socks.closed.chunks...) })
 	part("sock_samples", len(s.sockSamples.rows), func(p string) error { return writeFile(p, s.sockSamples.rows) })
 	part("sock_owners", s.owners.closed.len(), func(p string) error { return writeFile(p, s.owners.closed.chunks...) })
@@ -861,7 +861,7 @@ func writeConv[S, T any](path string, conv func(*T, *S), rows ...[]S) error {
 // writeRows writes a new file atomically and durably (temporary file, fsync,
 // rename, directory fsync);
 // fill writes its rows.
-func writeRows[T any](path string, fill func(*parquet.GenericWriter[T]) error) error {
+func writeRows[T any](path string, fill func(*parquet.GenericWriter[T]) error, opts ...parquet.WriterOption) error {
 	if err := mkdirDurable(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
@@ -870,7 +870,7 @@ func writeRows[T any](path string, fill func(*parquet.GenericWriter[T]) error) e
 	if err != nil {
 		return err
 	}
-	w := parquet.NewGenericWriter[T](f, writerOptions...)
+	w := parquet.NewGenericWriter[T](f, append(slices.Clip(writerOptions), opts...)...)
 	err = errors.Join(fill(w), w.Close(), f.Sync(), f.Close())
 	if err != nil {
 		os.Remove(tmp)
@@ -1079,7 +1079,7 @@ func (s *Store) compact(current time.Time, done func()) error {
 }
 
 var compactors = map[string]func(parts []string, out string) error{
-	"samples": merge[sampleRow], "processes": merge[processRow], "proc_samples": merge[procSampleRow],
+	"samples": merge[sampleRow], "processes": merge[processRow], "proc_samples": mergeProcSamples,
 	"sockets": merge[socketRow], "sock_samples": merge[sockSampleRow], "sock_owners": merge[ownerRow],
 	"open_files": merge[fileRow], "oom_events": merge[oomRow], "recorder_stats": merge[statRow],
 	"tcp_conns": mergeConns, "fds_held": merge[heldRow], "mounts": merge[mountRow], "tcp_transitions": merge[tcpTransRow], "tcp_keyframes": merge[keyframeRow],
