@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -39,5 +40,27 @@ func TestMainHelpCommands(t *testing.T) {
 		if !listed[name] {
 			t.Errorf("clifr --help does not list %q", name)
 		}
+	}
+}
+
+// TestSubcommandHelp: --help with a subcommand prints help and runs nothing
+// ("clifr verify --help" ran the whole verification once), as does
+// "clifr help SUBCOMMAND". The data directory does not exist: a subcommand
+// that ran would fail to open it.
+func TestSubcommandHelp(t *testing.T) {
+	t.Setenv("CLIFR_DATA_DIR", filepath.Join(t.TempDir(), "none"))
+	for _, args := range [][]string{
+		{"verify", "--help"}, {"verify", "-h"}, {"--help", "verify"}, {"verify", "--integrity", "--help"},
+		{"info", "--help"}, {"stats", "--help"}, {"export", "samples", "--help"}, {"tui", "--help"},
+		{"help", "verify"}, {"help", "info"}, {"help", "export"}, {"help", "tui"},
+	} {
+		out, err := capture(t, args...)
+		if err != nil || !strings.Contains(out, "clifr verify") {
+			t.Errorf("%q: err %v, output %.60q; want the main help", args, err, out)
+		}
+	}
+	out, err := capture(t, "diff", "--help")
+	if err != nil || !strings.HasPrefix(out, "diff: ") {
+		t.Errorf("diff --help: err %v, output %.60q; want diff's help", err, out)
 	}
 }

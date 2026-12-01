@@ -200,6 +200,10 @@ func helpTool(name string) error {
 		fmt.Print(diffHelp)
 		return nil
 	}
+	if subcommands[name] { // info, verify, export, tui...: described in the main help
+		fmt.Print(mainHelp)
+		return nil
+	}
 	t, ok := tools[name]
 	if !ok {
 		if why := later[name]; why != "" {

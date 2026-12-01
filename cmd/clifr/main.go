@@ -180,6 +180,8 @@ func run(args []string) error {
 		return nil
 	case g.help && words != nil:
 		return helpTool(words[0])
+	case g.help && sub != "help": // "clifr verify --help": the help, not the command
+		return helpTool(sub)
 	case sub == "" && words == nil:
 		fmt.Fprint(stderr, mainHelp)
 		return usageError{errors.New("no command given")}
