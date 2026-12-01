@@ -194,7 +194,11 @@ wait for the user's go-ahead.
   `tcp_missed_runs` / `ebpf_missed_runs` (dropped). OOM, the syscall fd hooks and the
   reset/retransmit counters are still classic tracepoints. A missed time-wait start
   (RHEL 8's kprobe) is inferred: a CLOSE from FIN_WAIT2/CLOSING without resets means
-  tcp_time_wait ran (`tcp_time_wait_inferred` in `recorder_stats`).
+  tcp_time_wait ran (`tcp_time_wait_inferred` in `recorder_stats`). A reset counted after
+  that close (`EV_LATE_COUNT`) undoes it (`uninferTimeWait`, `tcp_time_wait_uninferred`, 2026-12-02): the
+  kernel aborted the connection (data after the application's close, TCPAbortOnData) and sent the RST
+  after TCP_CLOSE, with no time-wait socket; on the desktop nearly every inference was one (Chrome),
+  the 2-4 extra TIME-WAIT rows per verify checkpoint.
   A FIN_WAIT2 time-wait socket (an orphaned close) becomes TIME_WAIT when the peer's FIN comes, which
   no tracepoint reports (2026-12-02): `__inet_twsk_schedule` with rearm (fentry or kprobe, optional:
   `Source.TWRearm`) sends `EV_TW_REARM` (addresses, substate), and the recorder writes a FIN_WAIT2 ->

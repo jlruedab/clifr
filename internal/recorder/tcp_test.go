@@ -691,3 +691,47 @@ func TestTimeWaitRearm(t *testing.T) {
 		t.Errorf("keyframe: %d transitions at %d, linger state %d until %d", n, ts, c.row.LingerState, c.row.LingerUntil)
 	}
 }
+
+// TestTimeWaitUninferred: a close from FIN_WAIT2 without a time-wait start
+// infers TIME_WAIT, but a reset counted after the close (the kernel aborted
+// the connection: data after the application's close) undoes it; a late
+// retransmit alone does not.
+func TestTimeWaitUninferred(t *testing.T) {
+	fp := newFakeProc(t)
+	r, _ := newTestRecorder(t, fp.root)
+	r.tcp = newTCPTracker(nil)
+	conn := func(sk uint64, port int) []bpftcp.Event {
+		return []bpftcp.Event{
+			tcpEvent(sk, 7, 2, "127.0.0.1", 0, "127.0.0.2", 443),
+			tcpEvent(sk, 2, 1, "127.0.0.1", port, "127.0.0.2", 443),
+			tcpEvent(sk, 1, 4, "127.0.0.1", port, "127.0.0.2", 443),
+			tcpEvent(sk, 4, 5, "127.0.0.1", port, "127.0.0.2", 443),
+			tcpEvent(sk, 5, 7, "127.0.0.1", port, "127.0.0.2", 443),
+		}
+	}
+	late := func(sk uint64, resets, retr uint32) bpftcp.Event {
+		return bpftcp.Event{Kind: bpftcp.LateCount, SK: sk, ResetsSent: resets, Retransmits: retr}
+	}
+	q := append(conn(1, 40000), late(1, 1, 0))
+	q = append(append(q, conn(2, 40001)...), late(2, 0, 1))
+	r.tcp.queue = q
+	var b store.Batch
+	r.applyTCP(&b)
+	r.flushTCP(1000, &b)
+	got := map[uint16]store.TCPConn{}
+	for _, c := range b.TCPConns {
+		got[c.LPort] = c
+	}
+	if c := got[40000]; c.LingerState != 0 || c.LingerUntil != 0 || c.ResetsSent != 1 {
+		t.Errorf("aborted: linger state %d until %d, resets sent %d; want no time-wait", c.LingerState, c.LingerUntil, c.ResetsSent)
+	}
+	if c := got[40001]; c.LingerState != bpftcp.TimeWait || c.LingerUntil == 0 {
+		t.Errorf("late retransmit: linger state %d until %d; want TIME_WAIT", c.LingerState, c.LingerUntil)
+	}
+	if r.tcp.twInferred != 2 || r.tcp.twUninferred != 1 {
+		t.Errorf("inferred %d, undone %d; want 2, 1", r.tcp.twInferred, r.tcp.twUninferred)
+	}
+	if len(r.tcp.lingering) != 1 {
+		t.Errorf("%d lingering after the flush, want 1", len(r.tcp.lingering))
+	}
+}

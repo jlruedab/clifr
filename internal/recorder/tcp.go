@@ -45,7 +45,10 @@ type tconn struct {
 	// twTimeWait: a FIN_WAIT2 time-wait socket became TIME_WAIT (the peer's
 	// FIN came): a FIN_WAIT2 -> TIME_WAIT transition after its close.
 	twTimeWait bool
-	dirty      bool
+	// lingerInferred: its time-wait start was not seen but inferred from
+	// the close (inferTimeWait), undone if a reset comes after the close.
+	lingerInferred bool
+	dirty          bool
 }
 
 func (c *tconn) tuple() tuple {
@@ -110,6 +113,7 @@ type tcpTracker struct {
 	lostAtKeyframe int64
 	finTimeout     int64 // ms, the FIN_WAIT2 time-wait length
 	twInferred     int64 // time-wait starts inferred from the close (cumulative)
+	twUninferred   int64 // ... and undone by a reset counted after the close (cumulative)
 	pendingDump    []sockdiag.Socket
 	pendingInode   map[uint64]bool
 	dumpStart      int64
@@ -355,6 +359,9 @@ func (t *tcpTracker) stats(ts int64) []store.StatRow {
 	if t.twInferred > 0 {
 		t.received["tcp_time_wait_inferred"] = t.twInferred
 	}
+	if t.twUninferred > 0 {
+		t.received["tcp_time_wait_uninferred"] = t.twUninferred
+	}
 	if t.netnsRead > 0 { // other network namespaces read at keyframes
 		t.received["tcp_netns_keyframe_reads"] = t.netnsRead
 		t.received["tcp_netns_keyframe_empty"] = t.netnsEmpty
@@ -567,6 +574,9 @@ func (r *Recorder) drainTCP() {
 				add16(&c.row.ResetsSent, e.ResetsSent)
 				add16(&c.row.ResetsReceived, e.ResetsReceived)
 				c.dirty = true
+				if c.lingerInferred && e.ResetsSent+e.ResetsReceived > 0 {
+					t.uninferTimeWait(c)
+				}
 			}
 		case bpftcp.LocalPort: // connect() picked its port after SYN_SENT: the addresses are known now
 			if c != nil && c.row.LPort == 0 {
@@ -587,8 +597,23 @@ func (t *tcpTracker) inferTimeWait(c *tconn, old int, ts int64) {
 		c.row.ResetsSent != 0 || c.row.ResetsReceived != 0 {
 		return
 	}
-	c.lingerState, c.lingerTS = bpftcp.TimeWait, ts
+	c.lingerState, c.lingerTS, c.lingerInferred = bpftcp.TimeWait, ts, true
 	t.twInferred++
+}
+
+// uninferTimeWait: a reset counted after the close of a connection whose
+// time-wait was inferred. The kernel aborted it (data after the
+// application's close, TCPAbortOnData: tcp_reset, then the RST sent after
+// TCP_CLOSE): no time-wait socket. On 2026-12-01 nearly all of the
+// desktop's inferred time-waits were these (Chrome), shown as TIME-WAIT for
+// 60 s that ss did not have. The row is written again without it.
+func (t *tcpTracker) uninferTimeWait(c *tconn) {
+	c.lingerInferred, c.lingerState = false, 0
+	c.row.LingerState, c.row.LingerUntil, c.dirty = 0, 0, true
+	if t.lingering[c.tuple()] == c {
+		c.lingerDone = true // written once more by flushTCP, then forgotten
+	}
+	t.twUninferred++
 }
 
 // becameTimeWait: the time-wait socket c is TIME_WAIT at ts. One left as
