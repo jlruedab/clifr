@@ -16,3 +16,27 @@ func TestPacketNode(t *testing.T) {
 		t.Errorf("unix changed: %q %q", y.Node, y.Name)
 	}
 }
+
+// TestLsofAddr: lsof 4.99's addresses (2026-12-01, desktop): an IPv4-mapped
+// peer of a dual-stack socket (GSConnect) prints as IPv4, as netstat does;
+// ss keeps [::ffff:...].
+func TestLsofAddr(t *testing.T) {
+	for _, c := range []struct {
+		addr string
+		port int
+		want string
+	}{
+		{"192.168.1.12", 1716, "192.168.1.12:1716"},
+		{"::ffff:192.168.1.12", 1716, "192.168.1.12:1716"},
+		{"::ffff:0.0.0.0", 0, "*:*"},
+		{"::", 1716, "*:1716"},
+		{"fe80::1", 22, "[fe80::1]:22"},
+	} {
+		if got := lsofAddr(c.addr, c.port); got != c.want {
+			t.Errorf("%s %d: %q, want %q", c.addr, c.port, got, c.want)
+		}
+	}
+	if got := inetName("tcp", "::ffff:192.168.1.12", 1716, "::ffff:192.168.1.8", 40736, 1); got != "192.168.1.12:1716->192.168.1.8:40736 (ESTABLISHED)" {
+		t.Errorf("inetName: %q", got)
+	}
+}

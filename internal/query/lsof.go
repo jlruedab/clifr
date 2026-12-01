@@ -54,6 +54,12 @@ func lsofAddr(a string, port int) string {
 	ip, err := netip.ParseAddr(a)
 	host := a
 	if err == nil {
+		if ip.Is4In6() {
+			// lsof prints an IPv4-mapped address as IPv4 (TYPE stays IPv6):
+			// a dual-stack socket's IPv4 peer, "192.168.1.12:1716".
+			ip = ip.Unmap()
+			host = ip.String()
+		}
 		switch {
 		case ip.IsUnspecified():
 			host = "*"
