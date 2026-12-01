@@ -87,6 +87,8 @@ const (
 	tcpRBProgHandleTwEndKprobe       = "handle_tw_end_kprobe"
 	tcpRBProgHandleTwFentry          = "handle_tw_fentry"
 	tcpRBProgHandleTwKprobe          = "handle_tw_kprobe"
+	tcpRBProgHandleTwRearmFentry     = "handle_tw_rearm_fentry"
+	tcpRBProgHandleTwRearmKprobe     = "handle_tw_rearm_kprobe"
 	tcpRBVarUnusedTcpEvent           = "unused_tcp_event"
 )
 
@@ -157,6 +159,8 @@ type tcpRBProgramSpecs struct {
 	HandleTwEndKprobe       *ebpf.ProgramSpec `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.ProgramSpec `ebpf:"handle_tw_fentry"`
 	HandleTwKprobe          *ebpf.ProgramSpec `ebpf:"handle_tw_kprobe"`
+	HandleTwRearmFentry     *ebpf.ProgramSpec `ebpf:"handle_tw_rearm_fentry"`
+	HandleTwRearmKprobe     *ebpf.ProgramSpec `ebpf:"handle_tw_rearm_kprobe"`
 }
 
 // tcpRBMapSpecs contains maps before they are loaded into the kernel.
@@ -262,6 +266,8 @@ type tcpRBPrograms struct {
 	HandleTwEndKprobe       *ebpf.Program `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.Program `ebpf:"handle_tw_fentry"`
 	HandleTwKprobe          *ebpf.Program `ebpf:"handle_tw_kprobe"`
+	HandleTwRearmFentry     *ebpf.Program `ebpf:"handle_tw_rearm_fentry"`
+	HandleTwRearmKprobe     *ebpf.Program `ebpf:"handle_tw_rearm_kprobe"`
 }
 
 func (p *tcpRBPrograms) Close() error {
@@ -291,6 +297,8 @@ func (p *tcpRBPrograms) Close() error {
 		p.HandleTwEndKprobe,
 		p.HandleTwFentry,
 		p.HandleTwKprobe,
+		p.HandleTwRearmFentry,
+		p.HandleTwRearmKprobe,
 	)
 }
 

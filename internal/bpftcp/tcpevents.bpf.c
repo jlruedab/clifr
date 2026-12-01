@@ -15,6 +15,10 @@
 // - tcp_time_wait (fentry, or kprobe): the connection continues as a
 //   time-wait socket (TIME_WAIT, or FIN_WAIT2 after an orphaned close) that
 //   no state change reports; newstate carries which.
+// - __inet_twsk_schedule with rearm (fentry, or kprobe; optional): a
+//   time-wait socket's timer restarts: the peer's FIN came to a FIN_WAIT2
+//   one, which now is TIME_WAIT (no tracepoint reports that), or a FIN was
+//   retransmitted to a TIME_WAIT one.
 // - tcp:tcp_retransmit_skb / tcp_send_reset / tcp_receive_reset and
 //   counted per connection in the kernel and sent with the close.
 // - tcp_send_active_reset (RST on abort or SO_LINGER 0, fentry or kprobe):
@@ -98,6 +102,7 @@ struct sock_common {
 
 struct inet_timewait_sock {
 	struct sock_common __tw_common;
+	volatile unsigned char tw_substate;
 } __attribute__((preserve_access_index));
 struct file { struct inode *f_inode; } __attribute__((preserve_access_index));
 struct socket { struct file *file; } __attribute__((preserve_access_index));
@@ -178,8 +183,8 @@ struct sys_exit_args {
 // ---- events ----
 
 enum kind { EV_STATE = 1, EV_ACCEPT = 2, EV_ACCEPT_FD = 3, EV_APP_CLOSE = 4, EV_TIME_WAIT = 5, EV_ACTIVE_RESET = 6,
-	EV_TW_END = 7, EV_LATE_COUNT = 8, EV_LOCAL_PORT = 9 };
-#define NKINDS 10
+	EV_TW_END = 7, EV_LATE_COUNT = 8, EV_LOCAL_PORT = 9, EV_TW_REARM = 10 };
+#define NKINDS 11
 
 struct owner {
 	__u32 pid; // process (tgid); 0: unknown
@@ -643,13 +648,16 @@ int BPF_KPROBE(handle_tw_kprobe, void *sk, int state)
 
 // A time-wait socket goes away (its timer fired, or the addresses were
 // reused). inet_twsk_kill is static: optional, the end is estimated without.
-static __always_inline int tw_end(void *ctx, struct inet_timewait_sock *tw)
+// Its addresses identify it (the sock it came from is gone).
+static __always_inline int tw_event(void *ctx, struct inet_timewait_sock *tw, __u32 kind)
 {
 	struct tcp_event e = {};
-	e.kind = EV_TW_END;
+	e.kind = kind;
 	e.mono_ns = bpf_ktime_get_ns();
 	e.sk = (__u64)tw;
 	e.owner.fd = -1;
+	if (kind == EV_TW_REARM)
+		e.newstate = BPF_CORE_READ(tw, tw_substate);
 	e.family = BPF_CORE_READ(tw, __tw_common.skc_family);
 	e.sport = BPF_CORE_READ(tw, __tw_common.skc_num);
 	e.dport = __builtin_bswap16(BPF_CORE_READ(tw, __tw_common.skc_dport));
@@ -669,13 +677,32 @@ static __always_inline int tw_end(void *ctx, struct inet_timewait_sock *tw)
 SEC("fentry/inet_twsk_kill")
 int BPF_PROG(handle_tw_end_fentry, struct inet_timewait_sock *tw)
 {
-	return tw_end(ctx, tw);
+	return tw_event(ctx, tw, EV_TW_END);
 }
 
 SEC("kprobe/inet_twsk_kill")
 int BPF_KPROBE(handle_tw_end_kprobe, struct inet_timewait_sock *tw)
 {
-	return tw_end(ctx, tw);
+	return tw_event(ctx, tw, EV_TW_END);
+}
+
+// A time-wait socket's timer restarts (rearm; not its first start, from
+// tcp_time_wait): tcp_timewait_state_process set TIME_WAIT when the peer's FIN
+// came to a FIN_WAIT2 one (or a FIN came again to a TIME_WAIT one). Optional.
+SEC("fentry/__inet_twsk_schedule")
+int BPF_PROG(handle_tw_rearm_fentry, struct inet_timewait_sock *tw, int timeo, _Bool rearm)
+{
+	if (!rearm)
+		return 0;
+	return tw_event(ctx, tw, EV_TW_REARM);
+}
+
+SEC("kprobe/__inet_twsk_schedule")
+int BPF_KPROBE(handle_tw_rearm_kprobe, struct inet_timewait_sock *tw, int timeo, _Bool rearm)
+{
+	if (!rearm)
+		return 0;
+	return tw_event(ctx, tw, EV_TW_REARM);
 }
 
 static __always_inline int active_reset(void *ctx, __u64 sk)

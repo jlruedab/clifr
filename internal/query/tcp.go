@@ -97,7 +97,13 @@ func ConnsAt(db *store.DB, t int64, proto string, f SockFilter) (rows []SSRow, k
 		r.raddr, _ = netip.ParseAddr(ra)
 		linger := closeTS.Valid && closeTS.Int64 <= t
 		if linger { // the time-wait socket left behind; no process holds it
-			state, r.RecvQ, r.SendQ, r.Inode = lingerState, 0, 0, 0
+			// A FIN_WAIT2 one becomes TIME_WAIT when the peer's FIN comes: a
+			// transition after the close (since 2026-12-02), or a keyframe's
+			// TIME_WAIT. Otherwise its state is the one it began in.
+			if state != stateTimeWait {
+				state = lingerState
+			}
+			r.RecvQ, r.SendQ, r.Inode = 0, 0, 0
 		} else if ownerUntil.Valid && ownerUntil.Int64 <= t {
 			r.appClosed = true
 		} else if pid != 0 {

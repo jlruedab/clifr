@@ -35,16 +35,20 @@ const (
 	TimeWaitEnd   Kind = 7 // a time-wait socket went away (addresses in the event)
 	LateCount     Kind = 8 // a reset or retransmit of a socket already in TCP_CLOSE (counts in the event)
 	LocalPort     Kind = 9 // the local port a connect() got after its SYN_SENT event (SPort)
+	// TimeWaitRearm: a time-wait socket's timer restarted (addresses in the
+	// event, New = its substate): the peer's FIN came to a FIN_WAIT2 one, now
+	// TIME_WAIT, or a FIN came again to a TIME_WAIT one.
+	TimeWaitRearm Kind = 10
 )
 
 func (k Kind) String() string {
-	if k >= State && k <= LocalPort {
-		return [...]string{"", "state", "accept", "accept_fd", "app_close", "time_wait", "active_reset", "time_wait_end", "late_count", "local_port"}[k]
+	if k >= State && k <= TimeWaitRearm {
+		return [...]string{"", "state", "accept", "accept_fd", "app_close", "time_wait", "active_reset", "time_wait_end", "late_count", "local_port", "time_wait_rearm"}[k]
 	}
 	return "unknown"
 }
 
-var Kinds = []Kind{State, Accept, AcceptFD, AppClose, TimeWaitStart, ActiveReset, TimeWaitEnd, LateCount, LocalPort}
+var Kinds = []Kind{State, Accept, AcceptFD, AppClose, TimeWaitStart, ActiveReset, TimeWaitEnd, LateCount, LocalPort, TimeWaitRearm}
 
 // TCP states, as the kernel numbers them.
 const (
@@ -105,6 +109,7 @@ type Source struct {
 	State   string   // state changes from "tp_btf" or the classic "tracepoint"
 	Missing []string // optional hooks that could not be attached
 	TWEnd   bool     // time-wait ends are reported (inet_twsk_kill attached)
+	TWRearm bool     // time-wait timer restarts are reported (__inet_twsk_schedule attached)
 	lost    atomic.Uint64
 }
 
@@ -157,7 +162,7 @@ func open(perfBuf, fentry, btfState bool, o Options) (s *Source, err error) {
 	// fentry/fexit programs and their kprobe equivalents.
 	pairs := [][2]string{{"handle_accept_fexit", "handle_accept_kret"}, {"handle_close_fentry", "handle_close_kprobe"},
 		{"handle_tw_fentry", "handle_tw_kprobe"}, {"handle_active_reset_fentry", "handle_active_reset_kprobe"}}
-	for _, p := range append(pairs, [2]string{"handle_tw_end_fentry", "handle_tw_end_kprobe"}) {
+	for _, p := range append(pairs, [2]string{"handle_tw_end_fentry", "handle_tw_end_kprobe"}, [2]string{"handle_tw_rearm_fentry", "handle_tw_rearm_kprobe"}) {
 		if fentry {
 			delete(spec.Programs, p[1])
 		} else {
@@ -267,6 +272,17 @@ func open(perfBuf, fentry, btfState bool, o Options) (s *Source, err error) {
 		s.links, s.TWEnd = append(s.links, twl), true
 	} else {
 		s.Missing = append(s.Missing, "inet_twsk_kill")
+	}
+	// Optional: a FIN_WAIT2 time-wait socket becoming TIME_WAIT is seen only here.
+	if fentry {
+		twl, twErr = link.AttachTracing(link.TracingOptions{Program: coll.Programs["handle_tw_rearm_fentry"]})
+	} else {
+		twl, twErr = link.Kprobe("__inet_twsk_schedule", coll.Programs["handle_tw_rearm_kprobe"], nil)
+	}
+	if twErr == nil {
+		s.links, s.TWRearm = append(s.links, twl), true
+	} else {
+		s.Missing = append(s.Missing, "__inet_twsk_schedule")
 	}
 	if btfState {
 		// The second program first: it reports what the first one misses.
@@ -506,7 +522,7 @@ func decode(raw []byte) (Event, error) {
 		Family: int(r.Family), SPort: int(r.Sport), DPort: int(r.Dport), V6Only: r.Flags&flagV6Only != 0,
 		Owner:       Owner{PID: int(r.Owner.Pid), StartNS: r.Owner.StartNs, FD: int(r.Owner.Fd), Inode: r.Owner.Inode},
 		Retransmits: r.Counters.Retransmits, ResetsSent: r.Counters.ResetsSent, ResetsReceived: r.Counters.ResetsReceived}
-	if e.Kind == State || e.Kind == TimeWaitEnd || e.Kind == LocalPort {
+	if e.Kind == State || e.Kind == TimeWaitEnd || e.Kind == TimeWaitRearm || e.Kind == LocalPort {
 		if e.Family == 2 {
 			e.SAddr = netip.AddrFrom4([4]byte(r.Saddr[:4]))
 			e.DAddr = netip.AddrFrom4([4]byte(r.Daddr[:4]))

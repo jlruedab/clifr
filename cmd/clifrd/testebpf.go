@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -343,6 +344,24 @@ func testTCP(o bpftcp.Options, check func(string, bool, string)) {
 		bound = cb.LocalAddr().(*net.TCPAddr).Port
 		cb.Close()
 	}
+	// The peer's FIN after the client's close: the client's side is a
+	// FIN_WAIT2 time-wait socket (an orphaned close) until it comes, then
+	// TIME_WAIT (its timer restarts: __inet_twsk_schedule).
+	lateFIN, lateSrv := 0, 0
+	if ln2, err := net.Listen("tcp4", "127.0.0.1:0"); err == nil {
+		lateSrv = ln2.Addr().(*net.TCPAddr).Port
+		go func() {
+			if a, err := ln2.Accept(); err == nil {
+				time.Sleep(100 * time.Millisecond)
+				a.Close()
+			}
+			ln2.Close()
+		}()
+		if c3, err := net.Dial("tcp4", ln2.Addr().String()); err == nil {
+			lateFIN = c3.LocalAddr().(*net.TCPAddr).Port
+			c3.Close()
+		}
+	}
 	time.Sleep(300 * time.Millisecond)
 	ln.Close()
 
@@ -425,6 +444,36 @@ func testTCP(o bpftcp.Options, check func(string, bool, string)) {
 		try("tcp: bound device (SO_BINDTODEVICE)", lo != nil && len(idx) == 1 && idx[lo.Index], fmt.Sprintf("ifindex %v", idx))
 	} else {
 		fmt.Println("SKIP  tcp: bound device (SO_BINDTODEVICE refused)")
+	}
+	// A tcp_fin_timeout above 60 s keeps the socket itself in FIN_WAIT2
+	// for the difference: the FIN is then an ordinary state change.
+	finTimeout := 60
+	if b, err := os.ReadFile("/proc/sys/net/ipv4/tcp_fin_timeout"); err == nil {
+		fmt.Sscan(string(b), &finTimeout)
+	}
+	switch {
+	case !src.TWRearm:
+		fmt.Println("SKIP  tcp: FIN_WAIT2 time-wait becomes TIME_WAIT (__inet_twsk_schedule not attached)")
+	case lateFIN == 0 || finTimeout > 60:
+		fmt.Printf("SKIP  tcp: FIN_WAIT2 time-wait becomes TIME_WAIT (connection %d, tcp_fin_timeout %d)\n", lateFIN, finTimeout)
+	default:
+		// Its time-wait start has no addresses: found by the socket's pointer
+		// (FIN_WAIT2 among them: the pointer may have been another socket's).
+		var start, rearm []int
+		for _, e := range evs {
+			switch {
+			case e.Kind == bpftcp.TimeWaitRearm && e.SPort == lateFIN && e.DPort == lateSrv:
+				rearm = append(rearm, e.New)
+			case e.Kind == bpftcp.State && e.New == bpftcp.FinWait2 && e.SPort == lateFIN && e.DPort == lateSrv:
+				for _, x := range evs {
+					if x.SK == e.SK && x.Kind == bpftcp.TimeWaitStart {
+						start = append(start, x.New)
+					}
+				}
+			}
+		}
+		try("tcp: FIN_WAIT2 time-wait becomes TIME_WAIT", slices.Contains(start, bpftcp.FinWait2) && slices.Equal(rearm, []int{bpftcp.TimeWait}),
+			fmt.Sprintf("time-wait start %v, timer restarts %v", start, rearm))
 	}
 	if v6ports[0] != 0 && v6ports[1] != 0 {
 		got := map[int]string{}

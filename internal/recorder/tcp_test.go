@@ -622,3 +622,72 @@ func TestBoundDevice(t *testing.T) {
 		}
 	}
 }
+
+// A FIN_WAIT2 time-wait socket becomes TIME_WAIT when the peer's FIN comes
+// (its timer restarts): one FIN_WAIT2 -> TIME_WAIT transition after the
+// close, linger_state kept, the end 60 s after the FIN; a FIN again only
+// moves the end. Without the event, a keyframe that sees TIME_WAIT does it.
+func TestTimeWaitRearm(t *testing.T) {
+	fp := newFakeProc(t)
+	r, _ := newTestRecorder(t, fp.root)
+	r.tcp = newTCPTracker(nil)
+	conn := func(sk uint64, port int) []bpftcp.Event {
+		return []bpftcp.Event{
+			tcpEvent(sk, 7, 2, "127.0.0.1", 0, "127.0.0.2", 80),
+			tcpEvent(sk, 2, 1, "127.0.0.1", port, "127.0.0.2", 80),
+			tcpEvent(sk, 1, 4, "127.0.0.1", port, "127.0.0.2", 80),
+			tcpEvent(sk, 4, 5, "127.0.0.1", port, "127.0.0.2", 80),
+			{Kind: bpftcp.TimeWaitStart, SK: sk, New: bpftcp.FinWait2},
+			tcpEvent(sk, 5, 7, "127.0.0.1", port, "127.0.0.2", 80),
+		}
+	}
+	rearm := tcpEvent(0x99, 0, bpftcp.TimeWait, "127.0.0.1", 40000, "127.0.0.2", 80)
+	rearm.Kind = bpftcp.TimeWaitRearm
+	r.tcp.queue = append(conn(1, 40000), conn(2, 40001)...)
+	var b store.Batch
+	r.applyTCP(&b)
+	r.flushTCP(1000, &b)
+	for _, ev := range []bpftcp.Event{rearm, rearm} {
+		r.tcp.queue = []bpftcp.Event{ev}
+		b = store.Batch{}
+		r.applyTCP(&b)
+		r.flushTCP(2000, &b)
+	}
+	trans := func(b store.Batch) (n int, ts int64) {
+		for _, x := range b.TCPTrans {
+			if x.Old == bpftcp.FinWait2 && x.New == bpftcp.TimeWait {
+				n, ts = n+1, x.TS
+			}
+		}
+		return
+	}
+	if n, _ := trans(b); n != 0 {
+		t.Errorf("a second FIN: %d transitions, want none", n)
+	}
+	// The first FIN, again, to see its rows.
+	r2, _ := newTestRecorder(t, fp.root)
+	r2.tcp = newTCPTracker(nil)
+	r2.tcp.queue = append(conn(1, 40000), rearm)
+	b = store.Batch{}
+	r2.applyTCP(&b)
+	r2.flushTCP(1000, &b)
+	n, ts := trans(b)
+	if n != 1 || len(b.TCPConns) != 1 {
+		t.Fatalf("%d transitions, rows %+v", n, b.TCPConns)
+	}
+	if c := b.TCPConns[0]; c.LingerState != bpftcp.FinWait2 || c.LingerUntil != ts+timeWaitMS || ts < c.CloseTS {
+		t.Errorf("linger state %d until %d, FIN at %d, closed %d", c.LingerState, c.LingerUntil, ts, c.CloseTS)
+	}
+
+	// Port 40001 had no event: the keyframe sees it as TIME_WAIT.
+	c := r.tcp.lingering[tuple{store.AddrOf(netip.MustParseAddr("127.0.0.1")), store.AddrOf(netip.MustParseAddr("127.0.0.2")), 40001, 80, 4, 0}]
+	if c == nil {
+		t.Fatal("port 40001 not lingering")
+	}
+	b = store.Batch{}
+	s := sockdiag.Socket{State: bpftcp.TimeWait, Expires: 50_000}
+	r.tcp.dumpRow(r, &b, s, store.KeyframeRow{State: bpftcp.TimeWait}, c.tuple(), c, 5000)
+	if n, ts := trans(b); n != 1 || ts != 5000 || c.row.LingerState != bpftcp.FinWait2 || c.row.LingerUntil != 55_000 {
+		t.Errorf("keyframe: %d transitions at %d, linger state %d until %d", n, ts, c.row.LingerState, c.row.LingerUntil)
+	}
+}

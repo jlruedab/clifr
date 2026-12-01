@@ -42,7 +42,10 @@ type tconn struct {
 	lingerTS    int64
 	seq         int  // transitions so far
 	lingerDone  bool // its time-wait ended (written, then forgotten, by flushTCP)
-	dirty       bool
+	// twTimeWait: a FIN_WAIT2 time-wait socket became TIME_WAIT (the peer's
+	// FIN came): a FIN_WAIT2 -> TIME_WAIT transition after its close.
+	twTimeWait bool
+	dirty      bool
 }
 
 func (c *tconn) tuple() tuple {
@@ -536,6 +539,13 @@ func (r *Recorder) drainTCP() {
 			if c != nil {
 				c.lingerState, c.lingerTS = e.New, ts
 			}
+		case bpftcp.TimeWaitRearm: // its timer restarted: TIME_WAIT from now, for TCP_TIMEWAIT_LEN
+			if c := t.lingering[eventTuple(&e)]; c != nil && !c.lingerDone && e.New == bpftcp.TimeWait {
+				t.becameTimeWait(c, &b.TCPTrans, ts)
+				if c.row.LingerUntil != ts+timeWaitMS {
+					c.row.LingerUntil, c.dirty = ts+timeWaitMS, true
+				}
+			}
 		case bpftcp.TimeWaitEnd:
 			if c := t.lingering[eventTuple(&e)]; c != nil && !c.lingerDone {
 				c.row.LingerUntil, c.dirty, c.lingerDone = ts, true, true // exact
@@ -579,6 +589,20 @@ func (t *tcpTracker) inferTimeWait(c *tconn, old int, ts int64) {
 	}
 	c.lingerState, c.lingerTS = bpftcp.TimeWait, ts
 	t.twInferred++
+}
+
+// becameTimeWait: the time-wait socket c is TIME_WAIT at ts. One left as
+// FIN_WAIT2 (an orphaned close) becomes TIME_WAIT when the peer's FIN comes,
+// which no state change reports: a FIN_WAIT2 -> TIME_WAIT transition after
+// the close, the first time only (linger_state stays the time-wait's first).
+func (t *tcpTracker) becameTimeWait(c *tconn, trans *[]store.TCPTransition, ts int64) bool {
+	if c.row.LingerState != bpftcp.FinWait2 || c.twTimeWait {
+		return false
+	}
+	c.twTimeWait = true
+	c.seq++
+	*trans = append(*trans, store.TCPTransition{ConnID: c.row.ID, TS: ts, Seq: c.seq, Old: bpftcp.FinWait2, New: bpftcp.TimeWait})
+	return true
 }
 
 // finish closes a connection at ts; final is its last state before TCP_CLOSE.
@@ -723,11 +747,20 @@ func (t *tcpTracker) dumpRow(r *Recorder, b *store.Batch, s sockdiag.Socket, kf 
 	if c.row.CloseTS != 0 && !c.lingerDone && s.Inode == 0 && (s.State == bpftcp.TimeWait || s.State == bpftcp.FinWait2) {
 		// Still a time-wait socket: the kernel says how long it has left
 		// (a FIN_WAIT2 one restarts as TIME_WAIT when the peer's FIN comes).
+		// One that became TIME_WAIT without its event (__inet_twsk_schedule
+		// not attached, or the run missed it) does so here, at the latest.
 		until := start + int64(s.Expires)
-		if c.row.LingerUntil == 0 || until > c.row.LingerUntil || c.row.LingerState != kf.State {
-			c.row.LingerState, c.row.LingerUntil, c.dirty = kf.State, until, true
-			t.lingering[tp] = c
+		// Its end is then the kernel's (the FIN_WAIT2 estimate may be later).
+		fin := false
+		if c.row.LingerState == bpftcp.FinWait2 && s.State == bpftcp.TimeWait {
+			fin = t.becameTimeWait(c, &b.TCPTrans, start)
+		} else if c.row.LingerState != kf.State {
+			c.row.LingerState, c.dirty = kf.State, true // an inferred state (inferTimeWait) corrected
 		}
+		if fin || c.row.LingerUntil == 0 || until > c.row.LingerUntil {
+			c.row.LingerUntil, c.dirty = until, true
+		}
+		t.lingering[tp] = c
 	}
 	if c.row.PID == 0 && kf.PID != 0 {
 		c.row.PID, c.row.StartTime, c.row.FD, c.dirty = kf.PID, kf.StartTime, kf.FD, true

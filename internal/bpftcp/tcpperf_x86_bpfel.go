@@ -67,6 +67,8 @@ const (
 	tcpPerfProgHandleTwEndKprobe       = "handle_tw_end_kprobe"
 	tcpPerfProgHandleTwFentry          = "handle_tw_fentry"
 	tcpPerfProgHandleTwKprobe          = "handle_tw_kprobe"
+	tcpPerfProgHandleTwRearmFentry     = "handle_tw_rearm_fentry"
+	tcpPerfProgHandleTwRearmKprobe     = "handle_tw_rearm_kprobe"
 	tcpPerfVarUnusedTcpEvent           = "unused_tcp_event"
 )
 
@@ -137,6 +139,8 @@ type tcpPerfProgramSpecs struct {
 	HandleTwEndKprobe       *ebpf.ProgramSpec `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.ProgramSpec `ebpf:"handle_tw_fentry"`
 	HandleTwKprobe          *ebpf.ProgramSpec `ebpf:"handle_tw_kprobe"`
+	HandleTwRearmFentry     *ebpf.ProgramSpec `ebpf:"handle_tw_rearm_fentry"`
+	HandleTwRearmKprobe     *ebpf.ProgramSpec `ebpf:"handle_tw_rearm_kprobe"`
 }
 
 // tcpPerfMapSpecs contains maps before they are loaded into the kernel.
@@ -242,6 +246,8 @@ type tcpPerfPrograms struct {
 	HandleTwEndKprobe       *ebpf.Program `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.Program `ebpf:"handle_tw_fentry"`
 	HandleTwKprobe          *ebpf.Program `ebpf:"handle_tw_kprobe"`
+	HandleTwRearmFentry     *ebpf.Program `ebpf:"handle_tw_rearm_fentry"`
+	HandleTwRearmKprobe     *ebpf.Program `ebpf:"handle_tw_rearm_kprobe"`
 }
 
 func (p *tcpPerfPrograms) Close() error {
@@ -271,6 +277,8 @@ func (p *tcpPerfPrograms) Close() error {
 		p.HandleTwEndKprobe,
 		p.HandleTwFentry,
 		p.HandleTwKprobe,
+		p.HandleTwRearmFentry,
+		p.HandleTwRearmKprobe,
 	)
 }
 

@@ -195,6 +195,12 @@ wait for the user's go-ahead.
   reset/retransmit counters are still classic tracepoints. A missed time-wait start
   (RHEL 8's kprobe) is inferred: a CLOSE from FIN_WAIT2/CLOSING without resets means
   tcp_time_wait ran (`tcp_time_wait_inferred` in `recorder_stats`).
+  A FIN_WAIT2 time-wait socket (an orphaned close) becomes TIME_WAIT when the peer's FIN comes, which
+  no tracepoint reports (2026-12-02): `__inet_twsk_schedule` with rearm (fentry or kprobe, optional:
+  `Source.TWRearm`) sends `EV_TW_REARM` (addresses, substate), and the recorder writes a FIN_WAIT2 ->
+  TIME_WAIT `tcp_transitions` row after the close (`becameTimeWait`; a keyframe that sees TIME_WAIT
+  without it writes it then) and the end 60 s later; `linger_state` keeps the first substate and
+  `query.ConnsAt` shows TIME-WAIT after that transition.
 - Kernel differences found in VMs (2026-10-20; keep reading through CO-RE): RHEL 8's
   `sk_protocol` is a bitfield (`BPF_CORE_READ_BITFIELD_PROBED`) and `inet_sock_set_state`'s
   protocol one byte; RHEL 8 keeps the old `pid_type` order (PID, PGID, SID, TGID:

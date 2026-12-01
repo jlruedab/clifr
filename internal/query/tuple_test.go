@@ -58,3 +58,30 @@ func TestConnsAtSameAddresses(t *testing.T) {
 		}
 	}
 }
+
+// TestConnsAtFinWait2TimeWait: a time-wait socket left in FIN_WAIT2 by an
+// orphaned close is FIN-WAIT-2 until the peer's FIN (a FIN_WAIT2 -> TIME_WAIT
+// transition after the close), then TIME-WAIT.
+func TestConnsAtFinWait2TimeWait(t *testing.T) {
+	ip := func(s string) store.Addr { return store.AddrOf(netip.MustParseAddr(s)) }
+	c := store.TCPConn{ID: 1, Family: 4, LAddr: ip("127.0.0.1"), LPort: 30000, RAddr: ip("127.0.0.2"), RPort: 80,
+		OpenTS: 1000, CloseTS: 2000, LastSeen: 2000, FirstState: 1, FinalState: 5, LingerState: 5, LingerUntil: 65000,
+		FD: -1, Source: store.SrcEBPF}
+	var b store.Batch
+	b.Sample.TS = 1000
+	b.TCPConns = []store.TCPConn{c}
+	b.TCPTrans = []store.TCPTransition{
+		{ConnID: 1, TS: 1500, Seq: 1, Old: 1, New: 4}, {ConnID: 1, TS: 1600, Seq: 2, Old: 4, New: 5},
+		{ConnID: 1, TS: 2000, Seq: 3, Old: 5, New: 7}, {ConnID: 1, TS: 5000, Seq: 4, Old: 5, New: 6},
+	}
+	db := testrec.Open(t, nil, &b, &store.Batch{Sample: store.Sample{TS: 9000}})
+	for at, want := range map[int64]string{1700: "FIN-WAIT-2", 3000: "FIN-WAIT-2", 5000: "TIME-WAIT", 60000: "TIME-WAIT"} {
+		got, _, err := ConnsAt(db, at, "tcp", SockFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].State != want {
+			t.Errorf("at %d: %+v, want %s", at, got, want)
+		}
+	}
+}
