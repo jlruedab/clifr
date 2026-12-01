@@ -79,8 +79,9 @@ clifr rebuilds the output of the real tools. Where matching them needed their ex
 | `sar` (report layouts, values, averages, header repeats), `iostat` (reports, options) | sysstat 11.7.3 / 12.5 / 12.6.1 / 12.7.7 | GPL-2.0-or-later | GPLv3 |
 | `htop` (meters, layout, column formats, sort, tree); 3.0.5's screen is from its output only (GPL-2.0-only) | htop 3.2.1 / 3.3.0 / 3.4.1 | GPL-2.0-or-later | GPLv3 |
 | `netstat -s` (sentences; section above) | net-tools 2.10 | GPL, no version named | GPLv3 |
+| clifrd's names of packet sockets (`lsof`'s NODE and NAME) and the TYPE of files of no known type | lsof 4.99 | Purdue (permissive) | as is |
 
-Section 13 of the GPLv3 and of the AGPLv3 allows such code to be combined with AGPL-3.0 code; the LGPL-2.1's section 3 allows its code to be used under the GPL. The copyright notices and what was taken from each file are in `packaging/notices/` and in `/usr/share/doc/clifr*/THIRD_PARTY_NOTICES`; each Go file with such code says so at its top.
+Section 13 of the GPLv3 and of the AGPLv3 allows such code to be combined with AGPL-3.0 code, and lsof's permissive Purdue license allows it with its notice kept; the LGPL-2.1's section 3 allows its code to be used under the GPL. The copyright notices and what was taken from each file are in `packaging/notices/` and in `/usr/share/doc/clifr*/THIRD_PARTY_NOTICES`; each Go file with such code says so at its top.
 
 `clifr mountstats` is not derived from nfs-utils' `mountstats.py`, which is licensed GPL-2.0-only: an earlier port of it was replaced on 2026-11-21 by code written clean-room, from a specification of the real tool's observable behaviour and its output on known input only (`internal/query/testdata/mountstats/SPEC.md`). Its output sentences are the real tool's, as they must be to match it.
 

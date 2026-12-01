@@ -149,6 +149,7 @@ func lsofAt(db *store.DB, t int64, o LsofOptions) (rows []LsofRow, s, sfd int64,
 			} else if ino, ok := strings.CutPrefix(target, "socket:["); ok {
 				x.Node = strings.TrimSuffix(ino, "]")
 			}
+			packetNode(&x)
 			rows = append(rows, x)
 		}
 		r.Close()
@@ -196,6 +197,18 @@ func lsofAt(db *store.DB, t int64, o LsofOptions) (rows []LsofRow, s, sfd int64,
 	}
 	sortLsof(rows)
 	return rows, s, sfd, r.Err()
+}
+
+// packetNode: a packet socket's recorded name is lsof's NODE and NAME,
+// "PROTO type=SOCK_DGRAM" (procfs.PacketName): lsof puts the protocol in the
+// NODE column (and the inode in DEVICE, which clifr does not print).
+func packetNode(x *LsofRow) {
+	if x.Type != "pack" {
+		return
+	}
+	if proto, name, ok := strings.Cut(x.Name, " "); ok {
+		x.Node, x.Name = proto, name
+	}
 }
 
 func sortLsof(rows []LsofRow) {
@@ -252,6 +265,7 @@ func LsofRange(db *store.DB, from, to int64, o LsofOptions) ([]LsofRow, error) {
 			if name != "" {
 				x.Name = name
 			}
+			packetNode(&x)
 			rows = append(rows, x)
 		}
 		r.Close()

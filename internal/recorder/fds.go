@@ -1,7 +1,13 @@
+// Open files as lsof shows them. classifyFD's TYPE of a file of no known
+// type follows lsof's code (file_type_to_string in lib/print.c; Copyright
+// 1997 Purdue Research Foundation, written by Victor A. Abell;
+// packaging/notices/lsof.txt), written anew in Go.
+
 package recorder
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,7 +38,7 @@ type fileEntry struct {
 
 // sockNames holds lsof names for non-inet sockets, read once per full walk.
 type sockNames struct {
-	unix, netlink map[uint64]string
+	unix, netlink, packet map[uint64]string
 }
 
 // heldMode: v2 stores only fds held across two consecutive walks of their
@@ -59,6 +65,7 @@ func (r *Recorder) walkFDs(ts int64, all bool, b *store.Batch) int {
 	if all {
 		names.unix, _ = r.fs.ReadNetUnix()
 		names.netlink, _ = r.fs.ReadNetNetlink()
+		names.packet, _ = r.fs.ReadNetPacket()
 	}
 	nfd := 0
 	if all && r.tcp != nil {
@@ -380,6 +387,9 @@ func classifyFD(fd procfs.FD, flags uint64, hasFlags bool, st *procfs.FDStat, na
 		if n, ok := names.netlink[ino]; ok {
 			return "netlink", mode, n
 		}
+		if n, ok := names.packet[ino]; ok {
+			return "pack", mode, n // "PROTO type=SOCK_DGRAM": clifr lsof splits it into NODE and NAME
+		}
 		return "sock", mode, ""
 	case strings.HasPrefix(t, "pipe:["):
 		return "FIFO", mode, "pipe"
@@ -388,6 +398,9 @@ func classifyFD(fd procfs.FD, flags uint64, hasFlags bool, st *procfs.FDStat, na
 	case st != nil:
 		switch st.Mode {
 		case unix.S_IFREG:
+			if kind, ok := nsfsKind(t); ok {
+				return "REG", mode, kind // lsof names a namespace file by its kind: "mnt", "net"
+			}
 			return "REG", mode, ""
 		case unix.S_IFDIR:
 			return "DIR", mode, ""
@@ -397,6 +410,10 @@ func classifyFD(fd procfs.FD, flags uint64, hasFlags bool, st *procfs.FDStat, na
 			return "BLK", mode, ""
 		case unix.S_IFIFO:
 			return "FIFO", mode, ""
+		default:
+			// A type lsof does not name, as octal (lsof's file_type_to_string):
+			// a dma-buf has no type bits, "0000".
+			return fmt.Sprintf("%04o", (st.Mode>>12)&0xf), mode, ""
 		}
 	case strings.HasPrefix(t, "/dev/") && !strings.HasPrefix(t, "/dev/shm/") && !strings.HasPrefix(t, "/dev/mqueue/"):
 		return "CHR", mode, ""
@@ -405,5 +422,18 @@ func classifyFD(fd procfs.FD, flags uint64, hasFlags bool, st *procfs.FDStat, na
 	case strings.HasPrefix(t, "/"):
 		return "REG", mode, ""
 	}
-	return "unknown", mode, "" // e.g. net:[...], mnt:[...]
+	return "unknown", mode, "" // not stat'ed: e.g. net:[...], mnt:[...]
+}
+
+// nsfsKind: the kind of a namespace file's link target ("mnt" of
+// "mnt:[4026533094]").
+func nsfsKind(t string) (string, bool) {
+	kind, rest, ok := strings.Cut(t, ":[")
+	if !ok || kind == "" || !strings.HasSuffix(rest, "]") || strings.ContainsAny(kind, "/ ") {
+		return "", false
+	}
+	if _, err := strconv.ParseUint(strings.TrimSuffix(rest, "]"), 10, 64); err != nil {
+		return "", false
+	}
+	return kind, true
 }

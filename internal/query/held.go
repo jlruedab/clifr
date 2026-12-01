@@ -124,6 +124,7 @@ func lsofHeld(db *store.DB, t int64, o LsofOptions) (rows []LsofRow, s, sfd int6
 		} else if o.InetOnly {
 			continue
 		}
+		packetNode(&x)
 		rows = append(rows, x)
 	}
 	sortLsof(rows)

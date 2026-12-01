@@ -281,8 +281,10 @@ func TestSocketOwnership(t *testing.T) {
 }
 
 func TestClassifyFD(t *testing.T) {
-	names := sockNames{unix: map[uint64]string{7: "/run/x type=STREAM (LISTEN)"}, netlink: map[uint64]string{8: "ROUTE"}}
+	names := sockNames{unix: map[uint64]string{7: "/run/x type=STREAM (LISTEN)"}, netlink: map[uint64]string{8: "ROUTE"},
+		packet: map[uint64]string{12: "ARP type=SOCK_DGRAM"}}
 	reg := &procfs.FDStat{Mode: unix.S_IFREG}
+	untyped := &procfs.FDStat{} // a dma-buf: no S_IFMT bits
 	fifo := &procfs.FDStat{Mode: unix.S_IFIFO}
 	cases := []struct {
 		fd              procfs.FD
@@ -300,6 +302,14 @@ func TestClassifyFD(t *testing.T) {
 		{procfs.FD{Num: 10, Target: "/usr/lib/x"}, 0o10000000, reg, "REG", "u", ""}, // O_PATH
 		{procfs.FD{Num: 11, Target: "/etc"}, 0o200000, nil, "DIR", "r", ""},         // no statx: O_DIRECTORY
 		{procfs.FD{Num: procfs.FDCwd, Target: "/"}, 0, nil, "DIR", "", ""},
+		// As lsof 4.99 prints them (2026-12-01, desktop): a packet socket, a
+		// dma-buf, namespace files.
+		{procfs.FD{Num: 12, Target: "socket:[12]"}, 2, nil, "pack", "u", "ARP type=SOCK_DGRAM"},
+		{procfs.FD{Num: 13, Target: "/dmabuf:"}, 2, untyped, "0000", "u", ""},
+		{procfs.FD{Num: 14, Target: "mnt:[4026533094]"}, 0, reg, "REG", "r", "mnt"},
+		{procfs.FD{Num: 15, Target: "net:[4026531840]"}, 0, reg, "REG", "r", "net"},
+		{procfs.FD{Num: 16, Target: "/srv/a:[1]"}, 0, reg, "REG", "r", ""}, // a path, not a namespace
+		{procfs.FD{Num: 17, Target: "net:[4026531840]"}, 0, nil, "unknown", "r", ""},
 	}
 	for _, c := range cases {
 		typ, mode, name := classifyFD(c.fd, c.flags, true, c.st, names)

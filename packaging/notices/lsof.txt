@@ -1,0 +1,46 @@
+lsof: clifrd's names of packet sockets and of files of no known type
+
+clifr's lsof prints lsof 4.99's output. Parts of clifrd's Go code follow
+lsof's own C code (https://github.com/lsof-org/lsof), written anew in Go and
+altered from the original:
+
+- internal/procfs/packet.go: a packet socket's NODE and NAME from
+  /proc/net/packet (process_proc_sock's packet branch, socket_type_to_str,
+  and the names of ethernet_proto_to_str; lib/dialects/linux/dsock.c); the
+  protocol numbers are the Linux kernel's ETH_P_ values
+  (include/uapi/linux/if_ether.h).
+- internal/recorder/fds.go: the TYPE of a file whose mode has no type lsof
+  names, in octal (file_type_to_string, lib/print.c; process_proc_node,
+  lib/dialects/linux/dnode.c).
+
+Their notice:
+
+  lib/dialects/linux/dsock.c, lib/dialects/linux/dnode.c, lib/print.c:
+    Copyright 1997 Purdue Research Foundation, West Lafayette, Indiana
+    47907.  All rights reserved.
+
+    Written by Victor A. Abell
+
+    This software is not subject to any license of the American Telephone
+    and Telegraph Company or the Regents of the University of California.
+
+    Permission is granted to anyone to use this software for any purpose on
+    any computer system, and to alter it and redistribute it freely, subject
+    to the following restrictions:
+
+    1. Neither the authors nor Purdue University are responsible for any
+       consequences of the use of this software.
+
+    2. The origin of this software must not be misrepresented, either by
+       explicit claim or by omission.  Credit to the authors and Purdue
+       University must appear in documentation and sources.
+
+    3. Altered versions must be plainly marked as such, and must not be
+       misrepresented as being the original software.
+
+    4. This notice may not be removed or altered.
+
+This permissive license allows its code to be combined with clifr's
+AGPL-3.0 code. clifr's parts are altered versions (a Go reimplementation of
+a few rules), not lsof; credit for those rules goes to lsof's authors and
+Purdue University.

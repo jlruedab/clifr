@@ -1641,6 +1641,14 @@ continuous eBPF tracer, not a metrics exporter.
   2026-10-13 do not have the IPV6_V6ONLY flag, so a listener the real `ss` prints as `*:port`
   appears there as `[::]:port`. A listener's backlog (Send-Q) is 0 until
   the next keyframe, like the other queue values.
+- **UDP sockets** are read at keyframes only (every 5 minutes by default):
+  one opened since the last keyframe, such as a browser's QUIC connection,
+  shows in `lsof` as a `sock` file with no name, and not in `ss` or
+  `netstat`, until the next keyframe reads it. Raw sockets (`raw`, `raw6`)
+  are not read: `lsof` shows them as `sock` too.
+- **Open files in `lsof`**: recordings made before 2026-12-01 show packet
+  sockets as `sock` with no name, dma-buf files as `unknown` (lsof: `0000`)
+  and namespace files by their link target (`mnt:[4026533094]`; lsof: `mnt`).
 - **Namespaces**: TCP and UDP sockets of every network namespace since
   2026-11-08 (containers, pods; `ss -N`), the host's only before. In other
   namespaces queues come from `/proc/PID/net` at keyframes (sock_diag would
