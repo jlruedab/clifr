@@ -1,6 +1,9 @@
 package verify
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestParseSystemOutput(t *testing.T) {
 	up := parseUptime(" 18:11:47 up 2 days,  9:21,  1 user,  load average: 0.58, 0.56, 1.49\n")
@@ -54,5 +57,37 @@ func TestBetween(t *testing.T) {
 		if got := between(c.v, c.a, c.b, 0.01, 1); got != c.want {
 			t.Errorf("between(%s, %s, %s) = %v", c.v, c.a, c.b, got)
 		}
+	}
+}
+
+// TestAtopStartWithin: atop's start a second later than clifr's (its boot
+// time measured to a tick) counts as the same, across midnight too; two
+// seconds apart, other columns and lines without the columns do not.
+func TestAtopStartWithin(t *testing.T) {
+	cols := []string{"PID", "PPID", "RUID", "RGID", "STDATE", "STTIME", "EXC", "S", "CPU", "CMD"}
+	line := func(date, tm string) []string {
+		return []string{"504899", "501985", "jlrueda", "jlrueda", date, tm, "-", "S", "0%", "chrome"}
+	}
+	for _, c := range []struct {
+		real, rec []string
+		same      bool
+	}{
+		{line("2026/12/01", "17:38:01"), line("2026/12/01", "17:38:00"), true},
+		{line("2026/12/01", "17:38:00"), line("2026/12/01", "17:38:01"), true},
+		{line("2026/12/02", "00:00:00"), line("2026/12/01", "23:59:59"), true},
+		{line("2026/12/01", "17:38:02"), line("2026/12/01", "17:38:00"), false},
+		{line("2026/12/01", "17:38:00"), line("2026/12/01", "17:38:00"), true},
+	} {
+		got := atopStartWithin(cols, c.real, c.rec)
+		if same := slices.Equal(got, c.real); same != c.same {
+			t.Errorf("%v vs %v: same %v, want %v", c.real, c.rec, same, c.same)
+		}
+	}
+	rec := line("2026/12/01", "17:38:00")
+	if got := atopStartWithin([]string{"PID", "SYSCPU"}, line("2026/12/01", "17:38:01"), rec); !slices.Equal(got, rec) {
+		t.Errorf("without STDATE/STTIME columns: %v", got)
+	}
+	if rec[5] != "17:38:00" {
+		t.Errorf("clifr's line was changed in place: %v", rec)
 	}
 }

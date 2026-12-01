@@ -3,8 +3,10 @@ package verify
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"clifr/internal/query"
 	"clifr/internal/store"
@@ -18,7 +20,8 @@ import (
 // only started or ended in between: churn.
 func init() {
 	for _, v := range []string{"", "-m ", "-d ", "-s ", "-v ", "-c "} {
-		ignoredFields["atop "+v+"1 1"] = "the date and time atop ran; numbers in atop's forms within 5% or 3 units"
+		ignoredFields["atop "+v+"1 1"] = "the date and time atop ran; numbers in atop's forms within 5% or 3 units; " +
+			"a start (STDATE STTIME) within a second (atop 2.12's boot time is measured to a tick, differently in each run)"
 	}
 }
 
@@ -53,6 +56,9 @@ func compareAtop(db *store.DB, snap snapshot) (Result, error) {
 		}
 		res.Matched++
 		r := real[k]
+		if strings.HasPrefix(k, "pid ") {
+			x = atopStartWithin(real["columns"], r, x)
+		}
 		var fields []fieldPair
 		for i := range max(len(r), len(x)) {
 			var rv, xv string
@@ -136,6 +142,32 @@ func atopIndex(out string) (map[string][]string, []string) {
 		}
 	}
 	return m, keys
+}
+
+// atopStartWithin returns clifr's process line x with atop's start (STDATE
+// STTIME) when clifr's is within a second of it. atop 2.12 measures the
+// boot time once a run, in clock ticks, from a child it forks (getbootlinux:
+// the clock minus the child's start ticks), so a process that started in a
+// second's last tick shows a second later in some runs and not in others
+// (2026-12-01, desktop: chrome at 17:38:00.99, 5 of 12 runs 17:38:01); ps
+// and clifr use the exact boot time.
+func atopStartWithin(cols, r, x []string) []string {
+	d, t := slices.Index(cols, "STDATE"), slices.Index(cols, "STTIME")
+	if d < 0 || t < 0 || d >= len(r) || t >= len(r) || d >= len(x) || t >= len(x) {
+		return x
+	}
+	const layout = "2006/01/02 15:04:05"
+	rt, err1 := time.Parse(layout, r[d]+" "+r[t])
+	xt, err2 := time.Parse(layout, x[d]+" "+x[t])
+	if err1 != nil || err2 != nil || rt.Equal(xt) {
+		return x
+	}
+	if diff := rt.Sub(xt); diff > time.Second || diff < -time.Second {
+		return x
+	}
+	x = slices.Clone(x)
+	x[d], x[t] = r[d], r[t]
+	return x
 }
 
 func atopFieldName(key string, i int) string {
