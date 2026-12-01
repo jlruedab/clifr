@@ -15,8 +15,8 @@ func TestTermSafe(t *testing.T) {
 		"\x1b]0;owned\a[kworker]":      "?]0;owned?[kworker]",
 		"a\rb\x7fc":                    "a?b?c",
 		"\xc2\x9b2J \x9b2J":            "?2J ?2J",
-		"file‮gnp.exe":            "file?gnp.exe",
-		"⁦x⁩ ​zero-wid": "?x? ​zero-wid",
+		"file\u202egnp.exe":            "file?gnp.exe",
+		"\u2066x\u2069 \u200bzero-wid": "?x? \u200bzero-wid",
 	} {
 		if got := termSafe(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
