@@ -1648,6 +1648,14 @@ continuous eBPF tracer, not a metrics exporter.
 - **Open files in `lsof`**: recordings made before 2026-12-01 show packet
   and raw sockets as `sock` with no name, dma-buf files as `unknown` (lsof: `0000`)
   and namespace files by their link target (`mnt:[4026533094]`; lsof: `mnt`).
+- **An fd that moves to another number**: a process whose fd count did not
+  change is not read again until every fifth walk (`--fd-full-every`, 10
+  minutes by default), so a file it closed and opened again under another
+  number (a desktop's timer fds, a supervisor's pidfds) shows at its old
+  number until then. `clifr verify` counts these as extra `lsof` rows: 52 of
+  1.1 million at the busy load (2026-10-13), 3 of 21,000 on the desktop
+  (2026-12-01). `--fd-full-every 1` reads every process at every walk (about
+  three times the walk's time on the desktop).
 - **Namespaces**: TCP and UDP sockets of every network namespace since
   2026-11-08 (containers, pods; `ss -N`), the host's only before. In other
   namespaces queues come from `/proc/PID/net` at keyframes (sock_diag would
