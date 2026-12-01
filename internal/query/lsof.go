@@ -174,13 +174,13 @@ func lsofAt(db *store.DB, t int64, o LsofOptions) (rows []LsofRow, s, sfd int64,
 		q = `SELECT p.comm, c.pid, p.uid, c.fd, 'tcp', c.family, c.laddr, c.lport, c.raddr, c.rport,
 		            COALESCE((SELECT x.new_state FROM tcp_transitions x WHERE x.conn_id = c.id AND x.ts <= ?1
 		                      ORDER BY x.ts DESC, x.seq DESC LIMIT 1), c.first_state), c.inode
-		     FROM tcp_conns c JOIN processes p ON p.pid = c.pid AND p.start_time = c.start_time
+		     FROM tcp_conns c JOIN ` + procByKey + ` p ON p.pid = c.pid AND p.start_time = c.start_time
 		     WHERE c.pid <> 0 AND c.fd >= 0 AND c.open_ts <= ?1
 		       AND (c.close_ts > ?1 OR (c.close_ts IS NULL AND c.last_seen >= ?1))
 		       AND (c.owner_until IS NULL OR c.owner_until > ?1)` + pidCond + `
 		     UNION ALL
 		     SELECT p.comm, k.pid, p.uid, k.fd, 'udp', k.family, k.laddr, k.lport, k.raddr, k.rport, k.state, k.inode
-		     FROM tcp_keyframes k JOIN processes p ON p.pid = k.pid AND p.start_time = k.start_time
+		     FROM tcp_keyframes k JOIN ` + procByKey + ` p ON p.pid = k.pid AND p.start_time = k.start_time
 		     WHERE k.ts = ?2 AND k.proto = 'udp' AND k.pid <> 0 AND k.fd >= 0` + strings.ReplaceAll(pidCond, "p.pid", "k.pid")
 	}
 	r, err := db.Query(q, args...)
@@ -246,7 +246,7 @@ func LsofRange(db *store.DB, from, to int64, o LsofOptions) ([]LsofRow, error) {
 	if !o.InetOnly {
 		join := `open_files f JOIN processes p ON p.id = f.proc_id`
 		if FDsHeld(db) {
-			join = `fds_held f JOIN processes p ON p.pid = f.pid AND p.start_time = f.start_time`
+			join = `fds_held f JOIN ` + procByKey + ` p ON p.pid = f.pid AND p.start_time = f.start_time`
 		}
 		r, err := db.Query(`SELECT p.comm, p.pid, p.uid, f.fd, f.target, COALESCE(f.ftype,''), COALESCE(f.mode,''),
 		       COALESCE(f.name,''), f.deleted, COALESCE(f.node, 0), f.first_seen, COALESCE(f.last_seen, ?3)
@@ -289,7 +289,7 @@ func LsofRange(db *store.DB, from, to int64, o LsofOptions) ([]LsofRow, error) {
 		                   AND x.ts <= ?2 AND x.ts < COALESCE(c.owner_until, c.close_ts, ?3)
 		                 ORDER BY x.ts DESC, x.seq DESC LIMIT 1), c.first_state),
 		       c.open_ts, COALESCE(c.owner_until, c.close_ts, c.last_seen, ?3)
-		  FROM tcp_conns c JOIN processes p ON p.pid = c.pid AND p.start_time = c.start_time
+		  FROM tcp_conns c JOIN ` + procByKey + ` p ON p.pid = c.pid AND p.start_time = c.start_time
 		  WHERE c.pid <> 0 AND c.fd >= 0 AND c.open_ts <= ?2
 		    AND COALESCE(c.owner_until, c.close_ts, c.last_seen, ?3) >= ?1` + pidCond
 	}

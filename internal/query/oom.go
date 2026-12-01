@@ -52,7 +52,7 @@ func OOMKills(db *store.DB, from, to int64, n int) ([]OOMKill, error) {
 	rows, err := db.Query(`
 		SELECT o.ts, o.pid, o.comm, COALESCE(p.cmdline, ''), o.rss_kb, o.snapshot, COALESCE(p.ppid, 0), p.uid
 		FROM oom_events o
-		LEFT JOIN processes p ON p.pid = o.pid AND p.start_time = o.start_time
+		LEFT JOIN `+procByKey+` p ON p.pid = o.pid AND p.start_time = o.start_time
 		WHERE o.ts >= ?1 AND o.ts <= ?2
 		ORDER BY o.ts`, from, to)
 	if err != nil {

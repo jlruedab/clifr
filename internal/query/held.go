@@ -36,7 +36,7 @@ func heldAt(db *store.DB, s, sfd int64, pid int) ([]heldFD, error) {
 	             f.deleted, COALESCE(f.node, 0)
 	      FROM fds_held f JOIN processes p ON p.pid = f.pid AND p.start_time = f.start_time
 	      WHERE f.first_seen <= ?2 AND COALESCE(f.last_seen, ?3) >= ?2
-	        AND p.first_seen <= ?1 AND COALESCE(p.last_seen, ?3) >= ?1`
+	        AND p.first_seen <= ?1 AND COALESCE(p.last_seen, ?3) >= ?1` // the run's row alive at the sample: one per key
 	args := []any{s, sfd, openEnd}
 	if pid != 0 {
 		q += ` AND p.pid = ?4`
@@ -143,13 +143,13 @@ func inetEventRows(db *store.DB, t int64, pid int) ([]LsofRow, error) {
 	q, err := db.Query(`SELECT p.comm, c.pid, p.uid, c.fd, 'tcp', c.family, c.laddr, c.lport, c.raddr, c.rport,
 		       COALESCE((SELECT x.new_state FROM tcp_transitions x WHERE x.conn_id = c.id AND x.ts <= ?1
 		                 ORDER BY x.ts DESC, x.seq DESC LIMIT 1), c.first_state), c.inode
-		FROM tcp_conns c JOIN processes p ON p.pid = c.pid AND p.start_time = c.start_time
+		FROM tcp_conns c JOIN `+procByKey+` p ON p.pid = c.pid AND p.start_time = c.start_time
 		WHERE c.pid <> 0 AND c.fd >= 0 AND c.open_ts <= ?1
 		  AND (c.close_ts > ?1 OR (c.close_ts IS NULL AND c.last_seen >= ?1))
 		  AND (c.owner_until IS NULL OR c.owner_until > ?1)`+pidCond+`
 		UNION ALL
 		SELECT p.comm, k.pid, p.uid, k.fd, 'udp', k.family, k.laddr, k.lport, k.raddr, k.rport, k.state, k.inode
-		FROM tcp_keyframes k JOIN processes p ON p.pid = k.pid AND p.start_time = k.start_time
+		FROM tcp_keyframes k JOIN `+procByKey+` p ON p.pid = k.pid AND p.start_time = k.start_time
 		WHERE k.ts = ?2 AND k.proto = 'udp' AND k.pid <> 0 AND k.fd >= 0`+udpCond, args...)
 	if err != nil {
 		return nil, err

@@ -85,3 +85,28 @@ func TestConnsAtFinWait2TimeWait(t *testing.T) {
 		}
 	}
 }
+
+// TestConnListAcrossRuns: every recorder run writes its own row for a
+// process alive in it; a connection of that process is listed once over a
+// window with both runs (ss --list printed it once per run).
+func TestConnListAcrossRuns(t *testing.T) {
+	ip := func(s string) store.Addr { return store.AddrOf(netip.MustParseAddr(s)) }
+	end1 := int64(5000)
+	var b store.Batch
+	b.Sample.TS = 1000
+	b.ProcInserts = []store.ProcRow{
+		{ID: 1_000_000_001, StartTime: 500, PID: 42, Comm: "chrome", FirstSeen: 1000, LastSeen: &end1, Source: "sample"},
+		{ID: 6_000_000_001, StartTime: 500, PID: 42, Comm: "chrome", FirstSeen: 6000, Source: "sample"},
+	}
+	b.TCPConns = []store.TCPConn{{ID: 1, PID: 42, StartTime: 500, FD: 5, Family: 4, LAddr: ip("127.0.0.1"), LPort: 30000,
+		RAddr: ip("127.0.0.2"), RPort: 443, OpenTS: 7000, CloseTS: 7100, LastSeen: 7100, FirstState: 1, FinalState: 4,
+		Source: store.SrcEBPF}}
+	db := testrec.Open(t, nil, &b, &store.Batch{Sample: store.Sample{TS: 9000}})
+	got, err := ConnList(db, 1000, 9000, SockFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Errorf("%d rows, want 1: %+v", len(got), got)
+	}
+}
