@@ -1444,6 +1444,31 @@ latency itself is lower than on 2026-10-19 (0.071 against 0.075 ms). In the
 2026-10-12 batch the default configuration raised the average by 0.002 ms
 and p99.9 by 0.121 ms, both measurable.
 
+### Disk: process samples sorted
+
+Since commit `c322a9a` (after 0.3.0) clifrd writes the per-process samples
+(`proc_samples`, the largest table on a quiet machine) sorted by process and
+time, at every flush and compaction; the schema is unchanged, and readers
+take older files as they are. Measured on the desktop over 24 hours with the
+packaged service (2026-11-30 to 12-01, `bench/results/verify-20261201`):
+
+| | 0.3.0 | sorted |
+|---|---:|---:|
+| `proc_samples`, bytes a row (00–06 UTC, a day apart) | 29.6 | 15.7 (−47%) |
+| `proc_samples`, share of the data kept | 41% | 27% |
+| Whole recording, a day | 28.0 MiB | 20.3 MiB |
+| Compaction and retention CPU, an hour | 2.21 s | 2.17 s |
+| clifrd overall (browsers open) | | 0.45% of one core; systemd's memory peak 253 MiB, page cache included |
+
+The day with the sorted files was also a quieter one (fewer rows at
+night), so part of the whole-recording difference is the load; per row,
+the process samples are about half the size, and compaction costs the same.
+`clifr verify` over that recording matched as before, once start times
+after a clock step were fixed (`866a0cc`: NTP's step at boot moved the
+later runs' process starts by a second). The busy-load figures above
+(4.08 GiB kept a day) were measured before this change and have not been
+rerun yet.
+
 ### Scaling
 
 One dimension varied at a time, no workload, guard rail off, 7 minutes per
