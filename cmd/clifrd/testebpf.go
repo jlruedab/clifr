@@ -331,6 +331,18 @@ func testTCP(o bpftcp.Options, check func(string, bool, string)) {
 			defer c6.Close()
 		}
 	}
+	// A connection bound to a device (SO_BINDTODEVICE "lo"): ss prints its
+	// address as "127.0.0.1%lo".
+	bound := 0
+	bd := net.Dialer{Control: func(_, _ string, rc syscall.RawConn) error {
+		var serr error
+		rc.Control(func(fd uintptr) { serr = unix.SetsockoptString(int(fd), unix.SOL_SOCKET, unix.SO_BINDTODEVICE, "lo") })
+		return serr
+	}}
+	if cb, err := bd.Dial("tcp4", ln.Addr().String()); err == nil {
+		bound = cb.LocalAddr().(*net.TCPAddr).Port
+		cb.Close()
+	}
 	time.Sleep(300 * time.Millisecond)
 	ln.Close()
 
@@ -402,6 +414,18 @@ func testTCP(o bpftcp.Options, check func(string, bool, string)) {
 	// By port as well: the pointer may have belonged to an earlier socket of this test.
 	e, ok = find(sk["refused"], func(e bpftcp.Event) bool { return e.New == bpftcp.Close && e.DPort == deadPort })
 	try("tcp: refused connect, reset received", ok && e.ResetsReceived > 0, fmt.Sprintf("resets received %d", e.ResetsReceived))
+	if bound != 0 {
+		lo, _ := net.InterfaceByName("lo")
+		idx := map[int]bool{}
+		for _, e := range evs {
+			if e.Kind == bpftcp.State && e.SPort == bound {
+				idx[e.IfIndex] = true
+			}
+		}
+		try("tcp: bound device (SO_BINDTODEVICE)", lo != nil && len(idx) == 1 && idx[lo.Index], fmt.Sprintf("ifindex %v", idx))
+	} else {
+		fmt.Println("SKIP  tcp: bound device (SO_BINDTODEVICE refused)")
+	}
 	if v6ports[0] != 0 && v6ports[1] != 0 {
 		got := map[int]string{}
 		for _, e := range evs {

@@ -89,6 +89,7 @@ struct sock_common {
 	};
 	unsigned short skc_family;
 	volatile unsigned char skc_state;
+	int skc_bound_dev_if; // SO_BINDTODEVICE, a VRF, a link-local IPv6 scope: ss prints "addr%if"
 	unsigned char skc_ipv6only : 1;
 	struct in6_addr skc_v6_daddr;
 	struct in6_addr skc_v6_rcv_saddr;
@@ -211,6 +212,8 @@ struct tcp_event {
 	struct counters counters; // EV_STATE to TCP_CLOSE only
 	__u8 saddr[16];
 	__u8 daddr[16];
+	__s32 bound_dev_if; // the socket's bound device (ifindex in its namespace); 0: none
+	__u32 pad;
 };
 
 // Keeps struct tcp_event in the BTF for bpf2go (it only lives on the stack).
@@ -294,8 +297,10 @@ static __always_inline void send(void *ctx, struct tcp_event *e)
 	// BPF_CORE_READ: everything inside it gets a CO-RE relocation, and struct
 	// tcp_event is not the kernel's.
 	struct sock_common *skc = (void *)e->sk;
-	if (skc)
+	if (skc) {
 		e->netns = BPF_CORE_READ(skc, skc_net.net, ns.inum);
+		e->bound_dev_if = BPF_CORE_READ(skc, skc_bound_dev_if);
+	}
 	if (OUTPUT(ctx, e) != 0) {
 		__u32 k = e->kind;
 		__u64 *n = bpf_map_lookup_elem(&drops, &k);

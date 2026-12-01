@@ -157,7 +157,8 @@ wait for the user's go-ahead.
   a row (`TestLayoutCheck`, `CLIFR_LAYOUT_DIR`). Readers never rely on the order inside a file.
 - Network namespaces (schema 10, 2026-11-08): `netns` in `processes`, `tcp_conns` and
   `tcp_keyframes` (the namespace's inode number; 0 = the host's, init's; NULL before). The eBPF
-  events carry it (`skc_net.net->ns.inum`, in the former padding); connections are keyed by
+  events carry it (`skc_net.net->ns.inum`, in the former padding) and, since 2026-12-01, the socket's
+  bound device (`skc_bound_dev_if`: `tcp_conns.ifname`, ss's `addr%if`, host sockets only; before, keyframes only); connections are keyed by
   namespace and addresses (127.0.0.1 exists in every pod). A process's namespace is read when it is
   first sampled and at an exec (not on fd walks: 20-50 ms a walk). Keyframes read each other namespace through one of its processes' /proc/PID/net/*
   (no setns: that needs CAP_SYS_ADMIN) and judge only the namespaces they read. Each tcp/tcp6

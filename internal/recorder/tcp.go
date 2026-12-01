@@ -408,6 +408,20 @@ func (c *tconn) setOwner(r *Recorder, o bpftcp.Owner) {
 	}
 }
 
+// setIfIndex records the device the socket is bound to (SO_BINDTODEVICE, a
+// VRF), which ss prints as "addr%if": until 2026-12-01 only a keyframe set it,
+// so a connection born and gone between keyframes had none (NetworkManager's
+// connectivity check). Host sockets only: an index in another namespace
+// names that namespace's device, and ifName looks indexes up in clifrd's.
+func (c *tconn) setIfIndex(e bpftcp.Event) {
+	if e.IfIndex <= 0 || e.NetNS != 0 {
+		return
+	}
+	if n := store.NameOf(ifName(uint32(e.IfIndex))); n != c.row.IfName {
+		c.row.IfName, c.dirty = n, true
+	}
+}
+
 // setTuple records the connection's addresses; it reports whether they
 // changed (a connect gets its source port after its first event). A
 // listening socket has a local port only.
@@ -485,6 +499,7 @@ func (r *Recorder) drainTCP() {
 				}
 			}
 			c.setOwner(r, e.Owner)
+			c.setIfIndex(e)
 			if e.New == bpftcp.Listen && c.row.V6Only != e.V6Only {
 				c.row.V6Only, c.dirty = e.V6Only, true
 			}

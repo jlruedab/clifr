@@ -30,21 +30,23 @@ type tcpRBOwner struct {
 }
 
 type tcpRBTcpEvent struct {
-	_        structs.HostLayout
-	Kind     uint32
-	Oldstate int32
-	Newstate int32
-	Family   uint16
-	Sport    uint16
-	Dport    uint16
-	Flags    uint16
-	Netns    uint32
-	MonoNs   uint64
-	Sk       uint64
-	Owner    tcpRBOwner
-	Counters tcpRBCounters
-	Saddr    [16]uint8
-	Daddr    [16]uint8
+	_          structs.HostLayout
+	Kind       uint32
+	Oldstate   int32
+	Newstate   int32
+	Family     uint16
+	Sport      uint16
+	Dport      uint16
+	Flags      uint16
+	Netns      uint32
+	MonoNs     uint64
+	Sk         uint64
+	Owner      tcpRBOwner
+	Counters   tcpRBCounters
+	Saddr      [16]uint8
+	Daddr      [16]uint8
+	BoundDevIf int32
+	Pad        uint32
 }
 
 // Names of all BPF objects in the ELF.

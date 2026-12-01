@@ -586,3 +586,39 @@ func TestKeyframeAfterLoss(t *testing.T) {
 		t.Error("no keyframe after the interval")
 	}
 }
+
+// TestBoundDevice: a host socket bound to a device (SO_BINDTODEVICE, a VRF)
+// takes the device's name from its events, as ss prints "addr%if", without a
+// keyframe (2026-12-01: NetworkManager's connectivity check lost its
+// %wlp0s20f3 between keyframes); another namespace's index is not named.
+func TestBoundDevice(t *testing.T) {
+	fp := newFakeProc(t)
+	r, _ := newTestRecorder(t, fp.root)
+	r.tcp = newTCPTracker(nil)
+	const host, container = 111, 222
+	r.hostNetNS = host
+	ev := func(sk uint64, old, new int, lp int, ns uint32, ifIndex int) bpftcp.Event {
+		e := tcpEvent(sk, old, new, "127.0.0.1", lp, "127.0.0.1", 47123)
+		e.NetNS, e.IfIndex = ns, ifIndex
+		return e
+	}
+	lo := 1 // the loopback device's index in every namespace
+	r.tcp.queue = []bpftcp.Event{
+		ev(7, 7, 2, 56854, host, lo), ev(7, 2, 1, 56854, host, lo), // bound to lo
+		ev(8, 7, 2, 56855, host, 0), ev(8, 2, 1, 56855, host, 0), // not bound
+		ev(9, 7, 2, 56856, container, lo), ev(9, 2, 1, 56856, container, lo),
+	}
+	var b store.Batch
+	r.applyTCP(&b)
+	r.flushTCP(1000, &b)
+	got := map[uint16]string{}
+	for _, c := range b.TCPConns {
+		got[c.LPort] = c.IfName.String()
+	}
+	want := map[uint16]string{56854: "lo", 56855: "", 56856: ""}
+	for p, w := range want {
+		if got[p] != w {
+			t.Errorf("port %d: ifname %q, want %q (all: %v)", p, got[p], w, got)
+		}
+	}
+}
