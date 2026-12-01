@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"clifr/internal/duck"
+	"clifr/internal/pqstore"
 	"clifr/internal/store"
 	"clifr/internal/testrec"
 )
@@ -131,5 +133,84 @@ func TestRebootNotAClockStep(t *testing.T) {
 	}
 	if len(life) != 1 || life[0].Start != p.StartTime {
 		t.Errorf("life %+v, want one row starting at %d", life, p.StartTime)
+	}
+}
+
+// TestClockStepNextRun: the clock was stepped 950 ms forward after the
+// boot's first run started; a second run started after the step measured
+// the new boot time and recorded its processes' starts by it. A moment in
+// the second run shows the first run's starts moved by the step and the
+// second run's as recorded (2026-12-01, desktop: every start was moved
+// again, a second early in atop -v and ps).
+func TestClockStepNextRun(t *testing.T) {
+	saved := time.Local
+	defer func() { time.Local = saved }()
+	time.Local = time.UTC
+	dir := t.TempDir()
+	boot := int64(1_790_000_000_300)
+	base := int64(1_790_000_100_000)
+	sys := func(ts, bootMS int64) store.SysSample {
+		return store.SysSample{TS: ts, UptimeMS: ts - bootMS, BootMS: bootMS, MemTotal: 1000}
+	}
+	run := func(runBoot int64, batches func(idBase int64) []*store.Batch) {
+		s, err := pqstore.Open(dir, pqstore.Options{FlushInterval: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range map[string]string{"boot_id": "b1", "boot_ms": itoa(runBoot), "boot_time": itoa(runBoot / 1000)} {
+			s.SetMeta(k, v)
+		}
+		idBase, _ := s.MaxID("processes")
+		for _, b := range batches(idBase) {
+			if err := s.Write(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var oldID, newID int64
+	run(boot, func(idBase int64) []*store.Batch {
+		oldID = idBase + 1
+		p := store.ProcRow{ID: oldID, PID: 10, StartTime: boot + 5_000, PPID: 1, Comm: "early", Cmdline: "early",
+			FirstSeen: base, Source: "sample"}
+		return []*store.Batch{
+			{Sample: store.Sample{TS: base}, Sys: []store.SysSample{sys(base, boot)}, ProcInserts: []store.ProcRow{p},
+				ProcSamples: []store.ProcSample{{ProcID: oldID, TS: base, State: "S", Threads: 1}}},
+			{Sample: store.Sample{TS: base + 40_000}, Sys: []store.SysSample{sys(base+40_000, boot+950)},
+				Guard: []store.GuardEvent{{TS: base + 40_000, Kind: "clock_step", Detail: "the clock moved +0.950 s"}}},
+		}
+	})
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second))) // runs are named by their start second
+	run(boot+950, func(idBase int64) []*store.Batch {
+		newID = idBase + 1
+		// The same process again, now recorded by the new boot time.
+		p := store.ProcRow{ID: newID, PID: 10, StartTime: boot + 950 + 5_000, PPID: 1, Comm: "early", Cmdline: "early",
+			FirstSeen: base + 60_000, Source: "sample"}
+		return []*store.Batch{{Sample: store.Sample{TS: base + 60_000}, Sys: []store.SysSample{sys(base+60_000, boot+950)},
+			ProcInserts: []store.ProcRow{p},
+			ProcSamples: []store.ProcSample{{ProcID: newID, TS: base + 60_000, State: "S", Threads: 1}}}}
+	})
+	db, err := duck.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// testrec-style meta times are "now": ask about a moment after them.
+	at := time.Now().Add(time.Hour).UnixMilli()
+	sh := StartShiftsAt(db, at)
+	if got := sh.Of(oldID); got != 950 {
+		t.Errorf("the first run's rows: shift %d, want 950", got)
+	}
+	if got := sh.Of(newID); got != 0 {
+		t.Errorf("the second run's rows: shift %d, want 0", got)
+	}
+	rows, _, err := PSAt(db, base+60_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].StartMS != boot+950+5_000 {
+		t.Errorf("ps %+v, want pid 10 starting at %d", rows, boot+950+5_000)
 	}
 }

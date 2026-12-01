@@ -99,7 +99,7 @@ type procAt struct {
 // their values at s), plus processes that events show started between s and
 // t. Processes with an exit event at or before t are left out.
 func processesAt(db *store.DB, s, t int64) ([]procAt, error) {
-	shift := StartShiftAt(db, t) // read before the rows: one connection
+	shift := StartShiftsAt(db, t) // read before the rows: one connection
 	rows, err := db.Query(`
 		SELECT p.id, p.pid, p.ppid, p.uid, p.start_time, p.tty, p.sid, p.pgrp, p.locked, p.comm,
 		       p.cmdline, p.source, x.state, x.nice, x.tpgid, x.threads, x.cpu_ticks, x.rss_kb, x.vsz_kb,
@@ -135,7 +135,7 @@ func processesAt(db *store.DB, s, t int64) ([]procAt, error) {
 			return nil, err
 		}
 		p.locked = locked == 1
-		p.startMS += shift
+		p.startMS += shift.Of(p.id)
 		out = append(out, p)
 	}
 	return out, rows.Err()

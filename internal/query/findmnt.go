@@ -157,6 +157,10 @@ type Boot struct {
 	// (pqstore.MetaWritesStop without MetaStopMS): the system went down
 	// without a shutdown, as last prints "crash" when wtmp has none.
 	Crashed bool `json:"crashed"`
+	// runBoot: each of its runs' boot time (meta boot_ms), by which that
+	// run recorded process start times (it measures it when it starts: a
+	// run started after a clock step has the new one).
+	runBoot map[int64]int64
 }
 
 // Boots lists the boots that started at or before t, oldest first.
@@ -187,9 +191,11 @@ func Boots(db *store.DB, t int64) ([]Boot, error) {
 				out[n-1].Kernel = kernel.String
 			}
 			out[n-1].Crashed = crashed
+			out[n-1].runBoot[run] = bootMS
 			continue
 		}
-		out = append(out, Boot{BootID: id.String, BootMS: bootMS, Kernel: kernel.String, FirstRun: first, Crashed: crashed})
+		out = append(out, Boot{BootID: id.String, BootMS: bootMS, Kernel: kernel.String, FirstRun: first, Crashed: crashed,
+			runBoot: map[int64]int64{run: bootMS}})
 	}
 	rows.Close()
 	for i := range out {

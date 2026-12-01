@@ -540,25 +540,47 @@ func BootClockAt(db *store.DB, t int64) (clock, run int64, ok bool) {
 	return c.Int64, run, true
 }
 
-// StartShiftAt is what to add to a recorded start time to have it on the
-// clock of t, as a tool run at t computes it (its boot time then plus the
-// process's ticks): 0 in older recordings. It is the difference at the
-// boot's first sample loaded plus the clock steps from there to t, not the
-// difference at t's sample: boot_ms moves a millisecond or so between
-// samples (the clock and CLOCK_BOOTTIME are read one after the other), and
-// start times that moved with it would make every process look new to
-// ps --changes and clifr diff.
-func StartShiftAt(db *store.DB, t int64) int64 {
+// StartShiftAt is what to add to a start time recorded by the boot's first
+// run to have it on the clock of t, as a tool run at t computes it (its boot
+// time then plus the process's ticks): 0 in older recordings. It is the
+// difference at the boot's first sample loaded plus the clock steps from
+// there to t, not the difference at t's sample: boot_ms moves a millisecond
+// or so between samples (the clock and CLOCK_BOOTTIME are read one after the
+// other), and start times that moved with it would make every process look
+// new to ps --changes and clifr diff. Rows of other runs: StartShiftsAt.
+func StartShiftAt(db *store.DB, t int64) int64 { return StartShiftsAt(db, t).base }
+
+// StartShifts is StartShiftAt per run: each run recorded start times by the
+// boot time it measured when it started, so a run started after a clock step
+// already has the new clock (2026-12-01, desktop: NTP stepped the clock
+// -1.2 s 37 s after boot; the next day's runs had every start a second early
+// in atop -v and ps).
+type StartShifts struct {
+	base, first int64           // StartShiftAt; the boot's first run's boot time
+	runBoot     map[int64]int64 // the boot's runs' boot times
+}
+
+// Of is what to add to the start time of the row with entity id id (run
+// start in seconds × 1e9 + counter).
+func (s StartShifts) Of(id int64) int64 {
+	if b, ok := s.runBoot[id/1_000_000_000]; ok && b > 0 && s.first > 0 {
+		return s.base + s.first - b
+	}
+	return s.base
+}
+
+// StartShiftsAt is StartShifts at t.
+func StartShiftsAt(db *store.DB, t int64) StartShifts {
 	boots, err := Boots(db, t)
 	if err != nil || len(boots) == 0 || boots[len(boots)-1].BootMS <= 0 {
-		return 0
+		return StartShifts{}
 	}
 	b := boots[len(boots)-1]
 	var first, clock sql.NullInt64
 	db.QueryRow(`SELECT min(ts), arg_min(boot_ms, ts) FROM sys_samples WHERE ts >= ? AND ts <= ? AND boot_ms > 0`,
 		b.BootMS, t).Scan(&first, &clock)
 	if !first.Valid || !clock.Valid {
-		return 0
+		return StartShifts{}
 	}
 	shift := clock.Int64 - b.BootMS
 	for _, s := range clockSteps(db) {
@@ -566,7 +588,7 @@ func StartShiftAt(db *store.DB, t int64) int64 {
 			shift += s.d
 		}
 	}
-	return shift
+	return StartShifts{base: shift, first: b.BootMS, runBoot: b.runBoot}
 }
 
 // clockStep is a step of the clock while clifrd ran: the boot time on the

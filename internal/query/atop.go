@@ -1364,7 +1364,7 @@ func atopIntervalProcs(db *store.DB, a0, a *AtopSys) ([]atopProc, AtopProcSum) {
 		out = append(out, p)
 	}
 	// Exited in the interval: their CPU time up to their last sample.
-	shift := StartShiftAt(db, a.Sys.TS) // before the rows: one connection
+	shift := StartShiftsAt(db, a.Sys.TS) // before the rows: one connection
 	rows, err := db.Query(`
 		SELECT p.id, p.pid, p.comm, p.start_time, p.exit_code, p.signal, p.ppid, p.uid, COALESCE(p.ruid, p.uid),
 		       COALESCE(p.rgid, -1), COALESCE(p.cmdline, ''), COALESCE(p.cmdline_pad, 1),
@@ -1392,7 +1392,7 @@ func atopIntervalProcs(db *store.DB, a0, a *AtopSys) ([]atopProc, AtopProcSum) {
 				continue
 			}
 			q := prev[e.id]
-			e.startMS += shift
+			e.startMS += shift.Of(e.id)
 			e.exited, e.state, e.threads = true, "E", 1
 			e.isNew = e.startMS > a0.Sys.TS
 			e.stime = max(st.Int64-q.stime, 0)
