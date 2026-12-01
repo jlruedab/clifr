@@ -282,7 +282,7 @@ func TestSocketOwnership(t *testing.T) {
 
 func TestClassifyFD(t *testing.T) {
 	names := sockNames{unix: map[uint64]string{7: "/run/x type=STREAM (LISTEN)"}, netlink: map[uint64]string{8: "ROUTE"},
-		packet: map[uint64]string{12: "ARP type=SOCK_DGRAM"}}
+		packet: map[uint64]string{12: "ARP type=SOCK_DGRAM"}, raw6: map[uint64]string{18: "00:003A->00:0000 st=07"}}
 	reg := &procfs.FDStat{Mode: unix.S_IFREG}
 	untyped := &procfs.FDStat{} // a dma-buf: no S_IFMT bits
 	fifo := &procfs.FDStat{Mode: unix.S_IFIFO}
@@ -310,6 +310,7 @@ func TestClassifyFD(t *testing.T) {
 		{procfs.FD{Num: 15, Target: "net:[4026531840]"}, 0, reg, "REG", "r", "net"},
 		{procfs.FD{Num: 16, Target: "/srv/a:[1]"}, 0, reg, "REG", "r", ""}, // a path, not a namespace
 		{procfs.FD{Num: 17, Target: "net:[4026531840]"}, 0, nil, "unknown", "r", ""},
+		{procfs.FD{Num: 18, Target: "socket:[18]"}, 2, nil, "raw6", "u", "00:003A->00:0000 st=07"},
 	}
 	for _, c := range cases {
 		typ, mode, name := classifyFD(c.fd, c.flags, true, c.st, names)

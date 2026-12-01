@@ -1644,10 +1644,9 @@ continuous eBPF tracer, not a metrics exporter.
 - **UDP sockets** are read at keyframes only (every 5 minutes by default):
   one opened since the last keyframe, such as a browser's QUIC connection,
   shows in `lsof` as a `sock` file with no name, and not in `ss` or
-  `netstat`, until the next keyframe reads it. Raw sockets (`raw`, `raw6`)
-  are not read: `lsof` shows them as `sock` too.
+  `netstat`, until the next keyframe reads it.
 - **Open files in `lsof`**: recordings made before 2026-12-01 show packet
-  sockets as `sock` with no name, dma-buf files as `unknown` (lsof: `0000`)
+  and raw sockets as `sock` with no name, dma-buf files as `unknown` (lsof: `0000`)
   and namespace files by their link target (`mnt:[4026533094]`; lsof: `mnt`).
 - **Namespaces**: TCP and UDP sockets of every network namespace since
   2026-11-08 (containers, pods; `ss -N`), the host's only before. In other

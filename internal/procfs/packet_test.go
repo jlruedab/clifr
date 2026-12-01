@@ -25,3 +25,25 @@ func TestParseNetPacket(t *testing.T) {
 		}
 	}
 }
+
+// TestParseNetRaw: lsof 4.99's NAME of NetworkManager's ICMPv6 raw socket on
+// the desktop (2026-12-01); a raw (IPv4) line; RawName's empty parts.
+func TestParseNetRaw(t *testing.T) {
+	raw6 := "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops\n" +
+		"  192: 00000000000000000000000000000000:003A 00000000000000000000000000000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 73990 2 0000000000000000 0\n"
+	got := ParseNetRaw([]byte(raw6))
+	if w := "00000000000000000000000000000000:003A->00000000000000000000000000000000:0000 st=07"; len(got) != 1 || got[73990] != w {
+		t.Errorf("raw6: %v, want 73990: %q", got, w)
+	}
+	raw := "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops\n" +
+		"    1: 00000000:0001 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 4242 2 0000000000000000 0\n"
+	if got := ParseNetRaw([]byte(raw)); got[4242] != "00000000:0001->00000000:0000 st=07" {
+		t.Errorf("raw: %v", got)
+	}
+	if got := ParseNetRaw([]byte("sl something else\n 1: a b c\n")); len(got) != 0 {
+		t.Errorf("unknown format: %v", got)
+	}
+	if got := RawName("", "", "07"); got != "st=07" {
+		t.Errorf("RawName state only: %q", got)
+	}
+}

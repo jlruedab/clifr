@@ -38,7 +38,7 @@ type fileEntry struct {
 
 // sockNames holds lsof names for non-inet sockets, read once per full walk.
 type sockNames struct {
-	unix, netlink, packet map[uint64]string
+	unix, netlink, packet, raw, raw6 map[uint64]string
 }
 
 // heldMode: v2 stores only fds held across two consecutive walks of their
@@ -66,6 +66,8 @@ func (r *Recorder) walkFDs(ts int64, all bool, b *store.Batch) int {
 		names.unix, _ = r.fs.ReadNetUnix()
 		names.netlink, _ = r.fs.ReadNetNetlink()
 		names.packet, _ = r.fs.ReadNetPacket()
+		names.raw, _ = r.fs.ReadNetRaw("raw")
+		names.raw6, _ = r.fs.ReadNetRaw("raw6")
 	}
 	nfd := 0
 	if all && r.tcp != nil {
@@ -389,6 +391,12 @@ func classifyFD(fd procfs.FD, flags uint64, hasFlags bool, st *procfs.FDStat, na
 		}
 		if n, ok := names.packet[ino]; ok {
 			return "pack", mode, n // "PROTO type=SOCK_DGRAM": clifr lsof splits it into NODE and NAME
+		}
+		if n, ok := names.raw[ino]; ok {
+			return "raw", mode, n
+		}
+		if n, ok := names.raw6[ino]; ok {
+			return "raw6", mode, n
 		}
 		return "sock", mode, ""
 	case strings.HasPrefix(t, "pipe:["):
