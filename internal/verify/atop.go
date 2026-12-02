@@ -21,7 +21,8 @@ import (
 func init() {
 	for _, v := range []string{"", "-m ", "-d ", "-s ", "-v ", "-c "} {
 		ignoredFields["atop "+v+"1 1"] = "the date and time atop ran; numbers in atop's forms within 5% or 3 units; " +
-			"a start (STDATE STTIME) within a second (atop 2.12's boot time is measured to a tick, differently in each run)"
+			"a start (STDATE STTIME) within a second (atop 2.12's boot time is measured to a tick, differently in each run); " +
+			"network cards' NET lines when the real atop has none (run in clifrd's sandbox, without AF_INET sockets)"
 	}
 }
 
@@ -85,8 +86,13 @@ func compareAtop(db *store.DB, snap snapshot) (Result, error) {
 			return err == nil && strings.HasPrefix(k, "pid ") && a.StartedAfter(pid, snap.sampleTS)
 		})
 	}
+	sandboxed := atopNoCards(a, rk)
 	for _, k := range xk {
 		if _, ok := real[k]; !ok {
+			if sandboxed && strings.HasPrefix(k, "NET ") && a.PhysicalIntf(strings.TrimPrefix(k, "NET ")) {
+				res.Recon--
+				continue
+			}
 			if strings.HasPrefix(k, "pid ") {
 				res.ChurnExtra++
 				continue
@@ -171,6 +177,21 @@ func atopStartWithin(cols, r, x []string) []string {
 	x = slices.Clone(x)
 	x[d], x[t] = r[d], r[t]
 	return x
+}
+
+// atopNoCards reports whether the real atop shows no network card that
+// clifr knows of. atop judges an interface outside /sys/devices/virtual/net
+// with an AF_INET socket's ioctls and leaves it out when it cannot open one
+// (ifprop.c: getphysprop): under the shipped unit's RestrictAddressFamilies
+// the captures run without AF_INET, and atop shows virtual interfaces only
+// (2026-12-02, desktop: wlp0s20f3 missing at every checkpoint).
+func atopNoCards(a *query.AtopSys, realKeys []string) bool {
+	for _, k := range realKeys {
+		if n, ok := strings.CutPrefix(k, "NET "); ok && a.PhysicalIntf(n) {
+			return false
+		}
+	}
+	return true
 }
 
 // atopNoProcacct returns clifr's PRC line x with atop's "no procacct" where

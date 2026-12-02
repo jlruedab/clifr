@@ -777,7 +777,10 @@ chooses one; a line on stderr says when a style other than current is used.
   views: the same columns and 511 of 511 processes, values within what moved
   between clifrd's sample and atop's reading.
   `clifr verify` compares it with real `atop [-m|-d|-s|-v|-c] 1 1` captures
-  (`--verify-every`).
+  (`--verify-every`). Under the shipped unit those captures run without AF_INET
+  sockets, so atop leaves out the network cards (it judges them with a socket's
+  ioctls) and verify sets clifr's NET lines for them aside (cards known from the
+  kernel's parent bus, Linux 5.15+).
 - `iotop [-b] [-o] [-P] [-a] [-k] [-t] [-q...] [-n NUM] [-d SEC] [-p PID]... [-u USER]...`:
   the batch output of iotop 0.6, the Python iotop every distribution installs
   as `iotop`, in the recorded host's build: RHEL 8 and 9 ("Actual DISK READ",

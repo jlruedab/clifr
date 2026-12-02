@@ -174,6 +174,7 @@ type atopIntf struct {
 	rpack, spack, rbyte, sbyte int64
 	speed                      int64 // Mb/s, 0 unknown
 	duplex                     bool
+	physical                   bool // a device behind it (links.parent_bus; Linux 5.15+)
 }
 
 // AtopProcSum is atop's process summary (PRC): the live processes' CPU
@@ -268,7 +269,7 @@ func AtopSysAt(db *store.DB, t int64) (*AtopSys, error) {
 				continue
 			}
 			a.Intfs = append(a.Intfs, atopIntf{name: l.Name, rpack: l.Stats[0], spack: l.Stats[1], rbyte: l.Stats[2],
-				sbyte: l.Stats[3], speed: max(l.Speed, 0), duplex: l.Duplex == 1})
+				sbyte: l.Stats[3], speed: max(l.Speed, 0), duplex: l.Duplex == 1, physical: l.ParentBus != ""})
 		}
 	}
 	if snap, err := SnapshotAt(db, t, false); err == nil {
@@ -1489,4 +1490,24 @@ func BTimeAt(db *store.DB, t int64) int64 {
 		return bt
 	}
 	return BootAt(db, t) / 1000
+}
+
+// PhysicalIntf reports whether the interface atop shows as name (cut to 7
+// characters, as NETNAME prints it) is a network card: one with a device
+// behind it, known from the kernel's parent bus (Linux 5.15+).
+func (a *AtopSys) PhysicalIntf(name string) bool {
+	for _, i := range a.Intfs {
+		if i.physical && atopIntfName(i.name) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// atopIntfName is an interface's name as NETNAME prints it.
+func atopIntfName(n string) string {
+	if len(n) > 7 {
+		return n[:7]
+	}
+	return n
 }

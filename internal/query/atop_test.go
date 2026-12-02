@@ -182,3 +182,12 @@ func TestAtopScreen(t *testing.T) {
 }
 
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
+
+func TestAtopPhysicalIntf(t *testing.T) {
+	a := &AtopSys{Intfs: []atopIntf{{name: "wlp0s20f3", physical: true}, {name: "docker0"}}}
+	for name, want := range map[string]bool{"wlp0s20": true, "docker0": false, "lo": false} {
+		if got := a.PhysicalIntf(name); got != want {
+			t.Errorf("PhysicalIntf(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
