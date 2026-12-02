@@ -59,6 +59,9 @@ func compareAtop(db *store.DB, snap snapshot) (Result, error) {
 		if strings.HasPrefix(k, "pid ") {
 			x = atopStartWithin(real["columns"], r, x)
 		}
+		if k == "PRC" {
+			x = atopNoProcacct(r, x)
+		}
 		var fields []fieldPair
 		for i := range max(len(r), len(x)) {
 			var rv, xv string
@@ -170,6 +173,21 @@ func atopStartWithin(cols, r, x []string) []string {
 	return x
 }
 
+// atopNoProcacct returns clifr's PRC line x with atop's "no procacct" where
+// clifr prints "#exit N": atop counts exits from process accounting, off on
+// most hosts, and clifr from its exit events (the user's choice, 2026-12-02:
+// clifr keeps the count).
+func atopNoProcacct(r, x []string) []string {
+	for i := 0; i+1 < len(r) && i+1 < len(x); i++ {
+		if r[i] == "no" && r[i+1] == "procacct" && x[i] == "#exit" {
+			x = slices.Clone(x)
+			x[i], x[i+1] = r[i], r[i+1]
+			return x
+		}
+	}
+	return x
+}
+
 func atopFieldName(key string, i int) string {
 	if strings.HasPrefix(key, "pid ") {
 		return "process column " + strconv.Itoa(i)
@@ -179,15 +197,14 @@ func atopFieldName(key string, i int) string {
 
 // atopSame: equal words, or numbers within 5% or 3 units. A kernel
 // worker's name ends with the work queue it runs at that moment
-// (kworker/8:1H-kblockd): compared up to its last dash.
+// (kworker/8:1H-kblockd), or none between items: compared without it
+// (topComm), on either side.
 func atopSame(a, b string) bool {
 	if a == b {
 		return true
 	}
 	if strings.HasPrefix(a, "kworker/") && strings.HasPrefix(b, "kworker/") {
-		if i, j := strings.LastIndexByte(a, '-'), strings.LastIndexByte(b, '-'); i > 0 && j > 0 {
-			return a[:i] == b[:j]
-		}
+		return topComm(a) == topComm(b)
 	}
 	x, okA := atopNumber(a)
 	y, okB := atopNumber(b)
