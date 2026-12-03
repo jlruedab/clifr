@@ -153,7 +153,7 @@ Measured on the desktop where clifr is developed (Intel Core Ultra 7 155H, 22 lo
 |---|---|---|
 | CPU | **0.35% of one core** on average | 0.016% of the 22 cores |
 | Memory (RSS) | **88 MiB on average**, 113 MiB at most | 0.14% of the memory |
-| Disk | **about 20 MiB a day**; 71 MiB with the 72 hours full | 0.01% of the free disk |
+| Disk | **about 23 MiB a day**; 72 MiB with the 72 hours full (0.3.0: 28 MiB a day) | 0.04% of the free disk |
 | Disk writes | about 80 MB in 6 hours, 3.7 KB/s on average | |
 | Network | **none**: no open ports, no connections | |
 
@@ -185,12 +185,12 @@ clifrd also keeps an eye on itself: above 2% of one core over 5 minutes it walks
 |---|---|---|
 | CPU | 0.35% of one core | 2.2% of one core |
 | Memory | 88 MiB | about 290 MiB on average, 333 MiB at most |
-| Disk | 20 MiB a day | capped at 2 GB |
+| Disk | 23 MiB a day | capped at 2 GB |
 | Effect on the application | | about 1 µs (1–2%) added PostgreSQL latency |
 
 The details are in [Results](#results).
 
-**In short:** on an ordinary desktop or server, clifr costs about a third of 1% of one core, about 100 MiB of memory and about 20 MiB of disk a day. Under heavy load it goes up to about 2% of a core and 300 MiB, and the service's limits stop it at half a core, 768 MiB and 2 GB.
+**In short:** on an ordinary desktop or server, clifr costs about a third of 1% of one core, about 100 MiB of memory and about 23 MiB of disk a day. Under heavy load it goes up to about 2% of a core and 300 MiB, and the service's limits stop it at half a core, 768 MiB and 2 GB.
 
 ## About this project
 
