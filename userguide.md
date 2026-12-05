@@ -1905,7 +1905,7 @@ How much memory clifrd uses depends on how much the machine does: every running 
 
 | Machine | Memory in use (measured) |
 |---|---|
-| A desktop | about 88 MiB |
+| A desktop | about 87 MiB |
 | The busy-server benchmark (80,000 PostgreSQL transactions a second, thousands of connections) | about 290 MiB on average, 336 MiB at most |
 | 100,000 open connections | up to about 500 MiB at the highest point measured |
 

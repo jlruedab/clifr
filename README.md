@@ -147,14 +147,14 @@ An option clifr doesn't support is **rejected with an error** rather than quietl
 
 Only the recorder costs anything all the time. `clifrd` uses some CPU, memory and disk continuously; `clifr` only runs while you query and is gone when it finishes.
 
-Measured on the desktop where clifr is developed (Intel Core Ultra 7 155H, 22 logical CPUs, 61 GB of memory, Ubuntu 26.04, kernel 7.0, ordinary desktop use with about 510 processes), with the packaged service at its defaults (a sample every 30 s, 72 hours kept):
+Measured on the desktop where clifr is developed (Intel Core Ultra 7 155H, 22 logical CPUs, 61 GB of memory, Ubuntu 26.04, kernel 7.0, ordinary desktop use with about 500 processes, browsers closed), with the packaged service at its defaults (a sample every 30 s, 72 hours kept); CPU and memory over 6 hours on 2026-12-03, disk over the 72 hours before:
 
 | Resource | clifrd | Share of the machine |
 |---|---|---|
-| CPU | **0.35% of one core** on average | 0.016% of the 22 cores |
-| Memory (RSS) | **88 MiB on average**, 113 MiB at most | 0.14% of the memory |
+| CPU | **0.46% of one core** on average | 0.021% of the 22 cores |
+| Memory (RSS) | **87 MiB on average**, 114 MiB at most | 0.14% of the memory |
 | Disk | **about 23 MiB a day**; 72 MiB with the 72 hours full (0.3.0: 28 MiB a day) | 0.04% of the free disk |
-| Disk writes | about 80 MB in 6 hours, 3.7 KB/s on average | |
+| Disk writes | about 68 MB in 6 hours, 3.1 KB/s on average | |
 | Network | **none**: no open ports, no connections | |
 
 You can check every number on your own machine:
@@ -166,7 +166,7 @@ sudo du -sh /var/lib/clifr                                       # disk
 clifr export samples                                             # clifrd's own figures at every sample (CSV)
 ```
 
-Here that was 79.4 s of CPU in 6 h 11 min (0.36% of one core, matching clifrd's own 0.353%). systemd's `MemoryCurrent` shows more (153 MiB, peak 201 MiB) because it counts the page cache of the files clifrd writes, which the kernel hands back as soon as anything else needs it. Each sample took 40 ms at the median and 170 ms at most; between samples nothing is lost, as process starts and exits and TCP state changes arrive straight away through eBPF.
+Here that was 100.3 s of CPU in 6 h 2 min (0.46% of one core, matching clifrd's own 0.464%). On 2026-11-13 it was 0.35%, before clifrd began reading more of every process at each sample for `iotop`, `atop` and `htop` (thread delays and I/O, I/O priority; 2026-11-21/22), which most likely accounts for the difference (it added 0.14 point at the busy load). systemd's `MemoryCurrent` shows more (119 MiB, peak 192 MiB) because it counts the page cache of the files clifrd writes, which the kernel hands back as soon as anything else needs it. Each sample took 31 ms at the median and 165 ms at most; between samples nothing is lost, as process starts and exits and TCP state changes arrive straight away through eBPF.
 
 **The ceiling.** The service ships with limits, so clifrd can't take resources away from what matters on the machine:
 
@@ -177,20 +177,20 @@ Here that was 79.4 s of CPU in 6 h 11 min (0.36% of one core, matching clifrd's 
 | `MemoryMax=768M` | 768 MiB | the kernel won't let it go past that |
 | retention 72 h, 2 GB cap | | the recording never grows past 2 GB, however busy the machine |
 
-clifrd also keeps an eye on itself: above 2% of one core over 5 minutes it walks open files less often, and above its memory guard (`--memory-guard`) it stops tracking the open files of processes with thousands of them and stores shorter command lines. It records these as guard events, which `clifr info` shows. The 72-hour figures on the desktop are a bit higher than the ones above (0.41% of a core, 759 MiB at most) because of an attack test that opened 2.5 million files on purpose; the guards brought clifrd's memory in use down from 686 to 131 MiB within minutes.
+clifrd also keeps an eye on itself: above 2% of one core over 5 minutes it walks open files less often, and above its memory guard (`--memory-guard`) it stops tracking the open files of processes with thousands of them and stores shorter command lines. It records these as guard events, which `clifr info` shows. In a 72-hour measurement on this desktop in November, memory reached 759 MiB at most because of an attack test that opened 2.5 million files on purpose; the guards brought clifrd's memory in use down from 686 to 131 MiB within minutes.
 
 **On a busy server.** A desktop is a quiet machine. On the benchmark that imitates a busy server (80,000 PostgreSQL transactions a second, thousands of TCP connections, a constant stream of short-lived processes):
 
 | | Desktop | Busy server (benchmark) |
 |---|---|---|
-| CPU | 0.35% of one core | 2.2% of one core; about 3% averaged over an hour, with the hourly compaction |
-| Memory | 88 MiB | about 290 MiB on average, 336 MiB at most |
+| CPU | 0.46% of one core | 2.2% of one core; about 3% averaged over an hour, with the hourly compaction |
+| Memory | 87 MiB | about 290 MiB on average, 336 MiB at most |
 | Disk | 23 MiB a day | about 3.3 GiB a day, capped at 2 GB |
 | Effect on the application | | about 1 µs (1–2%) added PostgreSQL latency |
 
 The details are in [Results](#results).
 
-**In short:** on an ordinary desktop or server, clifr costs about a third of 1% of one core, about 100 MiB of memory and about 23 MiB of disk a day. Under heavy load it goes up to about 2% of a core (3% averaged over an hour, when it compacts the hour just ended) and 300 MiB, and the service's limits stop it at half a core, 768 MiB and 2 GB.
+**In short:** on an ordinary desktop or server, clifr costs about half of 1% of one core, about 100 MiB of memory and about 23 MiB of disk a day. Under heavy load it goes up to about 2% of a core (3% averaged over an hour, when it compacts the hour just ended) and 300 MiB, and the service's limits stop it at half a core, 768 MiB and 2 GB.
 
 ## About this project
 
@@ -273,7 +273,7 @@ not yet shown to be viable for production:
 3. **Synthetic load only**: pgbench and a load generator over loopback; no
    real server with many peers and containers.
 4. **Known open issues**: see [Limitations](#limitations).
-5. **Memory**: about 88 MiB on a desktop, about 285 MiB on average (335 at most)
+5. **Memory**: about 87 MiB on a desktop, about 290 MiB on average (336 at most)
    at the busy load, capped by the unit at 768 MiB. Accepted for the first
    release; on small machines it can be lowered by hand (see the user guide,
    [Memory: what to expect and how to use less](userguide.md#memory-what-to-expect-and-how-to-use-less)),
