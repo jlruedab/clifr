@@ -586,8 +586,9 @@ second. Within a window:
   lines) took the recorder past its `MemoryMax` five minutes after every
   start, when it tried again: an OOM loop. Now it compacts that
   hour within 116 MiB. Compaction also waits while events are above the
-  budget or the heap is above half the memory guard, and tries again at
-  the next write. In one test, compacting a flood's hour right as the
+  budget or the heap is within 128 MiB of the memory guard (above 256 MiB
+  with the default 384M; half the guard when it is smaller), and tries
+  again at the next write. In one test, compacting a flood's hour right as the
   flood ended was what crossed the limit. During a long flood, the hour's
   small files stay until it ends.
 - **What the budget does not do.** It bounds memory and CPU, not disk. A

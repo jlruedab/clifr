@@ -287,8 +287,9 @@ wait for the user's go-ahead.
   above its budget after a flood. Parquet row groups end at `rowGroupBytes` (32 MiB, estimated by
   `rowBytes`: struct size + string lengths; `pqstore/rowgroup.go`) in flushes, compaction and the
   open-file rewrite: parquet-go buffers a whole row group, and a flood hour compacted as one OOM-killed
-  clifrd at every start. `pqstore.Options.Busy` (`Recorder.storeBusy`: flooding, or heap > half the
-  memory guard) puts compaction off to the next flush.
+  clifrd at every start. `pqstore.Options.Busy` (`Recorder.storeBusy`: flooding, or heap within
+  `compactionHeap` 128 MiB of the memory guard, at least half of it) puts compaction off to the next flush
+  (half the guard until 2026-12-05: at the busy load the heap stayed above it and no hour was ever compacted).
 - Mounts: `mounts` table (present/mount/unmount/remount; the whole table as `present` rows at start and
   hourly, each snapshot replacing the table, so retention never removes a running run's base) from POLLPRI on mountinfo, opened
   with raw open(2): Go's own epoll would consume the kernel's change notification. Since

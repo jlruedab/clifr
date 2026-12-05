@@ -317,8 +317,26 @@ func (r *Recorder) afterFlood(kind string, report []store.GuardEvent, b *store.B
 	}
 }
 
+// compactionHeap is the room compaction needs below the memory guard: a
+// flood's hour compacted within 116 MiB (row groups of rowGroupBytes).
+const compactionHeap = 128 << 20
+
 // storeBusy tells the store's maintenance to put off compaction: during a
-// flood, or while the heap is above half the memory guard.
+// flood, or while the heap leaves less than compactionHeap below the memory
+// guard (at least half the guard). Half the guard alone (until 2026-12-05)
+// put it off for good at the busy load, whose heap stays above 192 MiB:
+// hours kept their flush parts and compaction's CPU was never paid.
 func (r *Recorder) storeBusy() bool {
-	return r.flooding.Load() || r.cfg.MemoryGuard > 0 && r.heapNow() > uint64(r.cfg.MemoryGuard)/2
+	if r.flooding.Load() {
+		return true
+	}
+	g := uint64(r.cfg.MemoryGuard)
+	if r.cfg.MemoryGuard <= 0 {
+		return false
+	}
+	limit := g / 2
+	if g > 2*compactionHeap {
+		limit = g - compactionHeap
+	}
+	return r.heapNow() > limit
 }

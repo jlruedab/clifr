@@ -309,3 +309,30 @@ func TestAfterFlood(t *testing.T) {
 		t.Errorf("freed %d times, %d guard events; want 1, 2", freed, len(b.Guard))
 	}
 }
+
+// TestStoreBusy: compaction waits during a flood or when the heap leaves less
+// than compactionHeap below the guard (at least half a small guard), not at
+// half the guard: the busy load's heap stays above that.
+func TestStoreBusy(t *testing.T) {
+	var heap uint64
+	r := &Recorder{heapNow: func() uint64 { return heap }}
+	for _, c := range []struct {
+		guard int64
+		heap  uint64
+		flood bool
+		want  bool
+	}{
+		{384 << 20, 250 << 20, false, false}, // the busy load: was put off
+		{384 << 20, 257 << 20, false, true},
+		{384 << 20, 100 << 20, true, true},
+		{200 << 20, 99 << 20, false, false}, // small guard: half of it
+		{200 << 20, 101 << 20, false, true},
+		{0, 1 << 40, false, false}, // guard off
+	} {
+		r.cfg.MemoryGuard, heap = c.guard, c.heap
+		r.flooding.Store(c.flood)
+		if got := r.storeBusy(); got != c.want {
+			t.Errorf("guard %d MiB, heap %d MiB, flood %v: busy %v, want %v", c.guard>>20, c.heap>>20, c.flood, got, c.want)
+		}
+	}
+}
