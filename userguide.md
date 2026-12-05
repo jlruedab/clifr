@@ -1906,7 +1906,7 @@ How much memory clifrd uses depends on how much the machine does: every running 
 | Machine | Memory in use (measured) |
 |---|---|
 | A desktop | about 88 MiB |
-| The busy-server benchmark (80,000 PostgreSQL transactions a second, thousands of connections) | about 285 MiB on average, 335 MiB at most |
+| The busy-server benchmark (80,000 PostgreSQL transactions a second, thousands of connections) | about 290 MiB on average, 336 MiB at most |
 | 100,000 open connections | up to about 500 MiB at the highest point measured |
 
 Whatever happens, the unit's `MemoryMax=768M` is a hard limit, and `memory_guard` (384M) makes clifrd shed data before it gets there.
@@ -1920,7 +1920,15 @@ On a small VM where that is too much, these settings trade memory for something 
 | `--flush-rows` lower (default 400,000; a flag only, see the drop-in above) | Lowers the peak under load. | More, smaller files. |
 | `memory_guard` and `MemoryMax` lower, together | A tighter ceiling. Keep `memory_guard` about half of `MemoryMax`. | Above the guard, data is shed (a `memory_shed` guard event says so). |
 
-Only the `gc_heap_target` change above has been measured. Lower values than the defaults work, but how much they save and what they cost in CPU has not been benchmarked yet; check with `clifr info` (`Recorder RSS`) and `systemctl status clifrd` after a day.
+Measured at the busy-server benchmark (2026-12-04, three runs each, against the defaults' 292 MiB on average, 336 at most and 2.20% of one core):
+
+| Settings | Memory, average / at most | CPU, % of one core | Written to disk a day |
+|---|---|---|---|
+| Defaults | 292 / 336 MiB | 2.20% | 11.6 GiB |
+| `gc_heap_target 128M`, `intervals.flush 1m`, `--flush-rows 100000` | 272 / 295 MiB | 2.55% | 18.1 GiB |
+| `gc_heap_target 64M`, `intervals.flush 1m`, `--flush-rows 50000`, `--flush-bytes 4M` | 275 / 301 MiB | 2.47% | 18.1 GiB |
+
+So below the defaults they save little: about 20 MiB on average and 35–40 MiB at the highest point, for about 0.3 point of one core more and half as much again written to disk. At that load most of the memory is what clifrd tracks (processes, connections, open files), not rows waiting to be written or garbage. Lower them only when the highest point matters more than CPU; check with `clifr info` (`Recorder RSS`) and `systemctl status clifrd` after a day.
 
 ### clifr: command-line options
 

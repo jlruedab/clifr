@@ -183,14 +183,14 @@ clifrd also keeps an eye on itself: above 2% of one core over 5 minutes it walks
 
 | | Desktop | Busy server (benchmark) |
 |---|---|---|
-| CPU | 0.35% of one core | 2.2% of one core |
-| Memory | 88 MiB | about 290 MiB on average, 333 MiB at most |
-| Disk | 23 MiB a day | capped at 2 GB |
+| CPU | 0.35% of one core | 2.2% of one core; about 3% averaged over an hour, with the hourly compaction |
+| Memory | 88 MiB | about 290 MiB on average, 336 MiB at most |
+| Disk | 23 MiB a day | about 3.3 GiB a day, capped at 2 GB |
 | Effect on the application | | about 1 µs (1–2%) added PostgreSQL latency |
 
 The details are in [Results](#results).
 
-**In short:** on an ordinary desktop or server, clifr costs about a third of 1% of one core, about 100 MiB of memory and about 23 MiB of disk a day. Under heavy load it goes up to about 2% of a core and 300 MiB, and the service's limits stop it at half a core, 768 MiB and 2 GB.
+**In short:** on an ordinary desktop or server, clifr costs about a third of 1% of one core, about 100 MiB of memory and about 23 MiB of disk a day. Under heavy load it goes up to about 2% of a core (3% averaged over an hour, when it compacts the hour just ended) and 300 MiB, and the service's limits stop it at half a core, 768 MiB and 2 GB.
 
 ## About this project
 
@@ -1381,22 +1381,37 @@ before, which also took the recorder to 947 MiB).
 
 ### Cost at the busy load
 
-Three runs of 15 minutes each (2026-11-22, `report-20261122-2240`, commit
-`0daec32`, browsers closed). The 2026-11-19 batch (`busy-20261119-2017`,
-commit `d12d425`) is in brackets.
+Three runs of 15 minutes each of the default configuration against no
+recorder (2026-12-04, `busy-20261204-0b`, clifrd of commit `b5be524`, browsers closed).
+The 2026-11-22 batch (`report-20261122-2240`, commit `0daec32`) is in brackets,
+and atop's figures are from it.
 
 | Metric | clifr, default (B) | atop 30 s |
 |---|---:|---:|
-| CPU, % of one core | 2.17 ± 0.05 (2.03) | 0.54 ± 0.02 |
-| CPU, % of the machine | 0.10 (0.09) | 0.02 |
-| Memory (anonymous), average | 288 MiB (290) | 25 MiB |
-| Memory (anonymous), max | 333 MiB (333) | 31 MiB |
-| Data kept per day | 4.08 GiB (4.07) | 0.31 GiB |
-| Written to disk per day | 11.5 GiB (11.5) | 0.74 GiB |
+| CPU, % of one core | 2.20 ± 0.04 (2.17) | 0.54 ± 0.02 |
+| CPU, % of one core, averaged over an hour with compaction | about 3.2 | |
+| CPU, % of the machine | 0.10 (0.10) | 0.02 |
+| Memory (anonymous), average | 292 MiB (288) | 25 MiB |
+| Memory (anonymous), max | 336 MiB (333) | 31 MiB |
+| Data kept per day | about 3.3 GiB, compacted (4.08 uncompacted) | 0.31 GiB |
+| Written to disk per day | about 15 GiB with compaction (11.6 without) | 0.74 GiB |
 
-The aggressive configuration (10 s / 60 s) used 2.88% (2.59), the
-conservative one (60 s / 300 s) 1.89% (1.82). The guard rail kept the fd
-interval at 2 minutes in each default run. The 0.14 point since 2026-11-19
+**Compaction.** A 15-minute run never reaches the end of an hour, so these
+runs leave out the hourly compaction, which merges an hour's 5-minute files
+into one per table. Until commit `86a8a1c` the busy load never compacted at
+all: compaction waited while the heap was above half the memory guard, and at
+this load it always was. A 75-minute run with the fix
+(`busy-20261205-compact`) compacted the hour right after it ended: 19.4 s of
+CPU for 31.5 minutes of data, so about 37–39 s for a full hour, a burst at
+the start of each hour that adds about 1 point to the hourly average (2.99%
+over that run, 2.27% for the same run without compaction on 12-04). Memory
+did not change (no data shed). The compacted hour is 19% smaller (2.39
+against 2.95 MB a minute) and 26 files instead of about 700. The unit's
+`CPUWeight=10` gives the workload priority during that burst.
+
+On 2026-11-22 the aggressive configuration (10 s / 60 s) used 2.88%, the
+conservative one (60 s / 300 s) 1.89% (not rerun since). The guard rail kept the fd
+interval at 2 minutes in each default run. The 0.14 point from 2026-11-19 to 11-22
 is what iotop, atop and htop need, read at every sample: each process's
 main-thread run time (the I/O rule), the per-thread walk of multi-threaded
 processes and the I/O priority. The process phase of a sample takes 76
@@ -1429,14 +1444,14 @@ against no recorder:
 
 | Metric | No recorder | Difference | 95% interval |
 |---|---:|---:|---|
-| Transactions per second | 79,996 | +11 | −18 to +40, within noise |
-| Latency average | 0.071 ms | +0.000 ms | −0.001 to +0.002, within noise |
-| Latency p99 | 0.117 ms | +0.002 ms | +0.000 to +0.003, measurable (1.4%) |
-| Latency p99.9 | 0.162 ms | +0.015 ms | −0.017 to +0.046, within noise |
+| Transactions per second | 80,001 | +0 | −31 to +32, within noise |
+| Latency average | 0.071 ms | +0.001 ms | −0.001 to +0.002, within noise |
+| Latency p99 | 0.119 ms | +0.002 ms | −0.001 to +0.006, within noise (2.0%) |
+| Latency p99.9 | 0.167 ms | +0.029 ms | −0.007 to +0.065, within noise |
 
 The clifr configurations added up to about 1 µs to the average latency
-(within noise) and 1–3 µs to p99 (1–2%, measurable for the default and the
-10 s configurations in this batch; within noise on 2026-11-19, +3 µs on
+(within noise) and 1–3 µs to p99 (1–2%; within noise on 2026-12-04, measurable
+for the default and the 10 s configurations on 2026-11-22; within noise on 2026-11-19, +3 µs on
 2026-10-22, +2 µs for all three on 2026-10-21); atop added nothing
 measurable. The machine's CPU use rose by 0.4–0.5 points (0.2–0.4 on 2026-11-19), about
 9–11% of one core, more than the recorder's own 2.2%: most likely the eBPF programs, whose time is
@@ -1469,9 +1484,10 @@ night), so part of the whole-recording difference is the load; per row,
 the process samples are about half the size, and compaction costs the same.
 `clifr verify` over that recording matched as before, once start times
 after a clock step were fixed (`866a0cc`: NTP's step at boot moved the
-later runs' process starts by a second). The busy-load figures above
-(4.08 GiB kept a day) were measured before this change and have not been
-rerun yet.
+later runs' process starts by a second). At the busy load the process samples are a small part of the recording
+(TCP connections and transitions are most of it): the data kept there fell
+from 4.08 to about 3.3 GiB a day because the hours are now compacted (see
+[Cost at the busy load](#cost-at-the-busy-load)), not because of the sorting.
 
 ### Scaling
 
@@ -1586,14 +1602,14 @@ continuous eBPF tracer, not a metrics exporter.
   missed too, `ss` shows a time-wait socket that did not exist for up to
   60 s.
 
-- **CPU is slightly above the 2% budget at the busy load**: 2.17% of one core
-  on average (2026-11-22; 2.03% on 11-19, before the per-process reads for
-  iotop, atop and htop; 1.84–1.94% in the batches of 2026-10-19 to 11-09); an hourly
-  compaction adds a burst of a few seconds. Every scaling point is within
+- **CPU is slightly above the 2% budget at the busy load**: 2.20% of one core
+  on average (2026-12-04; 2.17% on 11-22, 2.03% on 11-19, before the per-process reads for
+  iotop, atop and htop; 1.84–1.94% in the batches of 2026-10-19 to 11-09); the hourly
+  compaction adds a burst of 30–40 s of one core, about 3.2% averaged over the hour. Every scaling point is within
   it. The guard rail lengthens the fd interval only when the fd walks are
   at least a quarter of the recorder's CPU (9–14% at the busy load), so it
   kept the interval at 2 minutes in every default run.
-- **Memory**: 288 MiB on average (333 at most) at the
+- **Memory**: 292 MiB on average (336 at most, 2026-12-04) at the
   busy load and up to 370 MiB with 100,000 connections (2026-11-22), down
   from 429 / 488 and 561 MiB: rows held in memory are pointer-free
   (fixed-size addresses, enums and interned names instead of strings and
