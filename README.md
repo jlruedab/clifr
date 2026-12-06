@@ -1,7 +1,7 @@
 <p align="center"><img src="clifr-logo.png" alt="clifr logo" width="480"></p>
 <p align="center"><em>time-travel for your Linux system</em></p>
 
-# clifr — a Linux flight recorder (working prototype)
+# clifr — a Linux flight recorder
 
 <p align="center"><img src="clifr_demo.gif" alt="clifr demo"></p>
 
@@ -44,7 +44,7 @@ It comes in two parts:
 
 It complements those tools: Prometheus tells you *when* something happened, clifr tells you *what* happened.
 
-**Status:** a working prototype, licensed AGPL-3.0, tested on Ubuntu 22.04, 24.04 and 26.04, RHEL/Rocky 8 and Alma 9, including a 4-day soak test with a mixed server load; not yet run on a production server ([Status](#status)). Packages: the [0.3.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
+**Status:** 0.3.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, RHEL/Rocky 8 and Alma 9; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.3.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
 
 ## What commands can I see with clifr?
 
@@ -220,11 +220,11 @@ The ground-truth test and the benchmark are the main deliverables; see
 
 ## Status
 
-A working prototype: both questions above have answers backed by evidence,
+Both questions above have answers backed by evidence,
 and the recorder has what unattended use needs (systemd unit with limits,
 CPU guard rail, retention and size caps, hourly compaction, crash recovery,
-drop and missed-event counters, reconciliation with kernel dumps). It is
-not yet shown to be viable for production:
+drop and missed-event counters, reconciliation with kernel dumps). What has
+and has not been tested:
 
 1. **Two soak tests, no production server yet.** The first soak test ran the installed
    packages under the shipped unit for 7 days in ordinary desktop
@@ -292,9 +292,8 @@ not yet shown to be viable for production:
    with signed checksums ([release notes](RELEASE-NOTES.md)); there is no
    apt or dnf repository yet, so updates are installed by hand.
 
-To call it viable: a soak test longer than the retention with a realistic
-mixed load (done, item 1), and a recording on a real server checked with
-`clifr verify`.
+Not tested yet: a recording on a production server checked with
+`clifr verify`. Reports from anyone running it are welcome (open an issue).
 
 ## Build
 

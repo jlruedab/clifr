@@ -1,4 +1,4 @@
-# clifr — Linux flight recorder (working prototype)
+# clifr — Linux flight recorder
 
 `clifrd` continuously records which processes existed, which sockets and open
 files each one held, short-lived process start/exit events and the system-wide
@@ -10,9 +10,9 @@ past moment or time range;
 
 It began as a proof of concept to prove two things with evidence: **accuracy**
 (reconstruction vs. the real tools) and **cost** (CPU / memory / disk of recording and
-its impact on a busy workload). Both are shown; since 2026-10-17 the user calls it a
-working prototype, not yet viable (no soak test, one machine, synthetic load only,
-no packaging: README "Status"). The benchmark results under `bench/` remain the main
+its impact on a busy workload). Both are shown. Since 2026-12-07 the docs carry no maturity label (no "prototype", "beta"):
+the README "Status" states the facts (version, distributions tested, soak tests, one benchmark
+machine, not yet on a production server; the production trial was cancelled). The benchmark results under `bench/` remain the main
 evidence, not CLI polish.
 
 Renamed from sosv on 2026-10-19 (module `clifr`, `cmd/clifrd`, `cmd/clifr`,

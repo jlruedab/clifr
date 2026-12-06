@@ -11,7 +11,7 @@ You need both on the host you want to record. The `clifr` package alone can also
 
 Once it is installed, continue with the [user guide](userguide.md).
 
-> clifr is a working prototype. It has been tested on one bare-metal machine for weeks and in virtual machines of the distributions below, not yet in production fleets. See the README's [Status](README.md#status).
+> clifr has been tested on one bare-metal machine for weeks and in virtual machines of the distributions below, not yet on production servers. See the README's [Status](README.md#status).
 
 ## Contents
 
