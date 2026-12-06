@@ -259,6 +259,13 @@ not yet shown to be viable for production:
    MiB kept per day; retention deleted the oldest hours on time and every view
    was complete from the oldest hour's first minute; `clifr verify` passed
    all 68 checkpoints on each VM.
+   Rerun for 24 hours with the 0.3.0 code of 2026-12-05 (`fdefa8a`) at the
+   defaults, without the soak's hourly `clifr verify` captures (2026-12-05/06):
+   no restarts, skipped samples or dropped events; 0.56–0.69% of one core
+   (Alma 9 0.56, Rocky 8 0.65, Ubuntu 22.04 0.69), RSS 84–136 MiB on average
+   (166 at most), 97–103 MiB kept per day; the reconciliation found no
+   connection the events missed (2–9 kept open too long, of about 2.6 million
+   per VM).
 2. **Benchmarked on one machine** (Ubuntu 26.04, kernel 7.0, bare metal).
    The targets are tested in KVM virtual machines: Rocky Linux 8.10 (kernel
    4.18, cgroup v1), AlmaLinux 9.8 (5.14) and Ubuntu 22.04 (5.15) pass the
