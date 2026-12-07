@@ -278,6 +278,11 @@ type linkRowDelta struct {
 	S22            int64  `parquet:"tx_compressed,delta"`
 	S23            int64  `parquet:"rx_nohandler,delta"`
 	S24            int64  `parquet:"rx_otherhost_dropped,delta"`
+	MapMemStart    int64  `parquet:"map_mem_start,delta"`
+	MapMemEnd      int64  `parquet:"map_mem_end,delta"`
+	MapBaseAddr    int64  `parquet:"map_base_addr,delta"`
+	MapIRQ         int64  `parquet:"map_irq,delta"`
+	MapDMA         int64  `parquet:"map_dma,delta"`
 }
 
 type diskRowDelta struct {

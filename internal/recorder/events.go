@@ -22,6 +22,9 @@ const (
 	evExec
 	evExit
 	evOOM
+	// evExecFail: an execve that failed (eBPF only): an execs row with its
+	// error, nothing else about the process changes.
+	evExecFail
 )
 
 // Event sources (the processes table's source column; "sample" otherwise).
@@ -58,6 +61,8 @@ type procEvent struct {
 	// split back into them at spaces (bpfproc.Event.ArgsExact), "" otherwise
 	// and when redaction changed the command line.
 	args string
+	// ExecFail: the error (-errno).
+	ret int
 }
 
 // evProc is a process known only from events so far.
@@ -379,15 +384,15 @@ func (r *Recorder) fromBPF(e bpfproc.Event, now time.Time) (procEvent, bool) {
 		pe.key = procKey{pid: e.PID, start: r.boot + int64(e.StartTicks())*1000/procfs.ClockTicks}
 		pe.attrs = store.ProcUpdate{PPID: e.PPID, UID: e.UID, Comm: e.Comm, Source: srcEBPF}
 	}
-	if (e.Kind == bpfproc.Exec || e.Kind == bpfproc.Exit) && pe.haveStat && r.procBudget.shedBorn(pe.key.start) {
+	if (e.Kind == bpfproc.Exec || e.Kind == bpfproc.Exit || e.Kind == bpfproc.ExecFail) && pe.haveStat && r.procBudget.shedBorn(pe.key.start) {
 		// Born while process events were only counted: its fork was
 		// dropped, so the rest of it is too (a sample may still see it).
 		r.procBudget.dropped(1)
 		return pe, false
 	}
-	if e.Kind == bpfproc.Fork || e.Kind == bpfproc.Exec {
+	if e.Kind == bpfproc.Fork || e.Kind == bpfproc.Exec || e.Kind == bpfproc.ExecFail {
 		var bytes int64
-		if e.Kind == bpfproc.Exec {
+		if e.Kind != bpfproc.Fork {
 			bytes = int64(max(e.ArgsLen, len(e.Cmdline)))
 		}
 		// An exec of a process recorded at its fork keeps it whole.
@@ -426,7 +431,7 @@ func (r *Recorder) fromBPF(e bpfproc.Event, now time.Time) (procEvent, bool) {
 		if pe.attrs.Cmdline == e.Cmdline && !pe.lite {
 			pe.args = e.ArgsExact
 		}
-		pe.attrs.Exe, pe.attrs.ExecTS = e.Filename, pe.ts
+		pe.attrs.Exe, pe.attrs.ExecTS, pe.attrs.ExecCPU = e.Filename, pe.ts, e.CPU+1
 		if pe.lite {
 			pe.attrs.Cmdline, pe.attrs.Argv0Len = cutCmdline(pe.attrs.Cmdline, pe.attrs.Argv0Len)
 			if e.HaveTTY {
@@ -440,6 +445,19 @@ func (r *Recorder) fromBPF(e bpfproc.Event, now time.Time) (procEvent, bool) {
 			}
 		}
 		r.eventTTY(&pe, e)
+	case bpfproc.ExecFail:
+		if !pe.haveStat {
+			return pe, false
+		}
+		pe.kind, pe.ret = evExecFail, e.Ret
+		pe.attrs.Cmdline, pe.attrs.Argv0Len = r.redact.Cmdline(e.Cmdline, e.Argv0Len)
+		if pe.attrs.Cmdline == e.Cmdline && !pe.lite {
+			pe.args = e.ArgsExact
+		}
+		pe.attrs.Exe, pe.attrs.ExecTS, pe.attrs.ExecCPU = e.Filename, pe.ts, e.CPU+1
+		if pe.lite {
+			pe.attrs.Cmdline, pe.attrs.Argv0Len = cutCmdline(pe.attrs.Cmdline, pe.attrs.Argv0Len)
+		}
 	case bpfproc.Exit:
 		pe.kind = evExit
 		if e.HaveTTY { // a process seen only at its exit is stored from this event
@@ -630,6 +648,12 @@ func (r *Recorder) applyEvents(ts int64, b *store.Batch) int {
 
 // applyEvent folds one queued event into the trackers.
 func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
+	if ev.kind == evExecFail {
+		b.Execs = append(b.Execs, store.ExecRow{TS: ev.ts, PID: ev.key.pid, StartTime: ev.key.start, PPID: ev.attrs.PPID,
+			UID: ev.attrs.UID, Comm: ev.attrs.Comm, Exe: ev.attrs.Exe, Cmdline: ev.attrs.Cmdline, Argv0Len: ev.attrs.Argv0Len,
+			Args: ev.args, CPU: ev.attrs.ExecCPU, Ret: ev.ret})
+		return
+	}
 	{
 		switch ev.kind {
 		case evFork, evExec:
@@ -649,8 +673,8 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 					}
 					e.execArgs = ev.args
 					u := e.upd
-					u.Comm, u.Cmdline, u.Argv0Len, u.UID, u.Exe, u.ExecTS = ev.attrs.Comm, ev.attrs.Cmdline, ev.attrs.Argv0Len,
-						ev.attrs.UID, ev.attrs.Exe, ev.attrs.ExecTS
+					u.Comm, u.Cmdline, u.Argv0Len, u.UID, u.Exe, u.ExecTS, u.ExecCPU = ev.attrs.Comm, ev.attrs.Cmdline, ev.attrs.Argv0Len,
+						ev.attrs.UID, ev.attrs.Exe, ev.attrs.ExecTS, ev.attrs.ExecCPU
 					u.Label = r.readLabel(ev.pid, u.Label) // an exec can change it (SELinux transitions)
 					// A process changes network namespace by setns or unshare,
 					// which tools do just before an exec (ip netns exec,
@@ -705,7 +729,7 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 // exec replaced: u holds that exec's attributes.
 func execRowOf(key procKey, u store.ProcUpdate, args string) store.ExecRow {
 	return store.ExecRow{TS: u.ExecTS, PID: key.pid, StartTime: key.start, PPID: u.PPID, UID: u.UID,
-		Comm: u.Comm, Exe: u.Exe, Cmdline: u.Cmdline, Argv0Len: u.Argv0Len, Args: args}
+		Comm: u.Comm, Exe: u.Exe, Cmdline: u.Cmdline, Argv0Len: u.Argv0Len, Args: args, CPU: u.ExecCPU}
 }
 
 // evProc returns (creating it if needed) the event-only process for ev.
@@ -802,7 +826,7 @@ func (r *Recorder) flushEvProcs(ts int64, b *store.Batch, exitedOnly bool) {
 		row := store.ProcRow{ID: r.nextID("processes"), PID: key.pid, StartTime: key.start,
 			PPID: ev.attrs.PPID, UID: ev.attrs.UID, RUID: ev.attrs.UID, RGID: -1, Comm: ev.attrs.Comm, Cmdline: ev.attrs.Cmdline, Argv0Len: ev.attrs.Argv0Len,
 			TTY: ev.tty, SID: ev.sid, PGRP: ev.pgrp, FirstSeen: key.start, Source: ev.attrs.Source,
-			Exe: ev.attrs.Exe, ExitCode: ep.exitCode, Signal: ep.signal, Killer: ep.killer, OOMKilled: ep.oom}
+			Exe: ev.attrs.Exe, ExecCPU: ev.attrs.ExecCPU, ExitCode: ep.exitCode, Signal: ep.signal, Killer: ep.killer, OOMKilled: ep.oom}
 		if ev.attrs.ExecTS != 0 {
 			row.ExecTS = &ev.attrs.ExecTS
 		}

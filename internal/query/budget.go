@@ -47,8 +47,11 @@ func BudgetNote(db *store.DB, from, to int64, kind string) string {
 		return ""
 	}
 	what := "process events (fork, exec) above clifrd's event budget were recorded without command lines or only counted"
-	if kind == "tcp" {
+	switch kind {
+	case "tcp":
 		what = "new TCP connections above clifrd's event budget were only counted"
+	case "retransmits":
+		what = "TCP retransmits above clifrd's event budget were only counted"
 	}
 	return "incomplete: " + what + " (" + FormatMS(first) + " .. " + FormatMS(last) + "; clifr events --type guard says how many and from whom)"
 }
@@ -66,7 +69,7 @@ func TCPLoss(db *store.DB, from, to int64) (n, lostFrom, lostTo, kf int64) {
 	rows, err := db.Query(`
 		WITH lost AS (
 			SELECT ts, dropped AS n FROM recorder_stats
-			WHERE dropped > 0 AND starts_with(source, 'tcp_') AND source <> 'tcp_missed_runs'
+			WHERE dropped > 0 AND starts_with(source, 'tcp_') AND source NOT IN ('tcp_missed_runs', 'tcp_retrans', 'tcp_retrans_shed')
 			UNION ALL
 			SELECT ts, TRY_CAST(regexp_extract(detail, '(\d+) TCP events dropped', 1) AS BIGINT) FROM guard_events
 			WHERE kind = 'events_lost' AND starts_with(detail, 'TCP ')

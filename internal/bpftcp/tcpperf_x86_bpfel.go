@@ -29,6 +29,14 @@ type tcpPerfOwner struct {
 	Inode   uint64
 }
 
+type tcpPerfRetransCap struct {
+	_     structs.HostLayout
+	Sec   uint64
+	N     uint64
+	Limit uint64
+	Shed  uint64
+}
+
 // Names of all BPF objects in the ELF.
 //
 // Used for safe lookups in a Collection or CollectionSpec.
@@ -40,6 +48,7 @@ const (
 	tcpPerfMapEvents                   = "events"
 	tcpPerfMapNosockResets             = "nosock_resets"
 	tcpPerfMapOwners                   = "owners"
+	tcpPerfMapRetransCap               = "retrans_cap"
 	tcpPerfMapStateBusy                = "state_busy"
 	tcpPerfMapSyscallFd                = "syscall_fd"
 	tcpPerfProgHandleAcceptFexit       = "handle_accept_fexit"
@@ -63,6 +72,8 @@ const (
 	tcpPerfProgHandleSetState          = "handle_set_state"
 	tcpPerfProgHandleSetStateBtf       = "handle_set_state_btf"
 	tcpPerfProgHandleSetStateBtf2      = "handle_set_state_btf2"
+	tcpPerfProgHandleTlpFentry         = "handle_tlp_fentry"
+	tcpPerfProgHandleTlpKprobe         = "handle_tlp_kprobe"
 	tcpPerfProgHandleTwEndFentry       = "handle_tw_end_fentry"
 	tcpPerfProgHandleTwEndKprobe       = "handle_tw_end_kprobe"
 	tcpPerfProgHandleTwFentry          = "handle_tw_fentry"
@@ -135,6 +146,8 @@ type tcpPerfProgramSpecs struct {
 	HandleSetState          *ebpf.ProgramSpec `ebpf:"handle_set_state"`
 	HandleSetStateBtf       *ebpf.ProgramSpec `ebpf:"handle_set_state_btf"`
 	HandleSetStateBtf2      *ebpf.ProgramSpec `ebpf:"handle_set_state_btf2"`
+	HandleTlpFentry         *ebpf.ProgramSpec `ebpf:"handle_tlp_fentry"`
+	HandleTlpKprobe         *ebpf.ProgramSpec `ebpf:"handle_tlp_kprobe"`
 	HandleTwEndFentry       *ebpf.ProgramSpec `ebpf:"handle_tw_end_fentry"`
 	HandleTwEndKprobe       *ebpf.ProgramSpec `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.ProgramSpec `ebpf:"handle_tw_fentry"`
@@ -154,6 +167,7 @@ type tcpPerfMapSpecs struct {
 	Events       *ebpf.MapSpec `ebpf:"events"`
 	NosockResets *ebpf.MapSpec `ebpf:"nosock_resets"`
 	Owners       *ebpf.MapSpec `ebpf:"owners"`
+	RetransCap   *ebpf.MapSpec `ebpf:"retrans_cap"`
 	StateBusy    *ebpf.MapSpec `ebpf:"state_busy"`
 	SyscallFd    *ebpf.MapSpec `ebpf:"syscall_fd"`
 }
@@ -192,6 +206,7 @@ type tcpPerfMaps struct {
 	Events       *ebpf.Map `ebpf:"events"`
 	NosockResets *ebpf.Map `ebpf:"nosock_resets"`
 	Owners       *ebpf.Map `ebpf:"owners"`
+	RetransCap   *ebpf.Map `ebpf:"retrans_cap"`
 	StateBusy    *ebpf.Map `ebpf:"state_busy"`
 	SyscallFd    *ebpf.Map `ebpf:"syscall_fd"`
 }
@@ -205,6 +220,7 @@ func (m *tcpPerfMaps) Close() error {
 		m.Events,
 		m.NosockResets,
 		m.Owners,
+		m.RetransCap,
 		m.StateBusy,
 		m.SyscallFd,
 	)
@@ -242,6 +258,8 @@ type tcpPerfPrograms struct {
 	HandleSetState          *ebpf.Program `ebpf:"handle_set_state"`
 	HandleSetStateBtf       *ebpf.Program `ebpf:"handle_set_state_btf"`
 	HandleSetStateBtf2      *ebpf.Program `ebpf:"handle_set_state_btf2"`
+	HandleTlpFentry         *ebpf.Program `ebpf:"handle_tlp_fentry"`
+	HandleTlpKprobe         *ebpf.Program `ebpf:"handle_tlp_kprobe"`
 	HandleTwEndFentry       *ebpf.Program `ebpf:"handle_tw_end_fentry"`
 	HandleTwEndKprobe       *ebpf.Program `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.Program `ebpf:"handle_tw_fentry"`
@@ -273,6 +291,8 @@ func (p *tcpPerfPrograms) Close() error {
 		p.HandleSetState,
 		p.HandleSetStateBtf,
 		p.HandleSetStateBtf2,
+		p.HandleTlpFentry,
+		p.HandleTlpKprobe,
 		p.HandleTwEndFentry,
 		p.HandleTwEndKprobe,
 		p.HandleTwFentry,

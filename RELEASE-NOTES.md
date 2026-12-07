@@ -6,8 +6,10 @@ Four BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept` and `tcptra
 
 ### Upgrading from 0.3.0
 
-- **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. The next release records schema 17 (0.3.0: schema 16), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
-- **The existing recording stays readable.** The part recorded by 0.3.0 has no replaced execs (see `execsnoop` below): there `execsnoop` shows each process's last exec only, and a header line says so.
+- **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. The next release records schema 18 (0.3.0: schema 16), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
+- **The existing recording stays readable.** The part recorded by 0.3.0 has no replaced execs (see `execsnoop` below): there `execsnoop` shows each process's last exec only, and a header line says so. It has no failed execs, exec CPUs or retransmits either (see "clifrd records more" below).
+- **clifrd attaches new eBPF programs** (see "clifrd records more"): fexit programs on the `execve` and `execveat` system calls (where fexit is not available, the `syscalls` tracepoints of both), and the `tcp_send_loss_probe` function (fentry, else a kprobe). Each is optional: where one cannot be attached, clifrd records without it. `clifrd doctor` lists them. If your security policy lists the kernel hooks a monitoring agent may use, add these.
+- **The recording grows with TCP retransmits**: about 15 bytes each, at most 1,000 a second (`--event-budget-retransmits`, `event_budget.retransmits` in clifrd.yml; above it they are only counted, in an `events_shed` guard event). A server that retransmits ten segments a second adds about 13 MB a day.
 
 ### What's new
 
@@ -18,6 +20,12 @@ Four BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept` and `tcptra
 - `tcptracer`: connects that were established (C), accepts (A) and the applications' closes (X), with the network namespace (`-v`, `-N`).
 - Most options work (`-T`, `-t`, `-U`, `-q`, `-M`, `-u`, `-n`, `-l`, `-P`, `-p`, `-L`, `-4`, `-6`, `-c`, `-v`, `-N`, `--max-args`); failed execs (`-x`), the CPU (`-C`) and DNS names (`-d`) are not recorded and are refused.
 - Checked against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 virtual machines: every `tcpconnect`, `tcpaccept` and `tcptracer` line the same. `execsnoop` differs in a last exec's trailing empty arguments (lost, as `ps` loses them) and where BCC itself failed to read an argument. `tcpaccept`'s time is when the connection was established (accept() usually returns microseconds later), and COMM is the process's name where BCC shows the thread's. `tcptracer` prints its lines in time order (BCC's come as its per-CPU buffers deliver them).
+
+**clifrd records more** (schema 18), for clifr's coming `tcpretrans`, `execsnoop -x`/`-C` and `netstat -ie`:
+- **Failed execs**: each `execve` that returned an error, with the error, the file name tried and the arguments as BCC's execsnoop reads them (at most 20, then `...`). A command run through a `PATH` search fails once per directory before it runs: on a desktop with a long `PATH`, Python's `subprocess` of a missing command made 70 failed execs. They count in the process event budget.
+- **The CPU of each exec.**
+- **TCP retransmits and tail loss probes**: time, connection, socket state, the process running when it was sent (usually none: a timer) and the segment's sequence number. clifrd already counted retransmits per connection; now it keeps each one.
+- **The network cards' interrupt and memory range** (`IFLA_MAP`, ifconfig's `device` line) and the kernel's order of IPv6 addresses (`/proc/net/if_inet6`).
 
 **Also new:**
 - **`clifr netstat -i [-a]`**: net-tools' interface table at a moment (MTU, packets, errors, drops, overruns, flags), from the interfaces clifrd already records; Ubuntu 22.04's narrower layout too.

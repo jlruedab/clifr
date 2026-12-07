@@ -242,6 +242,7 @@ type Store struct {
 	guard       []guardRow
 	oom         []oomRow
 	execs       []execRow
+	retrans     []tcpRetransRow
 	stats       []statRow
 	verify      []verifyRow
 	meta        []metaRow
@@ -278,7 +279,7 @@ type Store struct {
 // Tables lists the table directories, in the order they are flushed.
 var Tables = []string{"samples", "processes", "proc_samples", "sockets", "sock_samples", "sock_owners",
 	"open_files", "fds_held", "mounts", "tcp_conns", "tcp_transitions", "tcp_keyframes", "reconcile",
-	"oom_events", "execs", "recorder_stats", "guard_events", "verify_snapshots", "sys_samples", "cpu_samples", "disk_samples", "fs_samples", "net_counters", "links", "addrs", "routing", "kmsg", "units", "cgroups", "snapshots", "blockdevs", "neighs", "meta"}
+	"oom_events", "execs", "tcp_retrans", "recorder_stats", "guard_events", "verify_snapshots", "sys_samples", "cpu_samples", "disk_samples", "fs_samples", "net_counters", "links", "addrs", "routing", "kmsg", "units", "cgroups", "snapshots", "blockdevs", "neighs", "meta"}
 
 // EntityTables have an open/ directory and are deduplicated by id on read.
 var EntityTables = []string{"processes", "sockets", "sock_owners", "open_files", "fds_held", "tcp_conns"}
@@ -373,6 +374,7 @@ func (s *Store) Write(b *store.Batch) error {
 			r.UID, r.PPID, r.Comm, r.Cmdline, r.Source, r.Exe = int32(u.UID), int32(u.PPID), u.Comm, u.Cmdline, u.Source, u.Exe
 			r.Argv0Len = int32(u.Argv0Len)
 			r.ExecTS = u.ExecTS
+			r.ExecCPU = cpuPlus1(u.ExecCPU)
 			r.Label, r.Cgroup, r.RUID, r.RGID, r.NetNS = u.Label, u.Cgroup, int32(u.RUID), int32(u.RGID), int64(u.NetNS)
 			if u.CmdlinePad != 0 {
 				r.CmdlinePad = int32(u.CmdlinePad)
@@ -514,8 +516,11 @@ func (s *Store) Write(b *store.Batch) error {
 	}
 	for _, x := range b.Execs {
 		s.execs = append(s.execs, execRow{TS: x.TS, PID: int32(x.PID), StartTime: x.StartTime, PPID: int32(x.PPID), UID: int32(x.UID),
-			Comm: x.Comm, Exe: x.Exe, Cmdline: x.Cmdline, Argv0Len: int32(x.Argv0Len), Args: x.Args})
+			Comm: x.Comm, Exe: x.Exe, Cmdline: x.Cmdline, Argv0Len: int32(x.Argv0Len), Args: x.Args, CPU: cpuPlus1(x.CPU), Ret: int32(x.Ret)})
 		s.textBytes += int64(len(x.Cmdline) + len(x.Exe) + len(x.Args))
+	}
+	for i := range b.TCPRetrans {
+		s.retrans = append(s.retrans, tcpRetransOf(&b.TCPRetrans[i], &s.addrs))
 	}
 	for _, r := range b.Stats {
 		s.stats = append(s.stats, statRow{TS: r.TS, Source: r.Source, Events: r.Events, Dropped: r.Dropped})
@@ -632,6 +637,7 @@ func (s *Store) flushOnce() error {
 	part("reconcile", len(s.reconcile), func(p string) error { return writeFile(p, s.reconcile) })
 	part("oom_events", len(s.oom), func(p string) error { return writeFile(p, s.oom) })
 	part("execs", len(s.execs), func(p string) error { return writeFile(p, s.execs) })
+	part("tcp_retrans", len(s.retrans), func(p string) error { return writeFile(p, s.retrans) })
 	part("recorder_stats", len(s.stats), func(p string) error { return writeFile(p, s.stats) })
 	part("guard_events", len(s.guard), func(p string) error { return writeFile(p, s.guard) })
 	part("verify_snapshots", len(s.verify), func(p string) error { return writeFile(p, s.verify) })
@@ -689,7 +695,8 @@ func (s *Store) flushOnce() error {
 			tcpConnOf(r, c, &s.addrs)
 		}))
 	s.samples, s.guard, s.verify, s.meta, s.oom, s.execs, s.stats = nil, nil, nil, nil, nil, nil, nil
-	s.trans = s.trans[:0] // no pointers: keep the array
+	s.retrans = s.retrans[:0] // no pointers: keep the array
+	s.trans = s.trans[:0]     // no pointers: keep the array
 	s.keyframes, s.reconcile, s.mounts = rowBuf[store.KeyframeRow]{}, nil, nil
 	s.sys, s.cpus, s.disks, s.fs, s.netCounters, s.links, s.ifAddrs, s.routing, s.kmsg, s.units, s.cgroups, s.snapshots, s.blockDevs, s.neighs = s.sys[:0], s.cpus[:0], s.disks[:0], s.fs[:0], s.netCounters[:0], s.links[:0], s.ifAddrs[:0], s.routing[:0], s.kmsg[:0], s.units[:0], s.cgroups[:0], s.snapshots[:0], s.blockDevs[:0], s.neighs[:0]
 	s.conns.reset()
@@ -1088,7 +1095,7 @@ func (s *Store) compact(current time.Time, done func()) error {
 var compactors = map[string]func(parts []string, out string) error{
 	"samples": merge[sampleRow], "processes": merge[processRow], "proc_samples": mergeProcSamples,
 	"sockets": merge[socketRow], "sock_samples": merge[sockSampleRow], "sock_owners": merge[ownerRow],
-	"open_files": merge[fileRow], "oom_events": merge[oomRow], "execs": merge[execRow], "recorder_stats": merge[statRow],
+	"open_files": merge[fileRow], "oom_events": merge[oomRow], "execs": merge[execRow], "tcp_retrans": merge[tcpRetransRow], "recorder_stats": merge[statRow],
 	"tcp_conns": mergeConns, "fds_held": merge[heldRow], "mounts": merge[mountRow], "tcp_transitions": merge[tcpTransRow], "tcp_keyframes": merge[keyframeRow],
 	"reconcile":    merge[reconcileRow],
 	"guard_events": merge[guardRow], "verify_snapshots": merge[verifyRow],
@@ -1266,6 +1273,7 @@ var tableRows = map[string]tableRow{
 	"open_files":       rowOf[fileRow](),
 	"oom_events":       rowOf[oomRow](),
 	"execs":            rowOf[execRow](),
+	"tcp_retrans":      rowOf[tcpRetransRow](),
 	"tcp_conns":        rowOf[tcpConnRow](),
 	"fds_held":         rowOf[heldRow](),
 	"mounts":           rowOf[mountRow](),

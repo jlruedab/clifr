@@ -700,6 +700,7 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 		b.Stats = append(b.Stats, r.tcp.stats(ts)...)
 		b.Stats = append(b.Stats, r.tcpBudget.statRows(ts, "tcp_conns")...)
 		b.Guard = append(b.Guard, r.tcp.missedGuard(ts)...)
+		b.Guard = append(b.Guard, r.tcp.retransShedGuard(ts, r.cfg.Budget.Retransmits)...)
 		r.afterFlood("tcp", r.tcpBudget.report(ts, "tcp"), &b)
 		if n := r.tcp.overflowed(); n > r.tcpOverflowReported {
 			b.Guard = append(b.Guard, store.GuardEvent{TS: ts, Kind: "events_lost",
@@ -888,8 +889,9 @@ func (r *Recorder) newProc(key procKey, st procfs.Stat, status procfs.Status, ts
 			e.upd.Argv0Len, row.Argv0Len = argv0, argv0
 		}
 		e.first, e.exit = key.start, ep.exit
-		e.upd.Exe, e.upd.ExecTS = ep.ev.attrs.Exe, ep.ev.attrs.ExecTS
+		e.upd.Exe, e.upd.ExecTS, e.upd.ExecCPU = ep.ev.attrs.Exe, ep.ev.attrs.ExecTS, ep.ev.attrs.ExecCPU
 		e.execArgs = ep.ev.args
+		row.ExecCPU = ep.ev.attrs.ExecCPU
 		row.Exe, row.ExitCode, row.Signal, row.Killer, row.OOMKilled = ep.ev.attrs.Exe, ep.exitCode, ep.signal, ep.killer, ep.oom
 		if ep.ev.attrs.ExecTS != 0 {
 			row.ExecTS = &ep.ev.attrs.ExecTS

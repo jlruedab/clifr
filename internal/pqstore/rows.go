@@ -66,6 +66,8 @@ type processRow struct {
 	NSTime   *int64 `parquet:"ns_time,optional"`
 	NSUser   *int64 `parquet:"ns_user,optional"`
 	NSUTS    *int64 `parquet:"ns_uts,optional"`
+	// Schema 18: the CPU of the exec (NULL unknown).
+	ExecCPU *int32 `parquet:"exec_cpu,optional"`
 }
 
 type procSampleRow struct {
@@ -205,6 +207,24 @@ type execRow struct {
 	Cmdline   string `parquet:"cmdline"`
 	Argv0Len  int32  `parquet:"argv0_len"`
 	Args      string `parquet:"args"`
+	CPU       *int32 `parquet:"cpu,optional"` // schema 18; NULL unknown
+	Ret       int32  `parquet:"ret"`          // 0, or a failed exec's -errno
+}
+
+// tcpRetransRow: store.TCPRetrans (schema 18).
+type tcpRetransRow struct {
+	TS     int64  `parquet:"ts"`
+	ConnID int64  `parquet:"conn_id"`
+	PID    int32  `parquet:"pid"`
+	State  int32  `parquet:"state"`
+	TLP    int32  `parquet:"tlp"`
+	Seq    int64  `parquet:"seq"`
+	Family int32  `parquet:"family"`
+	LAddr  string `parquet:"laddr,dict"`
+	LPort  int32  `parquet:"lport"`
+	RAddr  string `parquet:"raddr,dict"`
+	RPort  int32  `parquet:"rport"`
+	NetNS  int64  `parquet:"netns"`
 }
 
 type statRow struct {
@@ -412,7 +432,7 @@ func processOf(p store.ProcRow) processRow {
 		Locked: b2i(p.Locked), FirstSeen: p.FirstSeen, LastSeen: val(p.LastSeen), Ended: val(p.Ended), Source: p.Source,
 		Exe: p.Exe, ExecTS: val(p.ExecTS), ExitTS: val(p.ExitTS), ExitCode: i32p(p.ExitCode), Signal: i32p(p.Signal),
 		OOMKilled: b2i(p.OOMKilled), Label: p.Label, Cgroup: p.Cgroup, RUID: int32(p.RUID), RGID: int32(p.RGID), CmdlinePad: int32(p.CmdlinePad),
-		NetNS: int64(p.NetNS)}
+		NetNS: int64(p.NetNS), ExecCPU: cpuPlus1(p.ExecCPU)}
 	setKiller(&r, p.Killer)
 	for i, dst := range []**int64{&r.NSCgroup, &r.NSIPC, &r.NSMnt, &r.NSPID, &r.NSTime, &r.NSUser, &r.NSUTS} {
 		if p.NS[i] != 0 {
@@ -751,6 +771,12 @@ type linkRow struct {
 	S22            int64  `parquet:"tx_compressed"`
 	S23            int64  `parquet:"rx_nohandler"`
 	S24            int64  `parquet:"rx_otherhost_dropped"`
+	// Schema 18: IFLA_MAP (-1: not sent).
+	MapMemStart int64 `parquet:"map_mem_start"`
+	MapMemEnd   int64 `parquet:"map_mem_end"`
+	MapBaseAddr int64 `parquet:"map_base_addr"`
+	MapIRQ      int64 `parquet:"map_irq"`
+	MapDMA      int64 `parquet:"map_dma"`
 }
 
 // LinkStatCols are the links table's statistics columns, in store.LinkRow.Stats order.
@@ -759,7 +785,8 @@ var LinkStatCols = []string{"rx_packets", "tx_packets", "rx_bytes", "tx_bytes", 
 func linkOf(l *store.LinkRow) linkRow {
 	return linkRow{TS: l.TS, Index: int32(l.Index), Type: int32(l.Type), Gone: b2i(l.Gone), Flags: l.Flags, XDP: b2i(l.XDP), HasStats: b2i(l.HasStats), Speed: l.Speed, Duplex: l.Duplex,
 		Name: l.Name, Qdisc: l.Qdisc, Alias: l.Alias, Kind: l.Kind, SlaveKind: l.SlaveKind, PhysPortName: l.PhysPortName, ParentBus: l.ParentBus, ParentDev: l.ParentDev, AltNames: l.AltNames, MTU: l.MTU, Master: l.Master, Link: l.Link, LinkNetnsID: l.LinkNetnsID, OperState: l.OperState, LinkMode: l.LinkMode, Group: l.Group, TxQLen: l.TxQLen, Promiscuity: l.Promiscuity, Allmulti: l.Allmulti, MinMTU: l.MinMTU, MaxMTU: l.MaxMTU, NetnsImmutable: l.NetnsImmutable, AddrGenMode: l.AddrGenMode, NumTxQueues: l.NumTxQueues, NumRxQueues: l.NumRxQueues, GSOMaxSize: l.GSOMaxSize, GSOMaxSegs: l.GSOMaxSegs, TSOMaxSize: l.TSOMaxSize, TSOMaxSegs: l.TSOMaxSegs, GROMaxSize: l.GROMaxSize, GSOIPv4MaxSize: l.GSOIPv4MaxSize, GROIPv4MaxSize: l.GROIPv4MaxSize, ProtoDown: l.ProtoDown, CarrierChanges: l.CarrierChanges, Address: l.Address, Broadcast: l.Broadcast, PermAddress: l.PermAddress, PhysPortID: l.PhysPortID, PhysSwitchID: l.PhysSwitchID, InfoData: l.InfoData, SlaveData: l.SlaveData,
-		S0: l.Stats[0], S1: l.Stats[1], S2: l.Stats[2], S3: l.Stats[3], S4: l.Stats[4], S5: l.Stats[5], S6: l.Stats[6], S7: l.Stats[7], S8: l.Stats[8], S9: l.Stats[9], S10: l.Stats[10], S11: l.Stats[11], S12: l.Stats[12], S13: l.Stats[13], S14: l.Stats[14], S15: l.Stats[15], S16: l.Stats[16], S17: l.Stats[17], S18: l.Stats[18], S19: l.Stats[19], S20: l.Stats[20], S21: l.Stats[21], S22: l.Stats[22], S23: l.Stats[23], S24: l.Stats[24]}
+		S0: l.Stats[0], S1: l.Stats[1], S2: l.Stats[2], S3: l.Stats[3], S4: l.Stats[4], S5: l.Stats[5], S6: l.Stats[6], S7: l.Stats[7], S8: l.Stats[8], S9: l.Stats[9], S10: l.Stats[10], S11: l.Stats[11], S12: l.Stats[12], S13: l.Stats[13], S14: l.Stats[14], S15: l.Stats[15], S16: l.Stats[16], S17: l.Stats[17], S18: l.Stats[18], S19: l.Stats[19], S20: l.Stats[20], S21: l.Stats[21], S22: l.Stats[22], S23: l.Stats[23], S24: l.Stats[24],
+		MapMemStart: l.MapMemStart, MapMemEnd: l.MapMemEnd, MapBaseAddr: l.MapBaseAddr, MapIRQ: l.MapIRQ, MapDMA: l.MapDMA}
 }
 
 type addrRow struct {
@@ -887,4 +914,18 @@ type unitRow struct {
 	Following   string `parquet:"following,dict"`
 	JobID       int64  `parquet:"job_id"`
 	JobType     string `parquet:"job_type,dict"`
+}
+
+// cpuPlus1 stores a CPU kept as CPU + 1 (0: unknown) as a nullable column.
+func cpuPlus1(cpu1 int) *int32 {
+	if cpu1 <= 0 {
+		return nil
+	}
+	return ptr(int32(cpu1 - 1))
+}
+
+func tcpRetransOf(t *store.TCPRetrans, a *addrCache) tcpRetransRow {
+	return tcpRetransRow{TS: t.TS, ConnID: t.ConnID, PID: t.PID, State: int32(t.State), TLP: b2i(t.TLP), Seq: int64(t.Seq),
+		Family: int32(t.Family), LAddr: a.text(t.LAddr, t.Family), LPort: int32(t.LPort), RAddr: a.text(t.RAddr, t.Family),
+		RPort: int32(t.RPort), NetNS: int64(t.NetNS)}
 }

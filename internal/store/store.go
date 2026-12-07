@@ -28,8 +28,11 @@ import (
 // ns_uts) and meta netns_host (lsns); 16 (2026-11-25): memory balloon counters
 // in sys_samples (balloon_pages, balloon_inflate, balloon_deflate); 17
 // (2026-12-07): execs, a process's execs that a later one replaced
-// (execsnoop). Readers refuse versions newer than theirs.
-const SchemaVersion = 17
+// (execsnoop); 18 (2026-12-08): failed execs and each exec's CPU (execs.ret,
+// execs.cpu, processes.exec_cpu: execsnoop -x -C), tcp_retrans (tcpretrans),
+// links.map_* (IFLA_MAP) and the snapshots source if_inet6 (netstat -ie).
+// Readers refuse versions newer than theirs.
+const SchemaVersion = 18
 
 type DB struct {
 	*sql.DB

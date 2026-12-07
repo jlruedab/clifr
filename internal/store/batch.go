@@ -21,6 +21,7 @@ type ProcRow struct {
 	// From process events (eBPF); empty/nil when unknown.
 	Exe              string
 	ExecTS, ExitTS   *int64
+	ExecCPU          int // the CPU of the exec + 1 (schema 18; 0: unknown)
 	ExitCode, Signal *int
 	Killer           *Killer // who sent Signal (schema 11; nil: unknown)
 	OOMKilled        bool
@@ -53,6 +54,7 @@ type ProcUpdate struct {
 	Source        string
 	Exe           string
 	ExecTS        int64 // 0: no exec seen
+	ExecCPU       int   // the CPU of the exec + 1 (0: unknown)
 	Label, Cgroup string
 	RUID          int
 	RGID          int
@@ -105,6 +107,32 @@ type ExecRow struct {
 	// Args: the arguments separated by NULs, only when Cmdline cannot be
 	// split back into them at spaces and nothing was redacted; else "".
 	Args string
+	// Schema 18: the CPU it ran on + 1 (0: unknown), and Ret: 0, or for an
+	// exec that failed (execsnoop -x) the error (-errno). A failed exec's
+	// row has the caller's pid, start time, ppid, uid and comm, Exe the file
+	// name given and Cmdline the arguments as BCC's execsnoop reads them
+	// (at most 20, then "...").
+	CPU int
+	Ret int
+}
+
+// TCPRetrans is a TCP segment retransmitted, or a tail loss probe (TLP),
+// as tcpretrans reports them (schema 18): the socket's state then, its
+// addresses, the process running when it was sent (often none: a timer) and
+// the segment's first sequence number (0 for a TLP). ConnID: the connection
+// in tcp_conns, 0 when the recorder did not track it (budget, a socket it
+// had not seen).
+type TCPRetrans struct {
+	TS           int64
+	ConnID       int64
+	PID          int32
+	Seq          uint32
+	NetNS        uint32
+	LAddr, RAddr Addr
+	LPort, RPort uint16
+	Family       uint8 // 4 or 6
+	State        uint8
+	TLP          bool
 }
 
 // HeldFD is an fd held across at least two consecutive walks of its process,
@@ -424,6 +452,9 @@ type LinkRow struct {
 	// Speed (Mb/s) and Duplex (1 full, 0 half) from /sys/class/net/NAME
 	// (schema 12, for atop); -1: not known (virtual, down, wireless).
 	Speed, Duplex int64
+	// The device's resources (IFLA_MAP, schema 18: ifconfig's "device
+	// interrupt ... memory ..." line); -1: the kernel did not send it.
+	MapMemStart, MapMemEnd, MapBaseAddr, MapIRQ, MapDMA int64
 }
 
 // AddrRow is one interface address (rtnl.Addr): Action "present" for the
@@ -645,6 +676,7 @@ type Batch struct {
 	ProcExits   []ProcExit
 	OOMEvents   []OOMEvent
 	Execs       []ExecRow
+	TCPRetrans  []TCPRetrans
 	Stats       []StatRow
 	Guard       []GuardEvent
 	Verify      []VerifySnap
@@ -669,7 +701,7 @@ func (b *Batch) Rows() int {
 	return len(b.ProcInserts) + len(b.ProcUpdates) + len(b.ProcCloses) + len(b.ProcSamples) +
 		len(b.SockInserts) + len(b.SockCloses) + len(b.SockSamples) +
 		len(b.OwnInserts) + len(b.OwnCloses) + len(b.FileInserts) + len(b.FileCloses) +
-		len(b.Guard) + len(b.Verify) + len(b.Skips) + len(b.ProcExits) + len(b.OOMEvents) + len(b.Execs) + len(b.Stats) +
+		len(b.Guard) + len(b.Verify) + len(b.Skips) + len(b.ProcExits) + len(b.OOMEvents) + len(b.Execs) + len(b.TCPRetrans) + len(b.Stats) +
 		len(b.HeldInserts) + len(b.HeldCloses) + len(b.Mounts) +
 		len(b.TCPConns) + len(b.TCPTrans) + len(b.Keyframes) + len(b.Reconcile) +
 		len(b.CPUs) + len(b.Disks) + len(b.FSSamples) + len(b.NetCounters) + len(b.Links) + len(b.Addrs) + len(b.Routing) + len(b.Kmsg) + len(b.Units) + len(b.Cgroups) + len(b.Snapshots) + len(b.BlockDevs) + len(b.Neighs)

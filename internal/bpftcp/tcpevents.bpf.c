@@ -111,6 +111,10 @@ struct sock {
 	struct socket *sk_socket;
 	__u16 sk_protocol; // a bit-field before Linux 5.6 (and in RHEL 8): read with BPF_CORE_READ_BITFIELD_PROBED
 } __attribute__((preserve_access_index));
+struct sk_buff {
+	char cb[48]; // struct tcp_skb_cb in TCP: seq first
+} __attribute__((preserve_access_index));
+
 struct inet_sock {
 	__u32 inet_saddr;
 	__u16 inet_sport; // network order
@@ -183,8 +187,8 @@ struct sys_exit_args {
 // ---- events ----
 
 enum kind { EV_STATE = 1, EV_ACCEPT = 2, EV_ACCEPT_FD = 3, EV_APP_CLOSE = 4, EV_TIME_WAIT = 5, EV_ACTIVE_RESET = 6,
-	EV_TW_END = 7, EV_LATE_COUNT = 8, EV_LOCAL_PORT = 9, EV_TW_REARM = 10 };
-#define NKINDS 11
+	EV_TW_END = 7, EV_LATE_COUNT = 8, EV_LOCAL_PORT = 9, EV_TW_REARM = 10, EV_RETRANS = 11 };
+#define NKINDS 12
 
 struct owner {
 	__u32 pid; // process (tgid); 0: unknown
@@ -201,6 +205,7 @@ struct counters {
 };
 
 #define FLAG_V6ONLY 1 // tcp_event.flags
+#define FLAG_TLP 2 // EV_RETRANS: a tail loss probe (else a retransmit)
 
 struct tcp_event {
 	__u32 kind;
@@ -218,7 +223,7 @@ struct tcp_event {
 	__u8 saddr[16];
 	__u8 daddr[16];
 	__s32 bound_dev_if; // the socket's bound device (ifindex in its namespace); 0: none
-	__u32 pad;
+	__u32 seq; // EV_RETRANS: the segment's first sequence number (0: a TLP)
 };
 
 // Keeps struct tcp_event in the BTF for bpf2go (it only lives on the stack).
@@ -773,6 +778,61 @@ static __always_inline void count(void *ctx, const void *skaddr, int field)
 		__sync_fetch_and_add(&c->resets_received, 1);
 }
 
+// ---- retransmits and tail loss probes (tcpretrans) ----
+
+// The cap on retransmit events (EV_RETRANS): at most limit a second, the rest
+// only counted in shed (userspace sets limit; 0: no events). Not per CPU: a
+// storm may sit on one. Races between CPUs at a second's change only move a
+// few events across the limit.
+struct retrans_cap {
+	__u64 sec;
+	__u64 n;
+	__u64 limit;
+	__u64 shed;
+};
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, struct retrans_cap);
+} retrans_cap SEC(".maps");
+
+// retrans_event reports a retransmit (skb: the segment) or a tail loss probe
+// (FLAG_TLP), as tcpretrans prints them: the socket's state and addresses,
+// the current process (often none: a timer).
+static __always_inline int retrans_event(void *ctx, struct sock *sk, const struct sk_buff *skb, __u16 flags)
+{
+	if (!sk)
+		return 0;
+	__u32 zero = 0;
+	struct retrans_cap *c = bpf_map_lookup_elem(&retrans_cap, &zero);
+	if (!c || c->limit == 0)
+		return 0;
+	__u64 sec = bpf_ktime_get_ns() / 1000000000;
+	if (c->sec != sec) {
+		c->sec = sec;
+		c->n = 0;
+	}
+	__sync_fetch_and_add(&c->n, 1); // no fetch: RHEL 8's verifier lacks it
+	if (c->n > c->limit) {
+		__sync_fetch_and_add(&c->shed, 1);
+		return 0;
+	}
+	struct tcp_event e = {};
+	e.kind = EV_RETRANS;
+	e.mono_ns = bpf_ktime_get_ns();
+	e.sk = (__u64)sk;
+	e.flags = flags;
+	e.newstate = BPF_CORE_READ(sk, __sk_common.skc_state);
+	e.owner.pid = bpf_get_current_pid_tgid() >> 32;
+	e.owner.fd = -1;
+	sock_addrs(&e, sk);
+	if (skb)
+		bpf_core_read(&e.seq, sizeof(e.seq), &skb->cb);
+	send(ctx, &e);
+	return 0;
+}
+
 // Read with probe reads: the verifier does not let a program dereference a
 // context pointer moved by a relocated offset.
 SEC("tracepoint/tcp/tcp_retransmit_skb")
@@ -784,8 +844,28 @@ int handle_retransmit(void *ctx)
 	else
 		sk = BPF_CORE_READ((struct trace_event_raw_tcp_event_sk_skb *)ctx, skaddr);
 	count(ctx, sk, 0);
+	const void *skb;
+	if (bpf_core_type_exists(struct trace_event_raw_tcp_retransmit_skb))
+		skb = BPF_CORE_READ((struct trace_event_raw_tcp_retransmit_skb *)ctx, skbaddr);
+	else
+		skb = BPF_CORE_READ((struct trace_event_raw_tcp_event_sk_skb *)ctx, skbaddr);
+	retrans_event(ctx, (struct sock *)sk, (const struct sk_buff *)skb, 0);
 	return 0;
 }
+
+// Tail loss probes (tcpretrans -l), optional: fentry, else a kprobe.
+SEC("fentry/tcp_send_loss_probe")
+int BPF_PROG(handle_tlp_fentry, struct sock *sk)
+{
+	return retrans_event(ctx, sk, 0, FLAG_TLP);
+}
+
+SEC("kprobe/tcp_send_loss_probe")
+int BPF_KPROBE(handle_tlp_kprobe, struct sock *sk)
+{
+	return retrans_event(ctx, sk, 0, FLAG_TLP);
+}
+
 SEC("tracepoint/tcp/tcp_send_reset")
 int handle_send_reset(void *ctx)
 {

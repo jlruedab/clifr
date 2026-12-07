@@ -49,6 +49,7 @@ func Execs(db *store.DB, from, to int64, pcomm bool) ([]ExecLine, error) {
 	q, err := db.Query(`
 		WITH e AS (
 			SELECT ts, pid, ppid, uid, comm, exe, cmdline, argv0_len, args, 0 AS last FROM execs WHERE ts >= ?1 AND ts <= ?2
+			  AND COALESCE(ret, 0) = 0 -- failed execs (schema 18): -x
 			UNION ALL
 			SELECT p.exec_ts, p.pid, p.ppid, COALESCE(p.ruid, p.uid), p.comm, COALESCE(p.exe, ''), p.cmdline,
 			       COALESCE(p.argv0_len, 0), '', 1

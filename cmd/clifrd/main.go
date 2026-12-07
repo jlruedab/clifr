@@ -96,6 +96,7 @@ func run(args []string) error {
 	fs.IntVar(&c.Budget.ProcessesMax, "event-budget-processes-max", d.ProcessesMax, "event budget: process events a second recorded at all; above it only counted, in an events_shed guard event (0 = no limit)")
 	budgetCmd := fs.String("event-budget-cmdline", "1M", "event budget: command-line bytes a second recorded in full; above it cut to 256 bytes (0 = no limit)")
 	fs.IntVar(&c.Budget.Connections, "event-budget-connections", d.Connections, "event budget: new TCP connections a second recorded; above it only counted, in an events_shed guard event (0 = no limit)")
+	fs.IntVar(&c.Budget.Retransmits, "event-budget-retransmits", d.Retransmits, "event budget: TCP retransmits (and tail loss probes) a second recorded, for tcpretrans; above it only counted, in an events_shed guard event (0 = no limit)")
 	fs.DurationVar(&c.Parquet.Retention, "retention", 72*time.Hour, "delete Parquet data older than this (0 = keep)")
 	fs.StringVar(&c.Events, "events", "auto", "process events: auto (eBPF, else the proc connector), ebpf, proc_connector or none")
 	fs.StringVar(&c.FDMode, "fd-mode", "held", "open files: held (fds held across two walks, and deleted files) or all (v1: every fd)")
@@ -171,7 +172,7 @@ func run(args []string) error {
 	if c.Budget.CmdlineBytes, err = parseSize(*budgetCmd); err != nil {
 		return fmt.Errorf("--event-budget-cmdline: %w", err)
 	}
-	if c.Budget.Processes < 0 || c.Budget.ProcessesMax < 0 || c.Budget.Connections < 0 {
+	if c.Budget.Processes < 0 || c.Budget.ProcessesMax < 0 || c.Budget.Connections < 0 || c.Budget.Retransmits < 0 {
 		return errors.New("event budget: negative values")
 	}
 	if c.Budget.ProcessesMax > 0 && c.Budget.Processes > c.Budget.ProcessesMax {

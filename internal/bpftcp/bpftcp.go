@@ -39,16 +39,20 @@ const (
 	// event, New = its substate): the peer's FIN came to a FIN_WAIT2 one, now
 	// TIME_WAIT, or a FIN came again to a TIME_WAIT one.
 	TimeWaitRearm Kind = 10
+	// Retrans: a segment retransmitted, or a tail loss probe (TLP), with the
+	// socket's state (New), addresses, the current process (Owner.PID, often
+	// 0: a timer) and the segment's sequence number (tcpretrans).
+	Retrans Kind = 11
 )
 
 func (k Kind) String() string {
-	if k >= State && k <= TimeWaitRearm {
-		return [...]string{"", "state", "accept", "accept_fd", "app_close", "time_wait", "active_reset", "time_wait_end", "late_count", "local_port", "time_wait_rearm"}[k]
+	if k >= State && k <= Retrans {
+		return [...]string{"", "state", "accept", "accept_fd", "app_close", "time_wait", "active_reset", "time_wait_end", "late_count", "local_port", "time_wait_rearm", "retrans"}[k]
 	}
 	return "unknown"
 }
 
-var Kinds = []Kind{State, Accept, AcceptFD, AppClose, TimeWaitStart, ActiveReset, TimeWaitEnd, LateCount, LocalPort, TimeWaitRearm}
+var Kinds = []Kind{State, Accept, AcceptFD, AppClose, TimeWaitStart, ActiveReset, TimeWaitEnd, LateCount, LocalPort, TimeWaitRearm, Retrans}
 
 // TCP states, as the kernel numbers them.
 const (
@@ -86,6 +90,10 @@ type Event struct {
 	DPort    int
 	Owner    Owner
 	V6Only   bool // State to Listen: an IPv6 socket that does not accept IPv4
+	// Retrans: a tail loss probe (else a retransmit), and the segment's
+	// first sequence number (0 for a TLP).
+	TLP bool
+	Seq uint32
 	// State to Close: the connection's counters.
 	Retransmits, ResetsSent, ResetsReceived uint32
 }
@@ -95,6 +103,9 @@ type Options struct {
 	ForceKprobes bool // kprobes even if fentry/fexit work, and the classic state tracepoint
 	BufferBytes  int  // ring buffer size, or perf buffer per CPU (0: default)
 	MapEntries   int  // capacity of the per-connection maps (0: default 131072)
+	// RetransPerSec: retransmit and TLP events a second sent at most (the
+	// rest only counted: RetransShed); 0: none.
+	RetransPerSec uint64
 }
 
 type Source struct {
@@ -110,6 +121,7 @@ type Source struct {
 	Missing []string // optional hooks that could not be attached
 	TWEnd   bool     // time-wait ends are reported (inet_twsk_kill attached)
 	TWRearm bool     // time-wait timer restarts are reported (__inet_twsk_schedule attached)
+	TLP     bool     // tail loss probes are reported (tcp_send_loss_probe attached)
 	lost    atomic.Uint64
 }
 
@@ -162,7 +174,8 @@ func open(perfBuf, fentry, btfState bool, o Options) (s *Source, err error) {
 	// fentry/fexit programs and their kprobe equivalents.
 	pairs := [][2]string{{"handle_accept_fexit", "handle_accept_kret"}, {"handle_close_fentry", "handle_close_kprobe"},
 		{"handle_tw_fentry", "handle_tw_kprobe"}, {"handle_active_reset_fentry", "handle_active_reset_kprobe"}}
-	for _, p := range append(pairs, [2]string{"handle_tw_end_fentry", "handle_tw_end_kprobe"}, [2]string{"handle_tw_rearm_fentry", "handle_tw_rearm_kprobe"}) {
+	for _, p := range append(pairs, [2]string{"handle_tw_end_fentry", "handle_tw_end_kprobe"}, [2]string{"handle_tw_rearm_fentry", "handle_tw_rearm_kprobe"},
+		[2]string{"handle_tlp_fentry", "handle_tlp_kprobe"}) {
 		if fentry {
 			delete(spec.Programs, p[1])
 		} else {
@@ -191,6 +204,10 @@ func open(perfBuf, fentry, btfState bool, o Options) (s *Source, err error) {
 			s.Close()
 		}
 	}()
+	rcap := struct{ Sec, N, Limit, Shed uint64 }{Limit: o.RetransPerSec}
+	if err = coll.Maps["retrans_cap"].Put(uint32(0), rcap); err != nil {
+		return
+	}
 	tp := func(group, name, prog string, required bool) error {
 		l, err := link.Tracepoint(group, name, coll.Programs[prog], nil)
 		if err != nil {
@@ -284,6 +301,19 @@ func open(perfBuf, fentry, btfState bool, o Options) (s *Source, err error) {
 	} else {
 		s.Missing = append(s.Missing, "__inet_twsk_schedule")
 	}
+	// Optional: tail loss probes (tcpretrans -l).
+	if o.RetransPerSec > 0 {
+		if fentry {
+			twl, twErr = link.AttachTracing(link.TracingOptions{Program: coll.Programs["handle_tlp_fentry"]})
+		} else {
+			twl, twErr = link.Kprobe("tcp_send_loss_probe", coll.Programs["handle_tlp_kprobe"], nil)
+		}
+		if twErr == nil {
+			s.links, s.TLP = append(s.links, twl), true
+		} else {
+			s.Missing = append(s.Missing, "tcp_send_loss_probe")
+		}
+	}
 	if btfState {
 		// The second program first: it reports what the first one misses.
 		for _, p := range []string{"handle_set_state_btf2", "handle_set_state_btf"} {
@@ -307,6 +337,16 @@ func open(perfBuf, fentry, btfState bool, o Options) (s *Source, err error) {
 		s.rb, err = ringbuf.NewReader(coll.Maps["events"])
 	}
 	return s, err
+}
+
+// RetransShed counts the retransmit and TLP events not sent above
+// Options.RetransPerSec.
+func (s *Source) RetransShed() uint64 {
+	var c struct{ Sec, N, Limit, Shed uint64 }
+	if s.coll.Maps["retrans_cap"].Lookup(uint32(0), &c) != nil {
+		return 0
+	}
+	return c.Shed
 }
 
 func (s *Source) Close() error {
@@ -510,7 +550,10 @@ const eventSize = int(unsafe.Sizeof(tcpRBTcpEvent{}))
 
 // decode copies the raw event into the generated struct (host layout, the
 // same bytes the kernel side wrote): no reflection, nothing allocated.
-const flagV6Only = 1 // FLAG_V6ONLY in tcpevents.bpf.c
+const (
+	flagV6Only = 1 // FLAG_V6ONLY in tcpevents.bpf.c
+	flagTLP    = 2 // FLAG_TLP
+)
 
 func decode(raw []byte) (Event, error) {
 	if len(raw) < eventSize {
@@ -522,7 +565,10 @@ func decode(raw []byte) (Event, error) {
 		Family: int(r.Family), SPort: int(r.Sport), DPort: int(r.Dport), V6Only: r.Flags&flagV6Only != 0,
 		Owner:       Owner{PID: int(r.Owner.Pid), StartNS: r.Owner.StartNs, FD: int(r.Owner.Fd), Inode: r.Owner.Inode},
 		Retransmits: r.Counters.Retransmits, ResetsSent: r.Counters.ResetsSent, ResetsReceived: r.Counters.ResetsReceived}
-	if e.Kind == State || e.Kind == TimeWaitEnd || e.Kind == TimeWaitRearm || e.Kind == LocalPort {
+	if e.Kind == Retrans {
+		e.TLP, e.Seq = r.Flags&flagTLP != 0, r.Seq
+	}
+	if e.Kind == State || e.Kind == TimeWaitEnd || e.Kind == TimeWaitRearm || e.Kind == LocalPort || e.Kind == Retrans {
 		if e.Family == 2 {
 			e.SAddr = netip.AddrFrom4([4]byte(r.Saddr[:4]))
 			e.DAddr = netip.AddrFrom4([4]byte(r.Daddr[:4]))

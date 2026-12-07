@@ -32,8 +32,16 @@ type procRBEvent struct {
 	KillerPid  uint32
 	KillerUid  uint32
 	KillerComm [16]int8
+	Cpu        uint32
+	Ret        int32
 	Filename   [256]int8
 	Args       [1024]int8
+}
+
+type procRBExecCall struct {
+	_        structs.HostLayout
+	Filename uint64
+	Argv     uint64
 }
 
 type procRBKiller struct {
@@ -50,22 +58,29 @@ type procRBKiller struct {
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	procRBMapBusy            = "busy"
-	procRBMapDrops           = "drops"
-	procRBMapEvents          = "events"
-	procRBMapKillRss         = "kill_rss"
-	procRBMapKillers         = "killers"
-	procRBMapScratch         = "scratch"
-	procRBProgHandleExec     = "handle_exec"
-	procRBProgHandleExecBtf  = "handle_exec_btf"
-	procRBProgHandleExecBtf2 = "handle_exec_btf2"
-	procRBProgHandleExit     = "handle_exit"
-	procRBProgHandleExitBtf  = "handle_exit_btf"
-	procRBProgHandleExitBtf2 = "handle_exit_btf2"
-	procRBProgHandleForkBtf  = "handle_fork_btf"
-	procRBProgHandleForkTp   = "handle_fork_tp"
-	procRBProgHandleKillBtf  = "handle_kill_btf"
-	procRBProgHandleOom      = "handle_oom"
+	procRBMapBusy                 = "busy"
+	procRBMapDrops                = "drops"
+	procRBMapEvents               = "events"
+	procRBMapExecCalls            = "exec_calls"
+	procRBMapKillRss              = "kill_rss"
+	procRBMapKillers              = "killers"
+	procRBMapScratch              = "scratch"
+	procRBProgHandleEnterExecve   = "handle_enter_execve"
+	procRBProgHandleEnterExecveat = "handle_enter_execveat"
+	procRBProgHandleExec          = "handle_exec"
+	procRBProgHandleExecBtf       = "handle_exec_btf"
+	procRBProgHandleExecBtf2      = "handle_exec_btf2"
+	procRBProgHandleExecveFexit   = "handle_execve_fexit"
+	procRBProgHandleExecveatFexit = "handle_execveat_fexit"
+	procRBProgHandleExit          = "handle_exit"
+	procRBProgHandleExitBtf       = "handle_exit_btf"
+	procRBProgHandleExitBtf2      = "handle_exit_btf2"
+	procRBProgHandleExitExecve    = "handle_exit_execve"
+	procRBProgHandleExitExecveat  = "handle_exit_execveat"
+	procRBProgHandleForkBtf       = "handle_fork_btf"
+	procRBProgHandleForkTp        = "handle_fork_tp"
+	procRBProgHandleKillBtf       = "handle_kill_btf"
+	procRBProgHandleOom           = "handle_oom"
 )
 
 // loadProcRB returns the embedded CollectionSpec for procRB.
@@ -110,28 +125,35 @@ type procRBSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type procRBProgramSpecs struct {
-	HandleExec     *ebpf.ProgramSpec `ebpf:"handle_exec"`
-	HandleExecBtf  *ebpf.ProgramSpec `ebpf:"handle_exec_btf"`
-	HandleExecBtf2 *ebpf.ProgramSpec `ebpf:"handle_exec_btf2"`
-	HandleExit     *ebpf.ProgramSpec `ebpf:"handle_exit"`
-	HandleExitBtf  *ebpf.ProgramSpec `ebpf:"handle_exit_btf"`
-	HandleExitBtf2 *ebpf.ProgramSpec `ebpf:"handle_exit_btf2"`
-	HandleForkBtf  *ebpf.ProgramSpec `ebpf:"handle_fork_btf"`
-	HandleForkTp   *ebpf.ProgramSpec `ebpf:"handle_fork_tp"`
-	HandleKillBtf  *ebpf.ProgramSpec `ebpf:"handle_kill_btf"`
-	HandleOom      *ebpf.ProgramSpec `ebpf:"handle_oom"`
+	HandleEnterExecve   *ebpf.ProgramSpec `ebpf:"handle_enter_execve"`
+	HandleEnterExecveat *ebpf.ProgramSpec `ebpf:"handle_enter_execveat"`
+	HandleExec          *ebpf.ProgramSpec `ebpf:"handle_exec"`
+	HandleExecBtf       *ebpf.ProgramSpec `ebpf:"handle_exec_btf"`
+	HandleExecBtf2      *ebpf.ProgramSpec `ebpf:"handle_exec_btf2"`
+	HandleExecveFexit   *ebpf.ProgramSpec `ebpf:"handle_execve_fexit"`
+	HandleExecveatFexit *ebpf.ProgramSpec `ebpf:"handle_execveat_fexit"`
+	HandleExit          *ebpf.ProgramSpec `ebpf:"handle_exit"`
+	HandleExitBtf       *ebpf.ProgramSpec `ebpf:"handle_exit_btf"`
+	HandleExitBtf2      *ebpf.ProgramSpec `ebpf:"handle_exit_btf2"`
+	HandleExitExecve    *ebpf.ProgramSpec `ebpf:"handle_exit_execve"`
+	HandleExitExecveat  *ebpf.ProgramSpec `ebpf:"handle_exit_execveat"`
+	HandleForkBtf       *ebpf.ProgramSpec `ebpf:"handle_fork_btf"`
+	HandleForkTp        *ebpf.ProgramSpec `ebpf:"handle_fork_tp"`
+	HandleKillBtf       *ebpf.ProgramSpec `ebpf:"handle_kill_btf"`
+	HandleOom           *ebpf.ProgramSpec `ebpf:"handle_oom"`
 }
 
 // procRBMapSpecs contains maps before they are loaded into the kernel.
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type procRBMapSpecs struct {
-	Busy    *ebpf.MapSpec `ebpf:"busy"`
-	Drops   *ebpf.MapSpec `ebpf:"drops"`
-	Events  *ebpf.MapSpec `ebpf:"events"`
-	KillRss *ebpf.MapSpec `ebpf:"kill_rss"`
-	Killers *ebpf.MapSpec `ebpf:"killers"`
-	Scratch *ebpf.MapSpec `ebpf:"scratch"`
+	Busy      *ebpf.MapSpec `ebpf:"busy"`
+	Drops     *ebpf.MapSpec `ebpf:"drops"`
+	Events    *ebpf.MapSpec `ebpf:"events"`
+	ExecCalls *ebpf.MapSpec `ebpf:"exec_calls"`
+	KillRss   *ebpf.MapSpec `ebpf:"kill_rss"`
+	Killers   *ebpf.MapSpec `ebpf:"killers"`
+	Scratch   *ebpf.MapSpec `ebpf:"scratch"`
 }
 
 // procRBVariableSpecs contains global variables before they are loaded into the kernel.
@@ -160,12 +182,13 @@ func (o *procRBObjects) Close() error {
 //
 // It can be passed to loadProcRBObjects or ebpf.CollectionSpec.LoadAndAssign.
 type procRBMaps struct {
-	Busy    *ebpf.Map `ebpf:"busy"`
-	Drops   *ebpf.Map `ebpf:"drops"`
-	Events  *ebpf.Map `ebpf:"events"`
-	KillRss *ebpf.Map `ebpf:"kill_rss"`
-	Killers *ebpf.Map `ebpf:"killers"`
-	Scratch *ebpf.Map `ebpf:"scratch"`
+	Busy      *ebpf.Map `ebpf:"busy"`
+	Drops     *ebpf.Map `ebpf:"drops"`
+	Events    *ebpf.Map `ebpf:"events"`
+	ExecCalls *ebpf.Map `ebpf:"exec_calls"`
+	KillRss   *ebpf.Map `ebpf:"kill_rss"`
+	Killers   *ebpf.Map `ebpf:"killers"`
+	Scratch   *ebpf.Map `ebpf:"scratch"`
 }
 
 func (m *procRBMaps) Close() error {
@@ -173,6 +196,7 @@ func (m *procRBMaps) Close() error {
 		m.Busy,
 		m.Drops,
 		m.Events,
+		m.ExecCalls,
 		m.KillRss,
 		m.Killers,
 		m.Scratch,
@@ -189,26 +213,38 @@ type procRBVariables struct {
 //
 // It can be passed to loadProcRBObjects or ebpf.CollectionSpec.LoadAndAssign.
 type procRBPrograms struct {
-	HandleExec     *ebpf.Program `ebpf:"handle_exec"`
-	HandleExecBtf  *ebpf.Program `ebpf:"handle_exec_btf"`
-	HandleExecBtf2 *ebpf.Program `ebpf:"handle_exec_btf2"`
-	HandleExit     *ebpf.Program `ebpf:"handle_exit"`
-	HandleExitBtf  *ebpf.Program `ebpf:"handle_exit_btf"`
-	HandleExitBtf2 *ebpf.Program `ebpf:"handle_exit_btf2"`
-	HandleForkBtf  *ebpf.Program `ebpf:"handle_fork_btf"`
-	HandleForkTp   *ebpf.Program `ebpf:"handle_fork_tp"`
-	HandleKillBtf  *ebpf.Program `ebpf:"handle_kill_btf"`
-	HandleOom      *ebpf.Program `ebpf:"handle_oom"`
+	HandleEnterExecve   *ebpf.Program `ebpf:"handle_enter_execve"`
+	HandleEnterExecveat *ebpf.Program `ebpf:"handle_enter_execveat"`
+	HandleExec          *ebpf.Program `ebpf:"handle_exec"`
+	HandleExecBtf       *ebpf.Program `ebpf:"handle_exec_btf"`
+	HandleExecBtf2      *ebpf.Program `ebpf:"handle_exec_btf2"`
+	HandleExecveFexit   *ebpf.Program `ebpf:"handle_execve_fexit"`
+	HandleExecveatFexit *ebpf.Program `ebpf:"handle_execveat_fexit"`
+	HandleExit          *ebpf.Program `ebpf:"handle_exit"`
+	HandleExitBtf       *ebpf.Program `ebpf:"handle_exit_btf"`
+	HandleExitBtf2      *ebpf.Program `ebpf:"handle_exit_btf2"`
+	HandleExitExecve    *ebpf.Program `ebpf:"handle_exit_execve"`
+	HandleExitExecveat  *ebpf.Program `ebpf:"handle_exit_execveat"`
+	HandleForkBtf       *ebpf.Program `ebpf:"handle_fork_btf"`
+	HandleForkTp        *ebpf.Program `ebpf:"handle_fork_tp"`
+	HandleKillBtf       *ebpf.Program `ebpf:"handle_kill_btf"`
+	HandleOom           *ebpf.Program `ebpf:"handle_oom"`
 }
 
 func (p *procRBPrograms) Close() error {
 	return _ProcRBClose(
+		p.HandleEnterExecve,
+		p.HandleEnterExecveat,
 		p.HandleExec,
 		p.HandleExecBtf,
 		p.HandleExecBtf2,
+		p.HandleExecveFexit,
+		p.HandleExecveatFexit,
 		p.HandleExit,
 		p.HandleExitBtf,
 		p.HandleExitBtf2,
+		p.HandleExitExecve,
+		p.HandleExitExecveat,
 		p.HandleForkBtf,
 		p.HandleForkTp,
 		p.HandleKillBtf,

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -32,17 +34,20 @@ const (
 	Exec Kind = 2
 	Exit Kind = 3
 	OOM  Kind = 4
+	// ExecFail: an execve or execveat that returned an error (Ret), with
+	// the file name and arguments it was given (execsnoop -x).
+	ExecFail Kind = 5
 )
 
 func (k Kind) String() string {
-	if k >= Fork && k <= OOM {
-		return [...]string{"", "fork", "exec", "exit", "oom"}[k]
+	if k >= Fork && k <= ExecFail {
+		return [...]string{"", "fork", "exec", "exit", "oom", "exec_fail"}[k]
 	}
 	return "unknown"
 }
 
 // Kinds lists the event kinds, for per-kind counters.
-var Kinds = []Kind{Fork, Exec, Exit, OOM}
+var Kinds = []Kind{Fork, Exec, Exit, OOM, ExecFail}
 
 // ArgsMax is how many bytes of the command line an exec event carries.
 const ArgsMax = 1023
@@ -54,7 +59,9 @@ type Event struct {
 	MonoNS    uint64 // CLOCK_MONOTONIC
 	StartNS   uint64 // process start, ns since boot (0: unknown)
 	Comm      string
-	// Exec only.
+	// Exec and ExecFail.
+	CPU           int // the CPU it ran on
+	Ret           int // ExecFail: the error (-errno)
 	Filename      string
 	Cmdline       string // arguments joined by spaces, like /proc/<pid>/cmdline
 	Argv0Len      int    // length of argv[0] in Cmdline
@@ -100,7 +107,7 @@ func (e Event) StartTicks() uint64 {
 
 type Options struct {
 	ForcePerf        bool // use the perf event array even if a ring buffer is available
-	ForceClassicFork bool // use the classic fork, exec and exit tracepoints even if tp_btf works
+	ForceClassicFork bool // use the classic fork, exec and exit tracepoints even if tp_btf works (and syscall tracepoints for failed execs)
 	BufferBytes      int  // ring buffer size, or perf buffer size per CPU (0: default)
 }
 
@@ -116,7 +123,11 @@ type Source struct {
 	// Killers: signal_generate is attached, so exits by a signal carry the
 	// signal's sender (tp_btf only).
 	Killers bool
-	lost    atomic.Uint64
+	// ExecFails: the execve/execveat syscall tracepoints are attached, so
+	// failed execs are reported (ExecFail events).
+	ExecFails    bool
+	ExecFailMode string // "fexit" or "tracepoint"
+	lost         atomic.Uint64
 }
 
 // Open loads and attaches the programs, trying the preferred features first.
@@ -170,7 +181,32 @@ func open(perfBuf, btfFork bool, o Options) (s *Source, err error) {
 			delete(spec.Programs, p)
 		}
 	}
-	coll, err := ebpf.NewCollection(spec)
+	// The failed-exec programs are optional: fexit, else the syscall
+	// tracepoints, else none.
+	var coll *ebpf.Collection
+	var failMode string
+	for _, mode := range []string{"fexit", "tracepoint", ""} {
+		if mode == "fexit" && (syscallPrefix() == "" || o.ForceClassicFork) || mode == "tracepoint" && enterReadsStrings() {
+			continue
+		}
+		sp := spec.Copy()
+		for _, p := range execFailFexit {
+			if mode == "fexit" {
+				sp.Programs[p].AttachTo = syscallPrefix() + "sys_" + strings.TrimSuffix(strings.TrimPrefix(p, "handle_"), "_fexit")
+			} else {
+				delete(sp.Programs, p)
+			}
+		}
+		if mode != "tracepoint" {
+			for _, p := range execFailTP {
+				delete(sp.Programs, p)
+			}
+		}
+		if coll, err = ebpf.NewCollection(sp); err == nil {
+			failMode = mode
+			break
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +244,7 @@ func open(perfBuf, btfFork bool, o Options) (s *Source, err error) {
 		}
 	}
 	s.OOM = attach("oom", "mark_victim", "handle_oom") == nil // optional
+	s.ExecFails = attachExecFails(s, coll, failMode)
 	if btfFork {
 		// The sender of a fatal signal, and the OOM victim's RSS where the
 		// OOM tracepoint lacks it (before 6.x). Optional.
@@ -227,6 +264,78 @@ func open(perfBuf, btfFork bool, o Options) (s *Source, err error) {
 		s.rb, err = ringbuf.NewReader(coll.Maps["events"])
 	}
 	return s, err
+}
+
+// The failed-exec programs: fexit on the syscall wrappers, or the syscalls
+// tracepoints (named after them).
+var (
+	execFailFexit = []string{"handle_execve_fexit", "handle_execveat_fexit"}
+	execFailTP    = []string{"handle_enter_execve", "handle_enter_execveat", "handle_exit_execve", "handle_exit_execveat"}
+)
+
+// enterReadsStrings: the kernel's syscall entry tracepoints read their
+// string arguments (a __filename_val field; Linux 6.19 or so), and then run
+// no BPF program for execve: the tracepoint mode of the failed-exec
+// programs would attach and never report.
+func enterReadsStrings() bool {
+	for _, dir := range []string{"/sys/kernel/tracing", "/sys/kernel/debug/tracing"} {
+		if b, err := os.ReadFile(dir + "/events/syscalls/sys_enter_execve/format"); err == nil {
+			return bytes.Contains(b, []byte("__filename_val"))
+		}
+	}
+	return false
+}
+
+// ExecFailTracepointsWork: the syscall tracepoint mode of the failed-exec
+// programs works on this kernel (see enterReadsStrings).
+func ExecFailTracepointsWork() bool { return !enterReadsStrings() }
+
+// syscallPrefix is the prefix of the syscall wrappers' names on this
+// architecture ("" if unknown: no fexit then).
+func syscallPrefix() string {
+	switch runtime.GOARCH {
+	case "amd64":
+		return "__x64_"
+	case "arm64":
+		return "__arm64_"
+	}
+	return ""
+}
+
+// attachExecFails attaches the failed-exec programs loaded (mode "fexit" or
+// "tracepoint"), all or none (an entry without its exit would only fill the
+// map).
+func attachExecFails(s *Source, coll *ebpf.Collection, mode string) bool {
+	var ls []link.Link
+	progs := execFailFexit
+	if mode == "tracepoint" {
+		progs = execFailTP
+	}
+	ok := mode != ""
+	for _, p := range progs {
+		if !ok {
+			break
+		}
+		var l link.Link
+		var err error
+		if mode == "fexit" {
+			l, err = link.AttachTracing(link.TracingOptions{Program: coll.Programs[p]})
+		} else {
+			l, err = link.Tracepoint("syscalls", "sys_"+strings.TrimPrefix(p, "handle_"), coll.Programs[p], nil)
+		}
+		if ok = err == nil; ok {
+			ls = append(ls, l)
+		}
+	}
+	if !ok {
+		for _, l := range ls {
+			l.Close()
+		}
+		return false
+	}
+	s.links = append(s.links, ls...)
+	s.ExecFailMode = mode
+	return true
 }
 
 func (s *Source) Close() error {
@@ -380,10 +489,11 @@ func (s *Source) ProgStats() map[string][2]uint64 {
 const eventSize = int(unsafe.Sizeof(procRBEvent{}))
 
 const (
-	flagTTY      = 1 // FLAG_TTY in procevents.bpf.c
-	flagRSSPages = 2 // FLAG_RSS_PAGES
-	flagKiller   = 4 // FLAG_KILLER
-	flagKernel   = 8 // FLAG_KILLER_KERNEL
+	flagTTY      = 1  // FLAG_TTY in procevents.bpf.c
+	flagRSSPages = 2  // FLAG_RSS_PAGES
+	flagKiller   = 4  // FLAG_KILLER
+	flagKernel   = 8  // FLAG_KILLER_KERNEL
+	flagMoreArgs = 16 // FLAG_MORE_ARGS
 )
 
 // decode copies the raw event into the generated struct (host layout, the
@@ -402,7 +512,19 @@ func decode(raw []byte) (Event, error) {
 	if r.Flags&flagRSSPages != 0 {
 		e.RSSKB = r.RssKb * uint64(os.Getpagesize()/1024)
 	}
+	if e.Kind == ExecFail {
+		e.CPU, e.Ret = int(r.Cpu), int(r.Ret)
+		e.Filename = cstr(r.Filename[:])
+		args := unsafe.Slice((*byte)(unsafe.Pointer(&r.Args[0])), min(int(r.ArgsLen), ArgsMax+1))
+		if r.Flags&flagMoreArgs != 0 { // BCC's execsnoop prints "..." as one more argument
+			args = append(append([]byte(nil), args...), "...\x00"...)
+		}
+		e.Cmdline, e.Argv0Len = procfs.ParseCmdline(args), procfs.Argv0Len(args)
+		e.ArgsLen = len(args)
+		e.ArgsExact = ExactArgs(args)
+	}
 	if e.Kind == Exec {
+		e.CPU = int(r.Cpu)
 		e.Filename = cstr(r.Filename[:])
 		n := min(int(r.ArgsLen), ArgsMax)
 		args := unsafe.Slice((*byte)(unsafe.Pointer(&r.Args[0])), n)

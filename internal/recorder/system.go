@@ -320,7 +320,8 @@ func linkRow(l *rtnl.Link) store.LinkRow {
 		TSOMaxSize: l.TSOMaxSize, TSOMaxSegs: l.TSOMaxSegs, GROMaxSize: l.GROMaxSize, GSOIPv4MaxSize: l.GSOIPv4MaxSize,
 		GROIPv4MaxSize: l.GROIPv4MaxSize, ProtoDown: l.ProtoDown, CarrierChanges: l.CarrierChanges,
 		Address: l.Address, Broadcast: l.Broadcast, PermAddress: l.PermAddress, PhysPortID: l.PhysPortID,
-		PhysSwitchID: l.PhysSwitchID, InfoData: l.InfoData, SlaveData: l.SlaveData, XDP: l.XDP, HasStats: l.Stats != nil}
+		PhysSwitchID: l.PhysSwitchID, InfoData: l.InfoData, SlaveData: l.SlaveData, XDP: l.XDP, HasStats: l.Stats != nil,
+		MapMemStart: l.MapMemStart, MapMemEnd: l.MapMemEnd, MapBaseAddr: l.MapBaseAddr, MapIRQ: l.MapIRQ, MapDMA: l.MapDMA}
 	for i, v := range l.Stats {
 		if i < len(r.Stats) {
 			r.Stats[i] = int64(v)

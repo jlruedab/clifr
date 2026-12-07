@@ -735,3 +735,59 @@ func TestTimeWaitUninferred(t *testing.T) {
 		t.Errorf("%d lingering after the flush, want 1", len(r.tcp.lingering))
 	}
 }
+
+// Retransmits (schema 18): a tcp_retrans row each, with the connection the
+// recorder tracks at that pointer (0 for one it does not), the running
+// process (not the owner: its files are not marked for a walk) and the
+// sequence number; the connection's own counter still comes at its close.
+func TestRetransRows(t *testing.T) {
+	fp := newFakeProc(t)
+	r, _ := newTestRecorder(t, fp.root)
+	r.tcp = newTCPTracker(nil)
+	re := func(sk uint64, pid int, state int, tlp bool, seq uint32) bpftcp.Event {
+		e := tcpEvent(sk, 0, state, "127.0.0.1", 40000, "127.0.0.2", 80)
+		e.Kind, e.Owner.PID, e.TLP, e.Seq = bpftcp.Retrans, pid, tlp, seq
+		return e
+	}
+	r.tcp.queue = []bpftcp.Event{
+		tcpEvent(7, 7, 2, "127.0.0.1", 0, "127.0.0.2", 80),
+		tcpEvent(7, 2, 1, "127.0.0.1", 40000, "127.0.0.2", 80),
+		re(7, 4242, bpftcp.Established, false, 12345),
+		re(7, 0, bpftcp.Established, true, 0),
+		re(9, 0, bpftcp.FinWait1, false, 99),
+	}
+	var b store.Batch
+	r.applyTCP(&b)
+	if len(b.TCPRetrans) != 3 {
+		t.Fatalf("%d retransmit rows: %+v", len(b.TCPRetrans), b.TCPRetrans)
+	}
+	id := r.tcp.conns[7].row.ID
+	g := b.TCPRetrans
+	if g[0].ConnID != id || g[0].PID != 4242 || g[0].Seq != 12345 || g[0].State != bpftcp.Established || g[0].TLP ||
+		g[0].LPort != 40000 || g[0].RPort != 80 || g[0].Family != 4 || g[1].ConnID != id || !g[1].TLP || g[2].ConnID != 0 || g[2].State != bpftcp.FinWait1 {
+		t.Errorf("%+v", g)
+	}
+	if r.tcp.fdActive[4242] {
+		t.Error("the running process of a retransmit was marked for an fd walk")
+	}
+}
+
+// A retransmit of a socket a keyframe adopted (addresses only) finds it by
+// its addresses and attaches its pointer, as its first state change would.
+func TestRetransAdopted(t *testing.T) {
+	fp := newFakeProc(t)
+	r, _ := newTestRecorder(t, fp.root)
+	r.tcp = newTCPTracker(nil)
+	var b store.Batch
+	c := r.tcp.newConn(r, 1000, store.SrcKeyframe)
+	e := tcpEvent(5, 0, bpftcp.Established, "10.0.0.1", 5000, "10.0.0.2", 443)
+	tp := eventTuple(&e)
+	c.row.Family, c.row.LAddr, c.row.LPort, c.row.RAddr, c.row.RPort = tp.family, tp.laddr, tp.lport, tp.raddr, tp.rport
+	r.tcp.unattached[tp] = c
+	e.Kind = bpftcp.Retrans
+	r.tcp.queue = []bpftcp.Event{e}
+	r.applyTCP(&b)
+	if len(b.TCPRetrans) != 1 || b.TCPRetrans[0].ConnID != c.row.ID || r.tcp.conns[5] != c || r.tcp.unattached[tp] != nil {
+		t.Errorf("%+v", b.TCPRetrans)
+	}
+}

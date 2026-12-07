@@ -57,6 +57,7 @@ type fileConfig struct {
 		ProcessesMax scalar `yaml:"processes_max"`
 		CmdlineBytes scalar `yaml:"cmdline_bytes"`
 		Connections  scalar `yaml:"connections"`
+		Retransmits  scalar `yaml:"retransmits"`
 	} `yaml:"event_budget"`
 	Metrics     scalar   `yaml:"metrics"`
 	MetricsTLS  scalar   `yaml:"metrics_tls_config"`
@@ -113,6 +114,7 @@ func applyConfig(fset *flag.FlagSet, path string, named bool) error {
 		{"cpu-budget", c.CPUBudget}, {"gc-heap-target", c.GCHeapTarget}, {"max-cmdline", c.MaxCmdline}, {"max-files-per-process", c.MaxFiles}, {"memory-guard", c.MemoryGuard},
 		{"event-budget-processes", c.EventBudget.Processes}, {"event-budget-processes-max", c.EventBudget.ProcessesMax},
 		{"event-budget-cmdline", c.EventBudget.CmdlineBytes}, {"event-budget-connections", c.EventBudget.Connections},
+		{"event-budget-retransmits", c.EventBudget.Retransmits},
 		{"metrics", c.Metrics}, {"metrics-tls-config", c.MetricsTLS}, {"serve", c.Serve}, {"serve-tokens", c.ServeTokens}, {"serve-tls-dir", c.ServeTLSDir}, {"serve-tls-config", c.ServeTLS},
 		{"verify-every", c.VerifyEvery},
 	} {
@@ -142,7 +144,8 @@ func yamlName(flagName string) string {
 		"collectors.process_events": "events", "collectors.tcp": "tcp", "collectors.files": "fd-mode",
 		"collectors.process_io": "proc-io", "event_budget.processes": "event-budget-processes",
 		"event_budget.processes_max": "event-budget-processes-max", "event_budget.cmdline_bytes": "event-budget-cmdline",
-		"event_budget.connections": "event-budget-connections"} {
+		"event_budget.connections": "event-budget-connections",
+		"event_budget.retransmits": "event-budget-retransmits"} {
 		if f == flagName {
 			return y
 		}

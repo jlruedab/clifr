@@ -40,6 +40,19 @@ var SnapSources = []SnapSource{
 	// Interrupts per CPU (sar -I): most lines change all the time, a whole
 	// copy at every sample would be thousands of numbers: once a minute.
 	{Name: "interrupts", Path: []string{"interrupts"}, Key: irqName, EveryMS: 60_000},
+	// The host's IPv6 addresses in the kernel's hash order, which ifconfig
+	// (netstat -ie) prints them in (schema 18); the addresses themselves are
+	// in addrs. Keyed by address and interface (one address can be on two).
+	{Name: "if_inet6", Path: []string{"net", "if_inet6"}, Key: addrAndIface},
+}
+
+// addrAndIface keys /proc/net/if_inet6 lines by address and interface.
+func addrAndIface(line string) string {
+	f := strings.Fields(line)
+	if len(f) < 6 {
+		return ""
+	}
+	return f[0] + " " + f[5]
 }
 
 // irqName keys /proc/interrupts lines by their interrupt ("0", "LOC"); the

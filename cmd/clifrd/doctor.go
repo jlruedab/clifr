@@ -64,6 +64,9 @@ func doctor(dataDir, configPath string) error {
 		if src.OOM {
 			procEvents += ", OOM kills"
 		}
+		if src.ExecFails {
+			procEvents += ", failed execs (" + src.ExecFailMode + ")"
+		}
 		procEvents += ")"
 		src.Close()
 		line("process events", procEvents, true)
@@ -75,8 +78,11 @@ func doctor(dataDir, configPath string) error {
 		line("process events", "none (eBPF: "+err.Error()+"; proc connector: "+err2.Error()+"): short-lived processes between samples are missed", false)
 	}
 	tcpEvents := false
-	if src, err := bpftcp.Open(bpftcp.Options{}); err == nil {
-		d := fmt.Sprintf("eBPF (%s, %s, state %s", src.Buffer, src.Probes, src.State)
+	if src, err := bpftcp.Open(bpftcp.Options{RetransPerSec: 1}); err == nil {
+		d := fmt.Sprintf("eBPF (%s, %s, state %s, retransmits", src.Buffer, src.Probes, src.State)
+		if src.TLP {
+			d += " and tail loss probes"
+		}
 		if src.TWEnd {
 			d += ", time-wait end exact"
 		}

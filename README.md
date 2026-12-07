@@ -379,6 +379,7 @@ Every setting, the configuration file and the unit's limits are explained in the
 | `--event-budget-processes-max` | 10000 | process events a second recorded at all; above it only counted, by user and command, in an `events_shed` guard event; `0` = no limit |
 | `--event-budget-cmdline` | 1M | command-line bytes a second recorded in full; above it cut to 256 bytes; `0` = no limit |
 | `--event-budget-connections` | 5000 | new TCP connections a second recorded; above it only counted, by process and address, in an `events_shed` guard event; `0` = no limit |
+| `--event-budget-retransmits` | 1000 | TCP retransmits (and tail loss probes) a second recorded; above it only counted, in the kernel, in an `events_shed` guard event; `0` = no limit |
 | `--redact` | none | regular expression masked (as `***`) in command lines before they are stored; repeatable; with capture groups only the groups are masked |
 | `--metrics` | off | serve Prometheus metrics at `ADDR/metrics` (e.g. `127.0.0.1:9100`; other addresses need TLS from `--metrics-tls-config`): Node Exporter's names for CPU, memory, load, disks, network interfaces, file systems and pressure, and `clifr_*` for the recorder itself; from the last sample (no file read per scrape). Under the systemd unit it also needs the drop-in `/usr/share/clifr/clifrd-metrics.conf`; if the port cannot be opened clifrd logs it and records without metrics |
 | `--metrics-tls-config` | none | TLS and basic authentication for `--metrics`, in Node Exporter's web configuration format (its `--web.config.file`: `tls_server_config`, `basic_auth_users`, `http_server_config.headers`); reloaded when the file or its certificates change |
@@ -395,7 +396,7 @@ lists them with their defaults (`data_dir`, `retention`, `max_size`,
 `log_level`, `intervals: process, system, files, keyframe, flush`,
 `collectors: process_events, tcp, files, process_io`, `cpu_budget`,
 `gc_heap_target`, `max_cmdline`, `max_files_per_process`, `memory_guard`,
-`event_budget: processes, processes_max, cmdline_bytes, connections`, `redact`: a list of patterns; the example masks password
+`event_budget: processes, processes_max, cmdline_bytes, connections, retransmits`, `redact`: a list of patterns; the example masks password
 and token options, URL credentials and `key=value` secrets). A flag on the
 command line overrides the file, and `CLIFR_DATA_DIR` its `data_dir`.
 Unknown settings are rejected. `memory_limit` of the product spec is not
@@ -418,10 +419,13 @@ What is recorded:
   signal, up to the [event budget](#event-budget); for a process killed by a signal, who sent
   it (a process's pid, uid and command, or the kernel; since 2026-11-20, with eBPF's `tp_btf`
   programs: Rocky 8.10, Alma 9, Ubuntu 22.04 and later tested; not with classic tracepoints or
-  the proc connector). OOM kills are recorded with the victim's RSS.
+  the proc connector). OOM kills are recorded with the victim's RSS. Since
+  schema 18 also each exec's CPU and every exec that failed (the error, the file
+  name tried and its arguments as BCC's execsnoop reads them).
 - **TCP connections**: every state change from eBPF (up to the [event budget](#event-budget)), with the owning process
   and fd, the direction, the application's close, time-wait start and end,
-  retransmits and resets. A full socket dump every 5 minutes (keyframe) adds
+  retransmits and resets; since schema 18 each retransmit and tail loss probe on
+  its own (time, state, sequence number), up to the event budget. A full socket dump every 5 minutes (keyframe) adds
   queues and UDP sockets and checks the event stream against the kernel.
 - **Open files**: an fd is stored when two consecutive walks of its process
   see it; deleted files at once. A process whose fd count did not change is
@@ -479,6 +483,7 @@ second. Within a window:
 |---|---|---|---|
 | Process events (fork, exec) | the first 4,000 a second (`processes`), while their command lines add up to at most 1 MiB a second (`cmdline_bytes`) | up to 10,000 a second (`processes_max`): pid, parent, user, command name, times, exit status, the command line's first 256 bytes; no `/proc` reads (with the proc connector, which reports only pids: `stat` and `status` are read, and no command line) | above 10,000 a second |
 | New TCP connections | the first 5,000 a second (`connections`), with every state change | (no middle tier) | above 5,000 a second |
+| TCP retransmits and tail loss probes | the first 1,000 a second (`retransmits`; counted per second, in the kernel) | (no middle tier) | above 1,000 a second (the connection's own retransmit count stays exact) |
 
 - **What "only counted" keeps.** Each sample with events above a budget
   writes one `events_shed` guard event. It holds the counts in each tier,
@@ -486,7 +491,8 @@ second. Within a window:
   ports and peers (TCP) that caused most of them. It is in
   `clifr events --type guard`, in `clifr info`'s guard events, and in
   `recorder_stats` as `process_events_lite`, `process_events_shed`,
-  `process_events_dropped`, `tcp_conns_shed` and `tcp_conns_dropped`. The
+  `process_events_dropped`, `tcp_conns_shed`, `tcp_conns_dropped` and
+  `tcp_retrans_shed` (retransmits: the count only, no peers). The
   lists that would otherwise claim to be complete say they are not: `clifr
   events`, `life`, `ps` over a range, `ss --list` and the TCP range views
   print an `incomplete:` line naming the time span.
@@ -844,7 +850,8 @@ chooses one; a line on stderr says when a style other than current is used.
   a later exec of the same process replaced (`sh -c 'exec env X=1 prog'` gives
   three lines; recorded since schema 17, before only the last); the file name
   given to execve then the arguments, cut as execsnoop cuts them. Failed execs
-  (`-x`) and the CPU (`-C`) are not recorded and are refused; `-q` knows the
+  (`-x`) and the CPU (`-C`) are recorded since schema 18 but not printed yet
+  (refused); `-q` knows the
   arguments' boundaries only for replaced execs whose arguments hold spaces (a
   header says so), and a last exec's trailing empty arguments are lost.
   tcpconnect: each connection that sent a SYN, refused ones too, IPv4-mapped

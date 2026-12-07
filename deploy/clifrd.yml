@@ -34,6 +34,7 @@ event_budget:          # per second, counted over 10 s windows (0 = no limit)
                        # 256 bytes; above this: only counted (events_shed guard event)
   cmdline_bytes: 1M    # command-line bytes recorded in full
   connections: 5000    # new TCP connections recorded; above it only counted
+  retransmits: 1000    # TCP retransmits recorded (tcpretrans); above it only counted
 memory_guard: 384M     # live heap above which data is shed (guard event) before
                        # the unit's MemoryMax (768M) is reached
 

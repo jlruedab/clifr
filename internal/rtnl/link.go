@@ -21,6 +21,7 @@ const (
 	iflaQdisc                  = 6
 	iflaMaster                 = 10
 	iflaTxQLen                 = 13
+	iflaMap                    = 14
 	iflaOperState              = 16
 	iflaLinkMode               = 17
 	iflaLinkInfo               = 18
@@ -74,46 +75,49 @@ const (
 // Link is one interface. Numbers are -1 and byte slices nil when the kernel
 // did not send the attribute (ip prints only the ones present).
 type Link struct {
-	Index, Type     int    // ifinfomsg: ifindex, ARPHRD_* link type
-	Flags           uint32 // IFF_*
-	Name            string
-	MTU, Master     int64
-	Link            int64 // IFLA_LINK: the lower device (name@lower)
-	LinkNetnsID     int64
-	OperState       int64
-	LinkMode        int64
-	Group           int64
-	TxQLen          int64
-	Promiscuity     int64
-	Allmulti        int64
-	MinMTU, MaxMTU  int64
-	NetnsImmutable  int64
-	AddrGenMode     int64 // IPv6 address generation mode (AF_SPEC)
-	NumTxQueues     int64
-	NumRxQueues     int64
-	GSOMaxSize      int64
-	GSOMaxSegs      int64
-	TSOMaxSize      int64
-	TSOMaxSegs      int64
-	GROMaxSize      int64
-	GSOIPv4MaxSize  int64
-	GROIPv4MaxSize  int64
-	ProtoDown       int64
-	CarrierChanges  int64
-	Qdisc, Alias    string
-	Kind, SlaveKind string // IFLA_LINKINFO
-	PhysPortName    string
-	ParentBus       string
-	ParentDev       string
-	AltNames        []string
-	Address         []byte
-	Broadcast       []byte
-	PermAddress     []byte
-	PhysPortID      []byte
-	PhysSwitchID    []byte
-	InfoData        []byte // the kind's own attributes, raw (not printed yet)
-	SlaveData       []byte
-	XDP             bool
+	Index, Type    int    // ifinfomsg: ifindex, ARPHRD_* link type
+	Flags          uint32 // IFF_*
+	Name           string
+	MTU, Master    int64
+	Link           int64 // IFLA_LINK: the lower device (name@lower)
+	LinkNetnsID    int64
+	OperState      int64
+	LinkMode       int64
+	Group          int64
+	TxQLen         int64
+	Promiscuity    int64
+	Allmulti       int64
+	MinMTU, MaxMTU int64
+	NetnsImmutable int64
+	AddrGenMode    int64 // IPv6 address generation mode (AF_SPEC)
+	NumTxQueues    int64
+	NumRxQueues    int64
+	GSOMaxSize     int64
+	GSOMaxSegs     int64
+	TSOMaxSize     int64
+	TSOMaxSegs     int64
+	GROMaxSize     int64
+	GSOIPv4MaxSize int64
+	GROIPv4MaxSize int64
+	ProtoDown      int64
+	CarrierChanges int64
+	// IFLA_MAP (struct rtnl_link_ifmap): the device's memory range, I/O
+	// base, IRQ and DMA channel, as ifconfig prints them; -1 without it.
+	MapMemStart, MapMemEnd, MapBaseAddr, MapIRQ, MapDMA int64
+	Qdisc, Alias                                        string
+	Kind, SlaveKind                                     string // IFLA_LINKINFO
+	PhysPortName                                        string
+	ParentBus                                           string
+	ParentDev                                           string
+	AltNames                                            []string
+	Address                                             []byte
+	Broadcast                                           []byte
+	PermAddress                                         []byte
+	PhysPortID                                          []byte
+	PhysSwitchID                                        []byte
+	InfoData                                            []byte // the kind's own attributes, raw (not printed yet)
+	SlaveData                                           []byte
+	XDP                                                 bool
 	// Stats are struct rtnl_link_stats64 (rx_packets, tx_packets, rx_bytes,
 	// tx_bytes, rx_errors, ... rx_nohandler, rx_otherhost_dropped); Stats
 	// is nil without IFLA_STATS64.
@@ -207,7 +211,8 @@ func parseLink(m []byte) (Link, bool) {
 	for _, p := range []*int64{&lk.MTU, &lk.Master, &lk.Link, &lk.LinkNetnsID, &lk.OperState, &lk.LinkMode, &lk.Group,
 		&lk.TxQLen, &lk.Promiscuity, &lk.Allmulti, &lk.MinMTU, &lk.MaxMTU, &lk.NetnsImmutable, &lk.AddrGenMode,
 		&lk.NumTxQueues, &lk.NumRxQueues, &lk.GSOMaxSize, &lk.GSOMaxSegs, &lk.TSOMaxSize, &lk.TSOMaxSegs,
-		&lk.GROMaxSize, &lk.GSOIPv4MaxSize, &lk.GROIPv4MaxSize, &lk.ProtoDown, &lk.CarrierChanges} {
+		&lk.GROMaxSize, &lk.GSOIPv4MaxSize, &lk.GROIPv4MaxSize, &lk.ProtoDown, &lk.CarrierChanges,
+		&lk.MapMemStart, &lk.MapMemEnd, &lk.MapBaseAddr, &lk.MapIRQ, &lk.MapDMA} {
 		*p = absent
 	}
 	u32 := func(v []byte) int64 {
@@ -242,6 +247,11 @@ func parseLink(m []byte) (Link, bool) {
 			lk.Master = u32(v)
 		case iflaTxQLen:
 			lk.TxQLen = u32(v)
+		case iflaMap:
+			if len(v) >= 28 {
+				lk.MapMemStart, lk.MapMemEnd, lk.MapBaseAddr = int64(ne.Uint64(v)), int64(ne.Uint64(v[8:])), int64(ne.Uint64(v[16:]))
+				lk.MapIRQ, lk.MapDMA = int64(ne.Uint16(v[24:])), int64(v[26])
+			}
 		case iflaOperState:
 			lk.OperState = u8(v)
 		case iflaLinkMode:

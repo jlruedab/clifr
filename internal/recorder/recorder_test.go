@@ -1139,3 +1139,61 @@ func TestClockStep(t *testing.T) {
 		t.Fatalf("after the step: %+v", b.Guard)
 	}
 }
+
+// Schema 18: a failed exec is an execs row with its error and nothing else
+// of the process changes; each exec's CPU is kept (execs.cpu for a replaced
+// one, processes.exec_cpu for the last).
+func TestExecFailAndCPU(t *testing.T) {
+	fp := newFakeProc(t)
+	fp.set(10, "daemon", 100, 0)
+	r, dataDir := newTestRecorder(t, fp.root)
+	r.events = newEventQueue()
+	t1 := time.UnixMilli(1790001000000)
+	must(t, r.sample(t1, true))
+	boot := int64(1790000000000)
+	key70 := procKey{pid: 70, start: boot + 1005*1000}
+	ts := t1.UnixMilli() + 1000
+	ev := func(kind evKind, at int64, comm, cmd, exe string, cpu, ret int) procEvent {
+		return procEvent{kind: kind, pid: 70, ts: at, haveStat: true, key: key70, ret: ret,
+			attrs: store.ProcUpdate{PPID: 1, UID: 1000, Comm: comm, Cmdline: cmd, Argv0Len: len(strings.Fields(cmd)[0]), Source: srcEBPF,
+				Exe: exe, ExecTS: at, ExecCPU: cpu}}
+	}
+	zero := 0
+	r.events.list = []procEvent{
+		ev(evExec, ts, "python3", "python3 run.py", "/usr/bin/python3", 3, 0),
+		ev(evExecFail, ts+1, "python3", "tool -v", "/usr/local/bin/tool", 4, -2),
+		ev(evExecFail, ts+2, "python3", "tool -v", "/usr/bin/tool", 4, -13),
+		ev(evExec, ts+3, "tool", "tool -v", "/bin/tool", 6, 0),
+		{kind: evExit, pid: 70, ts: ts + 4, haveStat: true, key: key70, exitCode: &zero},
+	}
+	must(t, r.sample(t1.Add(30*time.Second), true))
+	must(t, r.shutdown())
+	r.db.Close()
+	db, err := duck.Open(dataDir)
+	must(t, err)
+	defer db.Close()
+	var got []string
+	rows, err := db.Query(`SELECT ts - ?, comm, exe, cmdline, COALESCE(cpu, -1), ret FROM execs ORDER BY ts`, ts)
+	must(t, err)
+	for rows.Next() {
+		var dt, cpu, ret int64
+		var comm, exe, cmd string
+		must(t, rows.Scan(&dt, &comm, &exe, &cmd, &cpu, &ret))
+		got = append(got, fmt.Sprintf("+%d %s %s %q cpu %d ret %d", dt, comm, exe, cmd, cpu, ret))
+	}
+	rows.Close()
+	want := []string{
+		`+0 python3 /usr/bin/python3 "python3 run.py" cpu 2 ret 0`,
+		`+1 python3 /usr/local/bin/tool "tool -v" cpu 3 ret -2`,
+		`+2 python3 /usr/bin/tool "tool -v" cpu 3 ret -13`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("execs:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	var comm, exe string
+	var cpu int64
+	must(t, db.QueryRow(`SELECT comm, exe, exec_cpu FROM processes WHERE pid = 70`).Scan(&comm, &exe, &cpu))
+	if comm != "tool" || exe != "/bin/tool" || cpu != 5 {
+		t.Errorf("processes: %s %s cpu %d, want tool /bin/tool cpu 5", comm, exe, cpu)
+	}
+}

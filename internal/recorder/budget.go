@@ -39,6 +39,10 @@ type EventBudget struct {
 	ProcessesMax int   // process events a second recorded at all (0: no limit)
 	CmdlineBytes int64 // command-line bytes a second recorded in full (0: no limit)
 	Connections  int   // new TCP connections a second recorded (0: no limit)
+	// Retransmits: TCP retransmit and tail loss probe events a second
+	// recorded (tcpretrans), the rest only counted in the kernel (0: no
+	// limit). Schema 18.
+	Retransmits int
 }
 
 // DefaultEventBudget (see README "Event budget" for the reasoning):
@@ -48,8 +52,10 @@ type EventBudget struct {
 // interval then stays near 170 MB in the worst case: a process is three
 // queued events of 264 bytes, plus its command line); 1 MiB/s of command
 // lines in full (any user can pass 64 KiB of arguments to every process);
-// TCP: 5,000 new connections a second (twice "extreme").
-var DefaultEventBudget = EventBudget{Processes: 4000, ProcessesMax: 10000, CmdlineBytes: 1 << 20, Connections: 5000}
+// TCP: 5,000 new connections a second (twice "extreme"); retransmits: 1,000
+// events a second (about 15 bytes each stored: 1.3 GB a day at most if it
+// lasted all day; a lossy server sends a few to tens a second).
+var DefaultEventBudget = EventBudget{Processes: 4000, ProcessesMax: 10000, CmdlineBytes: 1 << 20, Connections: 5000, Retransmits: 1000}
 
 const (
 	budgetWindow = 10 * time.Second

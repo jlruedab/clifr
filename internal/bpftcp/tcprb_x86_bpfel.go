@@ -29,6 +29,14 @@ type tcpRBOwner struct {
 	Inode   uint64
 }
 
+type tcpRBRetransCap struct {
+	_     structs.HostLayout
+	Sec   uint64
+	N     uint64
+	Limit uint64
+	Shed  uint64
+}
+
 type tcpRBTcpEvent struct {
 	_          structs.HostLayout
 	Kind       uint32
@@ -46,7 +54,7 @@ type tcpRBTcpEvent struct {
 	Saddr      [16]uint8
 	Daddr      [16]uint8
 	BoundDevIf int32
-	Pad        uint32
+	Seq        uint32
 }
 
 // Names of all BPF objects in the ELF.
@@ -60,6 +68,7 @@ const (
 	tcpRBMapEvents                   = "events"
 	tcpRBMapNosockResets             = "nosock_resets"
 	tcpRBMapOwners                   = "owners"
+	tcpRBMapRetransCap               = "retrans_cap"
 	tcpRBMapStateBusy                = "state_busy"
 	tcpRBMapSyscallFd                = "syscall_fd"
 	tcpRBProgHandleAcceptFexit       = "handle_accept_fexit"
@@ -83,6 +92,8 @@ const (
 	tcpRBProgHandleSetState          = "handle_set_state"
 	tcpRBProgHandleSetStateBtf       = "handle_set_state_btf"
 	tcpRBProgHandleSetStateBtf2      = "handle_set_state_btf2"
+	tcpRBProgHandleTlpFentry         = "handle_tlp_fentry"
+	tcpRBProgHandleTlpKprobe         = "handle_tlp_kprobe"
 	tcpRBProgHandleTwEndFentry       = "handle_tw_end_fentry"
 	tcpRBProgHandleTwEndKprobe       = "handle_tw_end_kprobe"
 	tcpRBProgHandleTwFentry          = "handle_tw_fentry"
@@ -155,6 +166,8 @@ type tcpRBProgramSpecs struct {
 	HandleSetState          *ebpf.ProgramSpec `ebpf:"handle_set_state"`
 	HandleSetStateBtf       *ebpf.ProgramSpec `ebpf:"handle_set_state_btf"`
 	HandleSetStateBtf2      *ebpf.ProgramSpec `ebpf:"handle_set_state_btf2"`
+	HandleTlpFentry         *ebpf.ProgramSpec `ebpf:"handle_tlp_fentry"`
+	HandleTlpKprobe         *ebpf.ProgramSpec `ebpf:"handle_tlp_kprobe"`
 	HandleTwEndFentry       *ebpf.ProgramSpec `ebpf:"handle_tw_end_fentry"`
 	HandleTwEndKprobe       *ebpf.ProgramSpec `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.ProgramSpec `ebpf:"handle_tw_fentry"`
@@ -174,6 +187,7 @@ type tcpRBMapSpecs struct {
 	Events       *ebpf.MapSpec `ebpf:"events"`
 	NosockResets *ebpf.MapSpec `ebpf:"nosock_resets"`
 	Owners       *ebpf.MapSpec `ebpf:"owners"`
+	RetransCap   *ebpf.MapSpec `ebpf:"retrans_cap"`
 	StateBusy    *ebpf.MapSpec `ebpf:"state_busy"`
 	SyscallFd    *ebpf.MapSpec `ebpf:"syscall_fd"`
 }
@@ -212,6 +226,7 @@ type tcpRBMaps struct {
 	Events       *ebpf.Map `ebpf:"events"`
 	NosockResets *ebpf.Map `ebpf:"nosock_resets"`
 	Owners       *ebpf.Map `ebpf:"owners"`
+	RetransCap   *ebpf.Map `ebpf:"retrans_cap"`
 	StateBusy    *ebpf.Map `ebpf:"state_busy"`
 	SyscallFd    *ebpf.Map `ebpf:"syscall_fd"`
 }
@@ -225,6 +240,7 @@ func (m *tcpRBMaps) Close() error {
 		m.Events,
 		m.NosockResets,
 		m.Owners,
+		m.RetransCap,
 		m.StateBusy,
 		m.SyscallFd,
 	)
@@ -262,6 +278,8 @@ type tcpRBPrograms struct {
 	HandleSetState          *ebpf.Program `ebpf:"handle_set_state"`
 	HandleSetStateBtf       *ebpf.Program `ebpf:"handle_set_state_btf"`
 	HandleSetStateBtf2      *ebpf.Program `ebpf:"handle_set_state_btf2"`
+	HandleTlpFentry         *ebpf.Program `ebpf:"handle_tlp_fentry"`
+	HandleTlpKprobe         *ebpf.Program `ebpf:"handle_tlp_kprobe"`
 	HandleTwEndFentry       *ebpf.Program `ebpf:"handle_tw_end_fentry"`
 	HandleTwEndKprobe       *ebpf.Program `ebpf:"handle_tw_end_kprobe"`
 	HandleTwFentry          *ebpf.Program `ebpf:"handle_tw_fentry"`
@@ -293,6 +311,8 @@ func (p *tcpRBPrograms) Close() error {
 		p.HandleSetState,
 		p.HandleSetStateBtf,
 		p.HandleSetStateBtf2,
+		p.HandleTlpFentry,
+		p.HandleTlpKprobe,
 		p.HandleTwEndFentry,
 		p.HandleTwEndKprobe,
 		p.HandleTwFentry,

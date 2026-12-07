@@ -349,7 +349,7 @@ func (l *loader) loadOnce(table string) error {
 			first := from - store.NetSnapshotMS - 60_000
 			files = l.filesIn(table, first, to)
 			where = fmt.Sprintf(` WHERE ts >= %d AND ts <= %d`, first, to)
-		case "execs":
+		case "execs", "tcp_retrans":
 			files = l.filesIn(table, from, to)
 			where = fmt.Sprintf(` WHERE ts >= %d AND ts <= %d`, from, to)
 		case "kmsg":

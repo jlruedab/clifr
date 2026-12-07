@@ -89,6 +89,18 @@ struct trace_event_raw_sched_process_fork {
 	int child_pid;
 } __attribute__((preserve_access_index));
 
+// The records of the syscalls:sys_enter_* and sys_exit_* tracepoints: the
+// argument array and the return value, at offsets CO-RE takes from the
+// running kernel (16 on every kernel seen so far).
+struct syscall_trace_enter {
+	int nr;
+	unsigned long args[6];
+} __attribute__((preserve_access_index));
+struct syscall_trace_exit {
+	int nr;
+	long ret;
+} __attribute__((preserve_access_index));
+
 struct trace_event_raw_mark_victim {
 	int pid;
 	unsigned long anon_rss; // kB; these three exist since Linux 6.x
@@ -98,8 +110,8 @@ struct trace_event_raw_mark_victim {
 
 // ---- events ----
 
-enum kind { EV_FORK = 1, EV_EXEC = 2, EV_EXIT = 3, EV_OOM = 4 };
-#define NKINDS 5 // indexes of the drops map: one per kind
+enum kind { EV_FORK = 1, EV_EXEC = 2, EV_EXIT = 3, EV_OOM = 4, EV_EXEC_FAIL = 5 };
+#define NKINDS 6 // indexes of the drops map: one per kind
 
 struct event {
 	__u32 kind;
@@ -121,6 +133,8 @@ struct event {
 	__u32 killer_pid;
 	__u32 killer_uid;
 	char killer_comm[TASK_COMM_LEN];
+	__u32 cpu; // exec, failed exec: the CPU it ran on
+	__s32 ret; // failed exec: the error execve returned (-errno)
 	char filename[FILENAME_MAX_];
 	char args[ARGS_MAX];
 };
@@ -129,6 +143,7 @@ struct event {
 #define FLAG_RSS_PAGES 2 // oom: rss_kb holds pages (userspace knows the page size)
 #define FLAG_KILLER 4 // exit: killer_* are set
 #define FLAG_KILLER_KERNEL 8 // exit: the kernel sent the signal
+#define FLAG_MORE_ARGS 16 // failed exec: more arguments than EXEC_FAIL_ARGS
 
 // Fork, exit and OOM events are sent without filename and args.
 #define SHORT_EVENT __builtin_offsetof(struct event, filename)
@@ -165,7 +180,7 @@ struct {
 // Scratch space: struct event is larger than the 512-byte BPF stack. One
 // slot per program: a program that was interrupted or preempted may find
 // another one running on its CPU, but never itself.
-enum slot { SLOT_FORK, SLOT_EXEC, SLOT_EXEC2, SLOT_EXIT, SLOT_EXIT2, SLOT_OOM, NSLOTS };
+enum slot { SLOT_FORK, SLOT_EXEC, SLOT_EXEC2, SLOT_EXIT, SLOT_EXIT2, SLOT_OOM, SLOT_EXEC_FAIL, NSLOTS };
 struct {
 	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
 	__uint(max_entries, NSLOTS);
@@ -195,6 +210,8 @@ static __always_inline struct event *new_event(__u32 kind, __u32 slot)
 	e->killer_pid = 0;
 	e->killer_uid = 0;
 	e->killer_comm[0] = 0;
+	e->cpu = 0;
+	e->ret = 0;
 	return e;
 }
 
@@ -306,6 +323,7 @@ static __always_inline int exec_event(void *ctx, __u32 slot, const char *filenam
 		return 0;
 	struct task_struct *t = (void *)bpf_get_current_task();
 	fill_current(e, t);
+	e->cpu = bpf_get_smp_processor_id();
 	bpf_probe_read_kernel_str(e->filename, sizeof(e->filename), filename);
 
 	unsigned long start = BPF_CORE_READ(t, mm, arg_start);
@@ -427,6 +445,171 @@ int handle_exit(void *ctx)
 {
 	return exit_event(ctx, SLOT_EXIT);
 }
+
+// ---- failed execs (execsnoop -x) ----
+//
+// A failed execve/execveat leaves the caller's memory as it was, so its file
+// name and arguments are read when it returns. Preferred: fexit on the
+// architecture's syscall wrapper (__x64_sys_execve, __arm64_sys_execve; the
+// loader sets the target), which sees the return value and the saved user
+// registers. Fallback (no fexit): the syscalls tracepoints, the arguments
+// saved per thread at the entry. Since Linux 6.19 or so the entry
+// tracepoints of syscalls with string arguments run no BPF program at all
+// (they read the strings, faulting), but such kernels have fexit.
+
+struct exec_call {
+	__u64 filename;
+	__u64 argv;
+};
+struct {
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
+	__uint(max_entries, 16384);
+	__type(key, __u32);
+	__type(value, struct exec_call);
+} exec_calls SEC(".maps");
+
+// As BCC's execsnoop reads them: at most EXEC_FAIL_ARGS arguments of at most
+// EXEC_FAIL_ARGSIZE - 1 bytes each, and "..." as one more when there are more
+// (FLAG_MORE_ARGS: userspace adds it).
+#define EXEC_FAIL_ARGS 20
+#define EXEC_FAIL_ARGSIZE 128
+
+static __always_inline int exec_fail_event(void *ctx, struct exec_call *c, __s64 ret)
+{
+	struct event *e = new_event(EV_EXEC_FAIL, SLOT_EXEC_FAIL);
+	if (!e)
+		return 0;
+	struct task_struct *t = (void *)bpf_get_current_task();
+	fill_current(e, t);
+	e->cpu = bpf_get_smp_processor_id();
+	e->ret = ret;
+	e->filename[0] = 0;
+	bpf_probe_read_user_str(e->filename, sizeof(e->filename), (void *)c->filename);
+	__u32 off = 0;
+	int i;
+#pragma unroll
+	for (i = 0; i < EXEC_FAIL_ARGS; i++) {
+		const char *p = 0;
+		if (bpf_probe_read_user(&p, sizeof(p), (void *)(c->argv + i * 8)) != 0 || !p)
+			break;
+		if (off > ARGS_MAX - EXEC_FAIL_ARGSIZE)
+			break;
+		long n = bpf_probe_read_user_str(&e->args[off], EXEC_FAIL_ARGSIZE, p);
+		if (n <= 0)
+			break;
+		off += n;
+	}
+	if (i == EXEC_FAIL_ARGS) {
+		const char *p = 0;
+		if (bpf_probe_read_user(&p, sizeof(p), (void *)(c->argv + i * 8)) == 0 && p)
+			e->flags |= FLAG_MORE_ARGS; // userspace adds "..."
+	}
+	e->args_len = off;
+	send(ctx, e, sizeof(*e), 0);
+	return 0;
+}
+
+// The user registers a syscall wrapper gets, per architecture (CO-RE picks
+// the one the running kernel has): x86_64 passes the arguments in di, si, dx;
+// arm64 in regs[0..], the first also in orig_x0.
+struct pt_regs___x86 {
+	unsigned long di;
+	unsigned long si;
+	unsigned long dx;
+} __attribute__((preserve_access_index));
+struct pt_regs___arm64 {
+	__u64 regs[31];
+	__u64 orig_x0;
+} __attribute__((preserve_access_index));
+
+static __always_inline int exec_fexit(void *ctx, const void *regs, int filename_arg, long ret)
+{
+	if (ret >= 0)
+		return 0;
+	__u64 a[3] = {};
+	const struct pt_regs___x86 *x = regs;
+	const struct pt_regs___arm64 *r = regs;
+	if (bpf_core_field_exists(x->di)) {
+		a[0] = BPF_CORE_READ(x, di);
+		a[1] = BPF_CORE_READ(x, si);
+		a[2] = BPF_CORE_READ(x, dx);
+	} else if (bpf_core_field_exists(r->orig_x0)) {
+		a[0] = BPF_CORE_READ(r, orig_x0);
+		a[1] = BPF_CORE_READ(r, regs[1]);
+		a[2] = BPF_CORE_READ(r, regs[2]);
+	} else {
+		return 0;
+	}
+	struct exec_call c = {.filename = a[filename_arg], .argv = a[filename_arg + 1]};
+	return exec_fail_event(ctx, &c, ret);
+}
+
+// execve(filename, argv, envp); execveat(dirfd, filename, argv, envp, flags)
+SEC("fexit/sys_execve")
+int BPF_PROG(handle_execve_fexit, const void *regs, long ret)
+{
+	return exec_fexit(ctx, regs, 0, ret);
+}
+
+SEC("fexit/sys_execveat")
+int BPF_PROG(handle_execveat_fexit, const void *regs, long ret)
+{
+	return exec_fexit(ctx, regs, 1, ret);
+}
+
+// The records of the syscalls:sys_enter_* and sys_exit_* tracepoints (fallback).
+static __always_inline __u64 sys_arg(void *ctx, int i)
+{
+	__u64 off = 16;
+	if (bpf_core_type_exists(struct syscall_trace_enter))
+		off = bpf_core_field_offset(struct syscall_trace_enter, args);
+	__u64 v = 0;
+	bpf_probe_read_kernel(&v, sizeof(v), ctx + off + i * 8);
+	return v;
+}
+
+static __always_inline __s64 sys_ret(void *ctx)
+{
+	__u64 off = 16;
+	if (bpf_core_type_exists(struct syscall_trace_exit))
+		off = bpf_core_field_offset(struct syscall_trace_exit, ret);
+	__s64 v = 0;
+	bpf_probe_read_kernel(&v, sizeof(v), ctx + off);
+	return v;
+}
+
+// An exec from another thread than the leader takes the leader's id: its
+// entry stays behind, and the LRU map drops it.
+static __always_inline int exec_enter(void *ctx, int filename_arg)
+{
+	__u32 tid = (__u32)bpf_get_current_pid_tgid();
+	struct exec_call c = {.filename = sys_arg(ctx, filename_arg), .argv = sys_arg(ctx, filename_arg + 1)};
+	bpf_map_update_elem(&exec_calls, &tid, &c, BPF_ANY);
+	return 0;
+}
+
+static __always_inline int exec_exit(void *ctx)
+{
+	__u32 tid = (__u32)bpf_get_current_pid_tgid();
+	struct exec_call *cp = bpf_map_lookup_elem(&exec_calls, &tid);
+	if (!cp)
+		return 0;
+	struct exec_call c = *cp;
+	bpf_map_delete_elem(&exec_calls, &tid);
+	__s64 ret = sys_ret(ctx);
+	if (ret >= 0)
+		return 0;
+	return exec_fail_event(ctx, &c, ret);
+}
+
+SEC("tracepoint/syscalls/sys_enter_execve")
+int handle_enter_execve(void *ctx) { return exec_enter(ctx, 0); }
+SEC("tracepoint/syscalls/sys_enter_execveat")
+int handle_enter_execveat(void *ctx) { return exec_enter(ctx, 1); }
+SEC("tracepoint/syscalls/sys_exit_execve")
+int handle_exit_execve(void *ctx) { return exec_exit(ctx); }
+SEC("tracepoint/syscalls/sys_exit_execveat")
+int handle_exit_execveat(void *ctx) { return exec_exit(ctx); }
 
 // Fork, preferred: a BTF tracepoint gives the child task, so threads can be
 // skipped and the child's exact start time is known.

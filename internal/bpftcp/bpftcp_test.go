@@ -167,3 +167,67 @@ c.close(); a.close(); l.close()`
 	}
 	t.Logf("%d state events in namespace %d (ours %d)", n, ns, own.Ino)
 }
+
+// Retransmits (tcpretrans): in a namespace of its own a script connects over
+// lo, takes lo down and writes: the kernel retransmits the segment at each
+// RTO (200 ms on loopback, doubling).
+func TestLiveRetransmits(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	for _, c := range []string{"unshare", "ip", "python3"} {
+		if _, err := exec.LookPath(c); err != nil {
+			t.Skip("needs " + c)
+		}
+	}
+	for i, o := range []Options{{RetransPerSec: 100}, {RetransPerSec: 100, ForceKprobes: true, ForcePerf: true}, {RetransPerSec: 1}} {
+		port := 47124 + i // the earlier sockets go on retransmitting a while
+		s, err := Open(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := fmt.Sprintf(`import os, socket, time
+l = socket.socket(); l.bind(('127.0.0.1', %[1]d)); l.listen()
+c = socket.create_connection(('127.0.0.1', %[1]d)); a, _ = l.accept()
+os.system('ip link set lo down')
+c.send(b'x' * 100)
+time.sleep(1.6)
+c.close(); a.close(); l.close()`, port)
+		if out, err := exec.Command("unshare", "-n", "sh", "-c", "ip link set lo up && exec python3 -c \"$0\"", script).CombinedOutput(); err != nil {
+			t.Fatalf("unshare: %v: %s", err, out)
+		}
+		var re []Event
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+			e, err := s.Read(200 * time.Millisecond)
+			if err != nil || e.Kind != Retrans || e.DPort != port {
+				continue
+			}
+			re = append(re, e)
+		}
+		name := s.Buffer + "+" + s.Probes
+		if o.RetransPerSec == 1 {
+			// The cap: at most one a second (the 1.6 s may span two).
+			if len(re) == 0 || len(re) > 2 || s.RetransShed() == 0 {
+				t.Errorf("%s: cap 1/s: %d events, %d shed", name, len(re), s.RetransShed())
+			}
+			s.Close()
+			continue
+		}
+		if len(re) < 2 {
+			t.Fatalf("%s: %d retransmit events", name, len(re))
+		}
+		for _, e := range re {
+			// FIN_WAIT1 after the script's close
+			if e.Family != 2 || e.SAddr.String() != "127.0.0.1" || e.New != Established && e.New != FinWait1 || e.SK == 0 || e.NetNS == 0 {
+				t.Errorf("%s: %+v", name, e)
+			}
+		}
+		for _, e := range re {
+			if !e.TLP && e.Seq == 0 {
+				t.Errorf("%s: retransmit without a sequence number: %+v", name, e)
+			}
+		}
+		t.Logf("%s: %d retransmit events (TLP attached: %v), first seq %d, shed %d", name, len(re), s.TLP, re[0].Seq, s.RetransShed())
+		s.Close()
+	}
+}

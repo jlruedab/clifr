@@ -1856,6 +1856,7 @@ Options on the command line override the file. `CLIFR_DATA_DIR` in the environme
 | `--event-budget-processes-max N` | `event_budget.processes_max` | `10000` | Process events a second recorded at all; the rest only counted. |
 | `--event-budget-cmdline SIZE` | `event_budget.cmdline_bytes` | `1M` | Command-line bytes a second recorded in full. |
 | `--event-budget-connections N` | `event_budget.connections` | `5000` | New TCP connections a second recorded; the rest only counted. |
+| `--event-budget-retransmits N` | `event_budget.retransmits` | `1000` | TCP retransmits (and tail loss probes) a second recorded; the rest only counted. |
 | `--redact REGEX` | `redact` | none | Mask in command lines; repeatable. |
 | `--log-level LEVEL` | `log_level` | `info` | `error`, `warn`, `info`, `debug`. |
 | `--verify-every DUR` | `verify_every` | off | Also save the real tools' output this often, for `clifr verify` (testing accuracy; costs CPU: turn it off afterwards). Under the service the tools see its own mount namespace, so `df`, `mount`, `findmnt` and `lsblk` are not compared there. |

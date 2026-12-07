@@ -32,8 +32,16 @@ type procPerfEvent struct {
 	KillerPid  uint32
 	KillerUid  uint32
 	KillerComm [16]int8
+	Cpu        uint32
+	Ret        int32
 	Filename   [256]int8
 	Args       [1024]int8
+}
+
+type procPerfExecCall struct {
+	_        structs.HostLayout
+	Filename uint64
+	Argv     uint64
 }
 
 type procPerfKiller struct {
@@ -50,22 +58,29 @@ type procPerfKiller struct {
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	procPerfMapBusy            = "busy"
-	procPerfMapDrops           = "drops"
-	procPerfMapEvents          = "events"
-	procPerfMapKillRss         = "kill_rss"
-	procPerfMapKillers         = "killers"
-	procPerfMapScratch         = "scratch"
-	procPerfProgHandleExec     = "handle_exec"
-	procPerfProgHandleExecBtf  = "handle_exec_btf"
-	procPerfProgHandleExecBtf2 = "handle_exec_btf2"
-	procPerfProgHandleExit     = "handle_exit"
-	procPerfProgHandleExitBtf  = "handle_exit_btf"
-	procPerfProgHandleExitBtf2 = "handle_exit_btf2"
-	procPerfProgHandleForkBtf  = "handle_fork_btf"
-	procPerfProgHandleForkTp   = "handle_fork_tp"
-	procPerfProgHandleKillBtf  = "handle_kill_btf"
-	procPerfProgHandleOom      = "handle_oom"
+	procPerfMapBusy                 = "busy"
+	procPerfMapDrops                = "drops"
+	procPerfMapEvents               = "events"
+	procPerfMapExecCalls            = "exec_calls"
+	procPerfMapKillRss              = "kill_rss"
+	procPerfMapKillers              = "killers"
+	procPerfMapScratch              = "scratch"
+	procPerfProgHandleEnterExecve   = "handle_enter_execve"
+	procPerfProgHandleEnterExecveat = "handle_enter_execveat"
+	procPerfProgHandleExec          = "handle_exec"
+	procPerfProgHandleExecBtf       = "handle_exec_btf"
+	procPerfProgHandleExecBtf2      = "handle_exec_btf2"
+	procPerfProgHandleExecveFexit   = "handle_execve_fexit"
+	procPerfProgHandleExecveatFexit = "handle_execveat_fexit"
+	procPerfProgHandleExit          = "handle_exit"
+	procPerfProgHandleExitBtf       = "handle_exit_btf"
+	procPerfProgHandleExitBtf2      = "handle_exit_btf2"
+	procPerfProgHandleExitExecve    = "handle_exit_execve"
+	procPerfProgHandleExitExecveat  = "handle_exit_execveat"
+	procPerfProgHandleForkBtf       = "handle_fork_btf"
+	procPerfProgHandleForkTp        = "handle_fork_tp"
+	procPerfProgHandleKillBtf       = "handle_kill_btf"
+	procPerfProgHandleOom           = "handle_oom"
 )
 
 // loadProcPerf returns the embedded CollectionSpec for procPerf.
@@ -110,28 +125,35 @@ type procPerfSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type procPerfProgramSpecs struct {
-	HandleExec     *ebpf.ProgramSpec `ebpf:"handle_exec"`
-	HandleExecBtf  *ebpf.ProgramSpec `ebpf:"handle_exec_btf"`
-	HandleExecBtf2 *ebpf.ProgramSpec `ebpf:"handle_exec_btf2"`
-	HandleExit     *ebpf.ProgramSpec `ebpf:"handle_exit"`
-	HandleExitBtf  *ebpf.ProgramSpec `ebpf:"handle_exit_btf"`
-	HandleExitBtf2 *ebpf.ProgramSpec `ebpf:"handle_exit_btf2"`
-	HandleForkBtf  *ebpf.ProgramSpec `ebpf:"handle_fork_btf"`
-	HandleForkTp   *ebpf.ProgramSpec `ebpf:"handle_fork_tp"`
-	HandleKillBtf  *ebpf.ProgramSpec `ebpf:"handle_kill_btf"`
-	HandleOom      *ebpf.ProgramSpec `ebpf:"handle_oom"`
+	HandleEnterExecve   *ebpf.ProgramSpec `ebpf:"handle_enter_execve"`
+	HandleEnterExecveat *ebpf.ProgramSpec `ebpf:"handle_enter_execveat"`
+	HandleExec          *ebpf.ProgramSpec `ebpf:"handle_exec"`
+	HandleExecBtf       *ebpf.ProgramSpec `ebpf:"handle_exec_btf"`
+	HandleExecBtf2      *ebpf.ProgramSpec `ebpf:"handle_exec_btf2"`
+	HandleExecveFexit   *ebpf.ProgramSpec `ebpf:"handle_execve_fexit"`
+	HandleExecveatFexit *ebpf.ProgramSpec `ebpf:"handle_execveat_fexit"`
+	HandleExit          *ebpf.ProgramSpec `ebpf:"handle_exit"`
+	HandleExitBtf       *ebpf.ProgramSpec `ebpf:"handle_exit_btf"`
+	HandleExitBtf2      *ebpf.ProgramSpec `ebpf:"handle_exit_btf2"`
+	HandleExitExecve    *ebpf.ProgramSpec `ebpf:"handle_exit_execve"`
+	HandleExitExecveat  *ebpf.ProgramSpec `ebpf:"handle_exit_execveat"`
+	HandleForkBtf       *ebpf.ProgramSpec `ebpf:"handle_fork_btf"`
+	HandleForkTp        *ebpf.ProgramSpec `ebpf:"handle_fork_tp"`
+	HandleKillBtf       *ebpf.ProgramSpec `ebpf:"handle_kill_btf"`
+	HandleOom           *ebpf.ProgramSpec `ebpf:"handle_oom"`
 }
 
 // procPerfMapSpecs contains maps before they are loaded into the kernel.
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type procPerfMapSpecs struct {
-	Busy    *ebpf.MapSpec `ebpf:"busy"`
-	Drops   *ebpf.MapSpec `ebpf:"drops"`
-	Events  *ebpf.MapSpec `ebpf:"events"`
-	KillRss *ebpf.MapSpec `ebpf:"kill_rss"`
-	Killers *ebpf.MapSpec `ebpf:"killers"`
-	Scratch *ebpf.MapSpec `ebpf:"scratch"`
+	Busy      *ebpf.MapSpec `ebpf:"busy"`
+	Drops     *ebpf.MapSpec `ebpf:"drops"`
+	Events    *ebpf.MapSpec `ebpf:"events"`
+	ExecCalls *ebpf.MapSpec `ebpf:"exec_calls"`
+	KillRss   *ebpf.MapSpec `ebpf:"kill_rss"`
+	Killers   *ebpf.MapSpec `ebpf:"killers"`
+	Scratch   *ebpf.MapSpec `ebpf:"scratch"`
 }
 
 // procPerfVariableSpecs contains global variables before they are loaded into the kernel.
@@ -160,12 +182,13 @@ func (o *procPerfObjects) Close() error {
 //
 // It can be passed to loadProcPerfObjects or ebpf.CollectionSpec.LoadAndAssign.
 type procPerfMaps struct {
-	Busy    *ebpf.Map `ebpf:"busy"`
-	Drops   *ebpf.Map `ebpf:"drops"`
-	Events  *ebpf.Map `ebpf:"events"`
-	KillRss *ebpf.Map `ebpf:"kill_rss"`
-	Killers *ebpf.Map `ebpf:"killers"`
-	Scratch *ebpf.Map `ebpf:"scratch"`
+	Busy      *ebpf.Map `ebpf:"busy"`
+	Drops     *ebpf.Map `ebpf:"drops"`
+	Events    *ebpf.Map `ebpf:"events"`
+	ExecCalls *ebpf.Map `ebpf:"exec_calls"`
+	KillRss   *ebpf.Map `ebpf:"kill_rss"`
+	Killers   *ebpf.Map `ebpf:"killers"`
+	Scratch   *ebpf.Map `ebpf:"scratch"`
 }
 
 func (m *procPerfMaps) Close() error {
@@ -173,6 +196,7 @@ func (m *procPerfMaps) Close() error {
 		m.Busy,
 		m.Drops,
 		m.Events,
+		m.ExecCalls,
 		m.KillRss,
 		m.Killers,
 		m.Scratch,
@@ -189,26 +213,38 @@ type procPerfVariables struct {
 //
 // It can be passed to loadProcPerfObjects or ebpf.CollectionSpec.LoadAndAssign.
 type procPerfPrograms struct {
-	HandleExec     *ebpf.Program `ebpf:"handle_exec"`
-	HandleExecBtf  *ebpf.Program `ebpf:"handle_exec_btf"`
-	HandleExecBtf2 *ebpf.Program `ebpf:"handle_exec_btf2"`
-	HandleExit     *ebpf.Program `ebpf:"handle_exit"`
-	HandleExitBtf  *ebpf.Program `ebpf:"handle_exit_btf"`
-	HandleExitBtf2 *ebpf.Program `ebpf:"handle_exit_btf2"`
-	HandleForkBtf  *ebpf.Program `ebpf:"handle_fork_btf"`
-	HandleForkTp   *ebpf.Program `ebpf:"handle_fork_tp"`
-	HandleKillBtf  *ebpf.Program `ebpf:"handle_kill_btf"`
-	HandleOom      *ebpf.Program `ebpf:"handle_oom"`
+	HandleEnterExecve   *ebpf.Program `ebpf:"handle_enter_execve"`
+	HandleEnterExecveat *ebpf.Program `ebpf:"handle_enter_execveat"`
+	HandleExec          *ebpf.Program `ebpf:"handle_exec"`
+	HandleExecBtf       *ebpf.Program `ebpf:"handle_exec_btf"`
+	HandleExecBtf2      *ebpf.Program `ebpf:"handle_exec_btf2"`
+	HandleExecveFexit   *ebpf.Program `ebpf:"handle_execve_fexit"`
+	HandleExecveatFexit *ebpf.Program `ebpf:"handle_execveat_fexit"`
+	HandleExit          *ebpf.Program `ebpf:"handle_exit"`
+	HandleExitBtf       *ebpf.Program `ebpf:"handle_exit_btf"`
+	HandleExitBtf2      *ebpf.Program `ebpf:"handle_exit_btf2"`
+	HandleExitExecve    *ebpf.Program `ebpf:"handle_exit_execve"`
+	HandleExitExecveat  *ebpf.Program `ebpf:"handle_exit_execveat"`
+	HandleForkBtf       *ebpf.Program `ebpf:"handle_fork_btf"`
+	HandleForkTp        *ebpf.Program `ebpf:"handle_fork_tp"`
+	HandleKillBtf       *ebpf.Program `ebpf:"handle_kill_btf"`
+	HandleOom           *ebpf.Program `ebpf:"handle_oom"`
 }
 
 func (p *procPerfPrograms) Close() error {
 	return _ProcPerfClose(
+		p.HandleEnterExecve,
+		p.HandleEnterExecveat,
 		p.HandleExec,
 		p.HandleExecBtf,
 		p.HandleExecBtf2,
+		p.HandleExecveFexit,
+		p.HandleExecveatFexit,
 		p.HandleExit,
 		p.HandleExitBtf,
 		p.HandleExitBtf2,
+		p.HandleExitExecve,
+		p.HandleExitExecveat,
 		p.HandleForkBtf,
 		p.HandleForkTp,
 		p.HandleKillBtf,

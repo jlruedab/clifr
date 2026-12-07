@@ -108,6 +108,28 @@ func testEBPF(o bpfproc.Options, to bpftcp.Options) error {
 	check("exec: long argv marked truncated", x.ArgsTruncated && len(x.Cmdline) <= bpfproc.ArgsMax,
 		fmt.Sprintf("%d bytes kept, truncated %v", len(x.Cmdline), x.ArgsTruncated))
 
+	// A failed exec (execsnoop -x): its error, file name and arguments.
+	if !src.ExecFails && o.ForceClassicFork && !bpfproc.ExecFailTracepointsWork() {
+		fmt.Println("SKIP  failed exec (classic: this kernel's execve entry tracepoint runs no BPF program)")
+	} else if !src.ExecFails {
+		check("failed exec", false, "execve hooks not attached")
+	} else {
+		exec.Command("/nonexistent/clifr-test-fail", "one arg", "two").Run()
+		var xf bpfproc.Event
+		for deadline, done := time.After(5*time.Second), false; !done; {
+			select {
+			case e := <-evs:
+				if e.Kind == bpfproc.ExecFail && e.Filename == "/nonexistent/clifr-test-fail" {
+					xf, done = e, true
+				}
+			case <-deadline:
+				done = true
+			}
+		}
+		check("failed exec ("+src.ExecFailMode+")", xf.Ret == -int(syscall.ENOENT) && xf.Cmdline == "/nonexistent/clifr-test-fail one arg two" &&
+			xf.PPID == os.Getpid() && xf.CPU >= 0 && xf.CPU < runtime.NumCPU(), fmt.Sprintf("ret %d cpu %d %q", xf.Ret, xf.CPU, xf.Cmdline))
+	}
+
 	// Exit by signal.
 	cmd = exec.Command("/bin/sleep", "30")
 	cmd.Start()
@@ -162,6 +184,7 @@ func testEBPF(o bpfproc.Options, to bpftcp.Options) error {
 	}
 	fmt.Printf("drops: %v\n", src.Drops())
 	testTCP(to, check)
+	testRetrans(to, check)
 	if failed > 0 {
 		return fmt.Errorf("%d check(s) failed", failed)
 	}
@@ -531,4 +554,91 @@ func testPTY(wait func(int, ...bpfproc.Kind) map[bpfproc.Kind]bpfproc.Event, che
 	}
 	check(name, x.HaveTTY && x.TTY != 0 && x.TTY == st.TTY && x.SID == st.Session && x.PGRP == st.PGRP,
 		fmt.Sprintf("event: tty %d, sid %d, pgrp %d; /proc: %d, %d, %d (/dev/pts/%d)", x.TTY, x.SID, x.PGRP, st.TTY, st.Session, st.PGRP, n))
+}
+
+// testRetrans checks retransmit events (tcpretrans): in a network namespace
+// of its own, on a thread of its own, a connection over lo whose lo is then
+// taken down retransmits its data at every RTO (200 ms, doubling).
+func testRetrans(o bpftcp.Options, check func(string, bool, string)) {
+	o.RetransPerSec = 1000
+	src, err := bpftcp.Open(o)
+	if err != nil {
+		check("tcp: retransmits: load", false, err.Error())
+		return
+	}
+	defer src.Close()
+	port := 0
+	errc := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread() // never unlocked: the thread ends with the goroutine, and its namespace
+		errc <- func() error {
+			if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
+				return err
+			}
+			if err := setLoUp(true); err != nil {
+				return err
+			}
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				return err
+			}
+			defer ln.Close()
+			port = ln.Addr().(*net.TCPAddr).Port
+			c, err := net.Dial("tcp4", ln.Addr().String())
+			if err != nil {
+				return err
+			}
+			a, err := ln.Accept()
+			if err != nil {
+				return err
+			}
+			if err := setLoUp(false); err != nil {
+				return err
+			}
+			c.Write(make([]byte, 100))
+			time.Sleep(1600 * time.Millisecond)
+			c.Close()
+			a.Close()
+			return nil
+		}()
+	}()
+	if err := <-errc; err != nil {
+		check("tcp: retransmits", false, "network namespace: "+err.Error())
+		return
+	}
+	var re []bpftcp.Event
+	for deadline := time.Now().Add(500 * time.Millisecond); time.Now().Before(deadline); {
+		if e, err := src.Read(100 * time.Millisecond); err == nil && e.Kind == bpftcp.Retrans && e.DPort == port {
+			re = append(re, e)
+		}
+	}
+	ok := len(re) >= 2
+	for _, e := range re {
+		ok = ok && e.SAddr.String() == "127.0.0.1" && e.NetNS != 0 && (e.TLP || e.Seq != 0) && (e.New == bpftcp.Established || e.New == bpftcp.FinWait1)
+	}
+	check("tcp: retransmits", ok, fmt.Sprintf("%d events, tail loss probes attached %v", len(re), src.TLP))
+}
+
+// setLoUp sets lo up or down in the calling thread's network namespace.
+func setLoUp(up bool) error {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	ifr, err := unix.NewIfreq("lo")
+	if err != nil {
+		return err
+	}
+	if err := unix.IoctlIfreq(fd, unix.SIOCGIFFLAGS, ifr); err != nil {
+		return err
+	}
+	f := ifr.Uint16()
+	if up {
+		f |= unix.IFF_UP
+	} else {
+		f &^= unix.IFF_UP
+	}
+	ifr.SetUint16(f)
+	return unix.IoctlIfreq(fd, unix.SIOCSIFFLAGS, ifr)
 }

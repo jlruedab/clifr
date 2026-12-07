@@ -490,6 +490,22 @@ wait for the user's go-ahead.
   Refused: -x, -C, -d, --cgroupmap, --mntnsmap. Compared with the captures (`compare.py` there): tcpconnect and
   tcpaccept all the same; execsnoop differs only by the schema-16 chains, a last exec's trailing empty arguments
   (lost in the joined command line) and BCC's own failed argument reads.
+- Schema 18 (2026-12-08, for execsnoop -x/-C, tcpretrans, netstat -ie): `execs.ret` (0, or a failed exec's
+  -errno) and `execs.cpu`, `processes.exec_cpu` (the CPU + 1 in `store`, 0 unknown; NULL in Parquet). Failed
+  execs: `EV_EXEC_FAIL` from fexit on `__x64_sys_execve`/`__arm64_sys_execve` (and execveat; the loader sets
+  the target), else the `syscalls` tracepoints (entry saves filename/argv per thread, exit sends); since Linux
+  6.19 or so the entry tracepoints of syscalls with string arguments run no BPF program (`__filename_val` in
+  their format: `enterReadsStrings`, that mode is skipped; bpftrace is blind there too). Arguments as BCC
+  reads them (20 of 127 bytes, then "..." via `FLAG_MORE_ARGS`); budgeted as process events; an execs row
+  only, nothing else of the process changes (`evExecFail`). A PATH search fails once per directory (70 on
+  the desktop for one Python subprocess). `tcp_retrans`: each retransmit (tcp_retransmit_skb, seq from
+  skb->cb) and TLP (`tcp_send_loss_probe`, fentry or kprobe, optional: `Source.TLP`) as `EV_RETRANS` (state,
+  addresses, current pid: not the owner, not marked for fd walks; seq in the former pad), capped in the
+  kernel (`retrans_cap` map, per second, no atomic fetch: RHEL 8) at `--event-budget-retransmits` (1000/s;
+  `tcp_retrans_shed`, `events_shed` "retransmits: ..."); conn_id from the sock pointer, or a keyframe-adopted
+  socket by its addresses (then attached); its drops are no TCP loss (`lostEvents`, `TCPLoss`).
+  `links.map_mem_start|end|base_addr|irq|dma` (IFLA_MAP, -1 absent); snapshots source "if_inet6"
+  (/proc/net/if_inet6, keyed by address and interface: ifconfig's IPv6 order).
 - Memory balloons (schema 16, 2026-11-25): `sys_samples.balloon_pages` (/proc/vmstat nr_balloon_pages,
   Linux 6.14+, all balloon drivers; -1 without the line), `balloon_inflate`, `balloon_deflate` (since boot;
   virtio and VMware only). `query.BalloonChanges`: runs of samples where the balloon (pages, else inflate -
@@ -627,8 +643,8 @@ wait for the user's go-ahead.
   Source "group" (schema 12, for atop -v): "gid name" pairs only (never members), `query.GroupName`;
   without it this machine's names only for a recording from this machine or one without names.
 - `meta` (per run, latest wins in DuckDB; the store writes the run's whole meta again hourly, as
-  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 17 since
-  2026-12-07; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
+  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 18 since
+  2026-12-08; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
   `machine_id`, `boot_id`, `timezone` (IANA name), `tz_offset_s`, `uname_sysname|release|version|
   machine` (schema 3), `os_id`, `os_version_id`, `os_id_like`, `os_pretty_name` (2026-10-21),
   plus boot time, intervals and modes. Tool styles (`query/style.go`): clifr prints free, top,

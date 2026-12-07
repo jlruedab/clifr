@@ -1,8 +1,10 @@
 package bpfproc
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -168,5 +170,60 @@ func TestExactArgs(t *testing.T) {
 		if got := ExactArgs([]byte(in)); got != want {
 			t.Errorf("ExactArgs(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A failed exec (execsnoop -x) is reported with its error, file name and
+// arguments; a successful one carries its CPU.
+func TestExecFail(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root (CAP_BPF, CAP_PERFMON)")
+	}
+	for _, o := range []Options{{}, {ForcePerf: true}, {ForceClassicFork: true}} {
+		if o.ForceClassicFork && !ExecFailTracepointsWork() {
+			t.Log("classic: this kernel's execve entry tracepoint runs no BPF program")
+			continue
+		}
+		s, err := Open(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := s.Buffer + "+" + s.Fork
+		if !s.ExecFails {
+			t.Fatalf("%s: failed-exec tracepoints not attached", name)
+		}
+		exec.Command("/nonexistent/clifr-exec-fail", "one arg", "", "three").Run()
+		var got *Event
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline) && got == nil; {
+			e, err := s.Read(200 * time.Millisecond)
+			if err == nil && e.Kind == ExecFail && e.Filename == "/nonexistent/clifr-exec-fail" {
+				got = &e
+			}
+		}
+		if got == nil {
+			t.Fatalf("%s: no failed-exec event", name)
+		}
+		if got.Ret != -2 || got.Cmdline != "/nonexistent/clifr-exec-fail one arg  three" ||
+			got.ArgsExact != "/nonexistent/clifr-exec-fail\x00one arg\x00\x00three" || got.StartNS == 0 || got.CPU < 0 || got.CPU >= runtime.NumCPU() {
+			t.Errorf("%s: %+v", name, *got)
+		}
+		// More than 20 arguments: the first 20, then "..." (BCC's MAXARG).
+		many := []string{}
+		for i := range 24 {
+			many = append(many, fmt.Sprint(i))
+		}
+		exec.Command("/nonexistent/clifr-exec-many", many...).Run()
+		got = nil
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline) && got == nil; {
+			e, err := s.Read(200 * time.Millisecond)
+			if err == nil && e.Kind == ExecFail && e.Filename == "/nonexistent/clifr-exec-many" {
+				got = &e
+			}
+		}
+		if want := "/nonexistent/clifr-exec-many 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 ..."; got == nil || got.Cmdline != want {
+			t.Errorf("%s: many arguments: %+v, want %q", name, got, want)
+		}
+		t.Logf("%s (%s): failed exec: ret %d cpu %d", name, s.ExecFailMode, got.Ret, got.CPU)
+		s.Close()
 	}
 }

@@ -82,6 +82,9 @@ type tcpTracker struct {
 	deferred       []deferredRow       // keyframe rows to decide after the next sample's events
 	pendingRec     *store.ReconcileRow // their keyframe's comparison, written then
 	missedReported uint64              // recursion misses already reported as a guard event
+	// retransShedReported: retransmit events above the budget already
+	// reported as a guard event.
+	retransShedReported int64
 
 	mu       sync.Mutex
 	overflow int64 // events refused by a full queue (tcpQueueCap)
@@ -166,7 +169,9 @@ var tcpStat = func() map[bpftcp.Kind]string {
 }()
 
 func (r *Recorder) startTCP(done <-chan struct{}) (stop func(), err error) {
-	src, err := bpftcp.Open(r.cfg.TCPBPF)
+	opts := r.cfg.TCPBPF
+	opts.RetransPerSec = retransLimit(r.cfg.Budget.Retransmits)
+	src, err := bpftcp.Open(opts)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +265,7 @@ func (r *Recorder) tcpBudgetFilter(batch []bpftcp.Event, shedSK map[uint64]bool)
 			admit--
 		case e.Kind == bpftcp.State && e.Old == bpftcp.Close: // a new listener (or socket): never dropped
 			delete(shedSK, e.SK)
+		case e.Kind == bpftcp.Retrans: // capped in the kernel on their own
 		case shedSK[e.SK]:
 			if e.Kind == bpftcp.State && e.New == bpftcp.Close {
 				delete(shedSK, e.SK)
@@ -302,6 +308,9 @@ func (t *tcpTracker) markQueued() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, e := range t.queue {
+		if e.Kind == bpftcp.Retrans { // Owner.PID: whoever ran, not the owner
+			continue
+		}
 		if e.Owner.PID != 0 {
 			t.fdActive[e.Owner.PID] = true
 		} else if c := t.conns[e.SK]; c != nil && c.row.PID != 0 {
@@ -349,6 +358,9 @@ func (t *tcpTracker) stats(ts int64) []store.StatRow {
 	if n := t.src.MissedRuns(); n > 0 {
 		drops["tcp_missed_runs"] = int64(n)
 	}
+	if n := t.src.RetransShed(); n > 0 {
+		drops["tcp_retrans_shed"] = int64(n)
+	}
 
 	progs := t.src.ProgStats()
 	t.mu.Lock()
@@ -381,6 +393,50 @@ func (t *tcpTracker) stats(ts int64) []store.StatRow {
 		}
 	}
 	return out
+}
+
+// retrans stores a retransmit or TLP event (tcpretrans), with the
+// connection it belongs to when the recorder tracks it.
+func (t *tcpTracker) retrans(b *store.Batch, c *tconn, e *bpftcp.Event, ts int64) {
+	r := store.TCPRetrans{TS: ts, PID: int32(e.Owner.PID), Seq: e.Seq, NetNS: e.NetNS, LAddr: store.AddrOf(e.SAddr),
+		RAddr: store.AddrOf(e.DAddr), LPort: uint16(e.SPort), RPort: uint16(e.DPort), Family: family(e.Family),
+		State: uint8(e.New), TLP: e.TLP}
+	if c == nil {
+		// A socket a keyframe adopted (known by its addresses only): a
+		// retransmit is an event of it as good as a state change.
+		if c = t.unattached[eventTuple(e)]; c != nil {
+			delete(t.unattached, eventTuple(e))
+			c.sk = e.SK
+			t.conns[e.SK] = c
+		}
+	}
+	if c != nil {
+		r.ConnID = c.row.ID
+	}
+	b.TCPRetrans = append(b.TCPRetrans, r)
+}
+
+// retransLimit is the kernel's cap on retransmit events a second for the
+// budget (0: no limit).
+func retransLimit(budget int) uint64 {
+	if budget <= 0 {
+		return 1 << 62
+	}
+	return uint64(budget)
+}
+
+// retransShedGuard reports, when the count grew, the retransmit events
+// above the budget (only counted, in the kernel): an events_shed guard
+// event, as the other budgets write.
+func (t *tcpTracker) retransShedGuard(ts int64, budget int) []store.GuardEvent {
+	n := int64(t.src.RetransShed())
+	if n <= t.retransShedReported {
+		return nil
+	}
+	d := fmt.Sprintf("retransmits: %d retransmit events above the budget of %d a second only counted (%d since the start)",
+		n-t.retransShedReported, budget, n)
+	t.retransShedReported = n
+	return []store.GuardEvent{{TS: ts, Kind: "events_shed", Detail: d}}
 }
 
 func family(f int) uint8 {
@@ -461,8 +517,9 @@ func (r *Recorder) applyTCP(b *store.Batch) {
 	r.drainTCP()
 	t := r.tcp
 	b.TCPTrans = append(b.TCPTrans, t.rows.TCPTrans...)
+	b.TCPRetrans = append(b.TCPRetrans, t.rows.TCPRetrans...)
 	b.Guard = append(b.Guard, t.rows.Guard...)
-	t.rows.TCPTrans, t.rows.Guard = t.rows.TCPTrans[:0], nil
+	t.rows.TCPTrans, t.rows.TCPRetrans, t.rows.Guard = t.rows.TCPTrans[:0], t.rows.TCPRetrans[:0], nil
 }
 
 // drainTCP folds the queued events into the connection state; the rows they
@@ -476,6 +533,10 @@ func (r *Recorder) drainTCP() {
 		ts := clock.at(e.MonoNS)
 		e.NetNS = r.netnsID(e.NetNS)
 		c := t.conns[e.SK]
+		if e.Kind == bpftcp.Retrans {
+			t.retrans(b, c, &e, ts)
+			continue
+		}
 		if e.Owner.PID != 0 {
 			t.fdActive[e.Owner.PID] = true
 		}
@@ -698,8 +759,10 @@ const keyframeAfterLoss = time.Minute
 func (t *tcpTracker) lostEvents() int64 {
 	n := t.overflowed()
 	if t.src != nil {
-		for _, d := range t.src.Drops() {
-			n += int64(d)
+		for k, d := range t.src.Drops() {
+			if k != bpftcp.Retrans { // a lost retransmit leaves no connection wrong
+				n += int64(d)
+			}
 		}
 	}
 	return n
