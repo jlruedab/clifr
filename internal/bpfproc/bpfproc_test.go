@@ -151,3 +151,22 @@ func TestKillers(t *testing.T) {
 		}
 	}
 }
+
+// ExactArgs keeps the arguments apart only when joining them with spaces
+// would lose where they start (execsnoop -q).
+func TestExactArgs(t *testing.T) {
+	for in, want := range map[string]string{
+		"ls\x00-l\x00":                "",
+		"echo\x00two words\x00":       "echo\x00two words",
+		"echo\x00a\x00\x00":           "echo\x00a\x00",
+		"\x00tester\x00chkexpiry\x00": "\x00tester\x00chkexpiry",
+		"echo\x00a\x00\x00b\x00":      "echo\x00a\x00\x00b",
+		"cut short":                   "",
+		"\x00":                        "",
+		"":                            "",
+	} {
+		if got := ExactArgs([]byte(in)); got != want {
+			t.Errorf("ExactArgs(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

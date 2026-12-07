@@ -60,6 +60,11 @@ type Event struct {
 	Argv0Len      int    // length of argv[0] in Cmdline
 	ArgsTruncated bool   // the command line was longer than ArgsMax
 	ArgsLen       int    // the whole argument area's length
+	// ArgsExact: the arguments separated by NULs (the last one's NUL left
+	// out), set only when Cmdline cannot be split back into them at spaces:
+	// an argument holds a space or is empty (execsnoop -q). Empty otherwise,
+	// and when the command line was truncated.
+	ArgsExact string
 	// Exit only: the raw wait status (see ExitStatus).
 	Status int32
 	// OOM only: victim RSS from the tracepoint (0 on kernels that lack it).
@@ -403,8 +408,25 @@ func decode(raw []byte) (Event, error) {
 		args := unsafe.Slice((*byte)(unsafe.Pointer(&r.Args[0])), n)
 		e.Cmdline, e.Argv0Len = procfs.ParseCmdline(args), procfs.Argv0Len(args)
 		e.ArgsTruncated, e.ArgsLen = int(r.ArgsLen) > ArgsMax, int(r.ArgsLen)
+		if !e.ArgsTruncated {
+			e.ArgsExact = ExactArgs(args)
+		}
 	}
 	return e, nil
+}
+
+// ExactArgs returns an argument area (each argument NUL-terminated) as its
+// arguments separated by NULs when joining them with spaces would lose
+// where they start: an argument holds a space or is empty. Otherwise "".
+func ExactArgs(b []byte) string {
+	if len(b) == 0 || b[len(b)-1] != 0 {
+		return "" // cut short (or nothing): no reliable end
+	}
+	body := b[:len(b)-1] // a lone empty argument stays "" (as no arguments)
+	if len(body) == 0 || bytes.IndexByte(body, ' ') < 0 && !bytes.Contains(b, []byte{0, 0}) && body[0] != 0 {
+		return ""
+	}
+	return string(body)
 }
 
 // cstr converts a NUL-terminated C string.

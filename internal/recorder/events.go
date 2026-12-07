@@ -54,6 +54,10 @@ type procEvent struct {
 	parentCmd bool
 	// lite: recorded above the full event budget (command line cut).
 	lite bool
+	// Exec: the arguments separated by NULs when the command line cannot be
+	// split back into them at spaces (bpfproc.Event.ArgsExact), "" otherwise
+	// and when redaction changed the command line.
+	args string
 }
 
 // evProc is a process known only from events so far.
@@ -419,6 +423,9 @@ func (r *Recorder) fromBPF(e bpfproc.Event, now time.Time) (procEvent, bool) {
 	case bpfproc.Exec:
 		pe.kind = evExec
 		pe.attrs.Cmdline, pe.attrs.Argv0Len = r.redact.Cmdline(e.Cmdline, e.Argv0Len)
+		if pe.attrs.Cmdline == e.Cmdline && !pe.lite {
+			pe.args = e.ArgsExact
+		}
 		pe.attrs.Exe, pe.attrs.ExecTS = e.Filename, pe.ts
 		if pe.lite {
 			pe.attrs.Cmdline, pe.attrs.Argv0Len = cutCmdline(pe.attrs.Cmdline, pe.attrs.Argv0Len)
@@ -637,6 +644,10 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 			}
 			if e := r.procs[ev.key]; e != nil {
 				if ev.kind == evExec { // a sampled process exec'd: new command line
+					if e.upd.ExecTS != 0 { // its previous exec, now replaced
+						b.Execs = append(b.Execs, execRowOf(e.key, e.upd, e.execArgs))
+					}
+					e.execArgs = ev.args
 					u := e.upd
 					u.Comm, u.Cmdline, u.Argv0Len, u.UID, u.Exe, u.ExecTS = ev.attrs.Comm, ev.attrs.Cmdline, ev.attrs.Argv0Len,
 						ev.attrs.UID, ev.attrs.Exe, ev.attrs.ExecTS
@@ -652,6 +663,9 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 					}
 				}
 				return
+			}
+			if prev := r.evProcs[ev.key]; prev != nil && ev.kind == evExec && prev.ev.kind == evExec && prev.ev.attrs.ExecTS != 0 {
+				b.Execs = append(b.Execs, execRowOf(prev.ev.key, prev.ev.attrs, prev.ev.args)) // replaced by this one
 			}
 			ep := r.evProc(ev)
 			if ep.ev.kind == 0 || ev.kind == evExec || ep.ev.attrs.Cmdline == "" {
@@ -685,6 +699,13 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 			r.applyOOM(ev, b)
 		}
 	}
+}
+
+// execRowOf is the execs row (schema 17) of a process's exec that a later
+// exec replaced: u holds that exec's attributes.
+func execRowOf(key procKey, u store.ProcUpdate, args string) store.ExecRow {
+	return store.ExecRow{TS: u.ExecTS, PID: key.pid, StartTime: key.start, PPID: u.PPID, UID: u.UID,
+		Comm: u.Comm, Exe: u.Exe, Cmdline: u.Cmdline, Argv0Len: u.Argv0Len, Args: args}
 }
 
 // evProc returns (creating it if needed) the event-only process for ev.

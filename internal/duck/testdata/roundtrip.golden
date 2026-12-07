@@ -4,6 +4,8 @@
 == disk_samples: ts, major, minor, name, part, rd_ios, time_in_queue, fl_ticks, pos, virtual
 1000 | 7 | 0 | loop0 | 0 | 0 | 0 | 0 | 3 | 1
 1000 | 259 | 1 | nvme0n1p1 | 1 | 1 | 15 | 17 | 0 | 0
+== execs: ts, pid, start_time, ppid, uid, comm, exe, cmdline, argv0_len, hex(args)
+1940 | 10 | 900 | 1 | 1000 | sh | /bin/sh | sh -c exec srv two words | 2 | 7368002D630065786563207372762074776F20776F726473
 == fds_held: id, pid, start_time, fd, target, deleted, ftype, mode, name, node, first_seen, last_seen
 601 | 10 | 900 | 4 | /var/log/x (deleted) | 1 | REG | w |  | 77 | 1000 | 1000
 == fs_samples: ts, mount_id, frsize, blocks, bfree, bavail, files, ffree

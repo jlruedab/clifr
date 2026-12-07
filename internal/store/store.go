@@ -26,9 +26,10 @@ import (
 // signal that ended a process); 12-14 (2026-11-21/22): atop, iotop, sar
 // counters; 15 (2026-11-23): the other namespaces of processes (ns_cgroup ..
 // ns_uts) and meta netns_host (lsns); 16 (2026-11-25): memory balloon counters
-// in sys_samples (balloon_pages, balloon_inflate, balloon_deflate). Readers
-// refuse versions newer than theirs.
-const SchemaVersion = 16
+// in sys_samples (balloon_pages, balloon_inflate, balloon_deflate); 17
+// (2026-12-07): execs, a process's execs that a later one replaced
+// (execsnoop). Readers refuse versions newer than theirs.
+const SchemaVersion = 17
 
 type DB struct {
 	*sql.DB

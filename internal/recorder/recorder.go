@@ -91,6 +91,9 @@ type procEntry struct {
 	threads procfs.ThreadCache
 	thrPrio map[int]int
 	upd     store.ProcUpdate // current slow attributes
+	// execArgs: the exact arguments of the exec in upd (procEvent.args),
+	// for its execs row if a later exec replaces it.
+	execArgs string
 }
 
 type Recorder struct {
@@ -886,6 +889,7 @@ func (r *Recorder) newProc(key procKey, st procfs.Stat, status procfs.Status, ts
 		}
 		e.first, e.exit = key.start, ep.exit
 		e.upd.Exe, e.upd.ExecTS = ep.ev.attrs.Exe, ep.ev.attrs.ExecTS
+		e.execArgs = ep.ev.args
 		row.Exe, row.ExitCode, row.Signal, row.Killer, row.OOMKilled = ep.ev.attrs.Exe, ep.exitCode, ep.signal, ep.killer, ep.oom
 		if ep.ev.attrs.ExecTS != 0 {
 			row.ExecTS = &ep.ev.attrs.ExecTS

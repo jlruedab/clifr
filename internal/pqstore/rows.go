@@ -193,6 +193,20 @@ type oomRow struct {
 	Snapshot  int32  `parquet:"snapshot"`
 }
 
+// execRow: store.ExecRow (schema 17).
+type execRow struct {
+	TS        int64  `parquet:"ts"`
+	PID       int32  `parquet:"pid"`
+	StartTime int64  `parquet:"start_time"`
+	PPID      int32  `parquet:"ppid"`
+	UID       int32  `parquet:"uid"`
+	Comm      string `parquet:"comm,dict"`
+	Exe       string `parquet:"exe,dict"`
+	Cmdline   string `parquet:"cmdline"`
+	Argv0Len  int32  `parquet:"argv0_len"`
+	Args      string `parquet:"args"`
+}
+
 type statRow struct {
 	TS      int64  `parquet:"ts"`
 	Source  string `parquet:"source,dict"`

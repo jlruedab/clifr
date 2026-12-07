@@ -467,6 +467,15 @@ wait for the user's go-ahead.
   and without COMMAND: inode order. Not recorded: namespaces held only by fds, sockets or bind mounts (lsns 2.39+
   lists them with NPROCS 0), PNS/ONS and -T. Checked as root on the desktop (all the same but those NPROCS 0 lines)
   and four VMs (11 commands, all the same).
+- Exec history (schema 17, 2026-12-07, for execsnoop): `execs` holds each exec of a process that a later
+  exec of the same process replaced (`processes` keeps only the last: `sh -c 'exec env X=1 prog'` was
+  recorded as prog alone); one row per replaced exec (ts = its exec time, pid, start_time, ppid, uid, comm,
+  exe, cmdline as `processes` stores it, argv0_len, `args`), written in `applyEvent` for sampled processes
+  (`procEntry.execArgs`) and event-only ones; none for a command line read only from /proc (no exec time).
+  The eBPF exec event reads each exec's own arguments, so a chain within a millisecond keeps them apart (the
+  proc connector reads /proc: later ones). `args`: the arguments NUL-separated only when splitting `cmdline`
+  at spaces would be wrong (an argument with a space, or empty: `bpfproc.ExactArgs`) and redaction changed
+  nothing, else "" (redaction patterns run on the joined line). BCC captures: bench/results/bcc-captures-20261207.
 - Memory balloons (schema 16, 2026-11-25): `sys_samples.balloon_pages` (/proc/vmstat nr_balloon_pages,
   Linux 6.14+, all balloon drivers; -1 without the line), `balloon_inflate`, `balloon_deflate` (since boot;
   virtio and VMware only). `query.BalloonChanges`: runs of samples where the balloon (pages, else inflate -
@@ -604,8 +613,8 @@ wait for the user's go-ahead.
   Source "group" (schema 12, for atop -v): "gid name" pairs only (never members), `query.GroupName`;
   without it this machine's names only for a recording from this machine or one without names.
 - `meta` (per run, latest wins in DuckDB; the store writes the run's whole meta again hourly, as
-  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 15 since
-  2026-11-23; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
+  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 17 since
+  2026-12-07; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
   `machine_id`, `boot_id`, `timezone` (IANA name), `tz_offset_s`, `uname_sysname|release|version|
   machine` (schema 3), `os_id`, `os_version_id`, `os_id_like`, `os_pretty_name` (2026-10-21),
   plus boot time, intervals and modes. Tool styles (`query/style.go`): clifr prints free, top,

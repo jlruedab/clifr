@@ -89,6 +89,24 @@ type OOMEvent struct {
 	Snapshot  bool // a proc_samples row was written for the victim at TS
 }
 
+// ExecRow is an exec of a process that a later exec of the same process
+// replaced (schema 17): processes keeps only the last one, so without these
+// rows sh -c 'exec env X=1 prog' would be recorded as prog alone. Identified
+// by the process key (pid, start time).
+type ExecRow struct {
+	TS        int64 // the exec's time
+	PID       int
+	StartTime int64
+	PPID, UID int
+	Comm      string // the comm the exec set
+	Exe       string // the file name given to execve
+	Cmdline   string // as processes.cmdline: joined by spaces, redacted
+	Argv0Len  int
+	// Args: the arguments separated by NULs, only when Cmdline cannot be
+	// split back into them at spaces and nothing was redacted; else "".
+	Args string
+}
+
 // HeldFD is an fd held across at least two consecutive walks of its process,
 // or a deleted file still open (stored at once). Identified by the process
 // key (pid, start time).
@@ -626,6 +644,7 @@ type Batch struct {
 	Reconcile   []ReconcileRow
 	ProcExits   []ProcExit
 	OOMEvents   []OOMEvent
+	Execs       []ExecRow
 	Stats       []StatRow
 	Guard       []GuardEvent
 	Verify      []VerifySnap
@@ -650,7 +669,7 @@ func (b *Batch) Rows() int {
 	return len(b.ProcInserts) + len(b.ProcUpdates) + len(b.ProcCloses) + len(b.ProcSamples) +
 		len(b.SockInserts) + len(b.SockCloses) + len(b.SockSamples) +
 		len(b.OwnInserts) + len(b.OwnCloses) + len(b.FileInserts) + len(b.FileCloses) +
-		len(b.Guard) + len(b.Verify) + len(b.Skips) + len(b.ProcExits) + len(b.OOMEvents) + len(b.Stats) +
+		len(b.Guard) + len(b.Verify) + len(b.Skips) + len(b.ProcExits) + len(b.OOMEvents) + len(b.Execs) + len(b.Stats) +
 		len(b.HeldInserts) + len(b.HeldCloses) + len(b.Mounts) +
 		len(b.TCPConns) + len(b.TCPTrans) + len(b.Keyframes) + len(b.Reconcile) +
 		len(b.CPUs) + len(b.Disks) + len(b.FSSamples) + len(b.NetCounters) + len(b.Links) + len(b.Addrs) + len(b.Routing) + len(b.Kmsg) + len(b.Units) + len(b.Cgroups) + len(b.Snapshots) + len(b.BlockDevs) + len(b.Neighs)

@@ -763,6 +763,69 @@ func TestZombieKeepsExecCmdline(t *testing.T) {
 	}
 }
 
+// Every exec a later exec of the same process replaced is an execs row
+// (schema 17), for an event-only process (sh -> env -> echo) and a sampled
+// one; processes keeps the last exec. An exec seen only through /proc (the
+// sampled process's command line before its first exec event) has no time
+// and no row.
+func TestExecChain(t *testing.T) {
+	fp := newFakeProc(t)
+	fp.set(10, "daemon", 100, 0)
+	r, dataDir := newTestRecorder(t, fp.root)
+	r.events = newEventQueue()
+	t1 := time.UnixMilli(1790001000000)
+	must(t, r.sample(t1, true))
+	boot := int64(1790000000000)
+	key70 := procKey{pid: 70, start: boot + 1005*1000}
+	key10 := procKey{pid: 10, start: boot + 1000} // fakeProc: start 100 ticks
+	ts := t1.UnixMilli() + 1000
+	exec := func(key procKey, at int64, comm, cmd, exe, args string) procEvent {
+		return procEvent{kind: evExec, pid: key.pid, ts: at, haveStat: true, key: key, args: args,
+			attrs: store.ProcUpdate{PPID: 1, UID: 1000, Comm: comm, Cmdline: cmd, Argv0Len: len(strings.Fields(cmd)[0]), Source: srcEBPF, Exe: exe, ExecTS: at}}
+	}
+	zero := 0
+	r.events.list = []procEvent{
+		exec(key70, ts, "sh", "sh -c exec env A=1 echo hi", "/usr/bin/sh", "sh\x00-c\x00exec env A=1 echo hi"),
+		exec(key70, ts+1, "env", "env A=1 echo two words", "/usr/bin/env", "env\x00A=1\x00echo\x00two words"),
+		exec(key70, ts+2, "echo", "echo two words", "/bin/echo", "echo\x00two words"),
+		{kind: evExit, pid: 70, ts: ts + 3, haveStat: true, key: key70, exitCode: &zero},
+		exec(key10, ts+4, "daemon", "/usr/bin/daemon --old", "/usr/bin/daemon", ""),
+		exec(key10, ts+5, "daemon", "/usr/bin/daemon --new", "/usr/bin/daemon", ""),
+	}
+	os.WriteFile(filepath.Join(fp.root, "10", "cmdline"), []byte("/usr/bin/daemon\x00--new\x00"), 0o644)
+	must(t, r.sample(t1.Add(30*time.Second), true))
+	must(t, r.shutdown())
+	r.db.Close()
+	db, err := duck.Open(dataDir)
+	must(t, err)
+	defer db.Close()
+	var got []string
+	rows, err := db.Query(`SELECT pid, ts - ?, comm, exe, cmdline, argv0_len, replace(args, chr(0), '|') FROM execs ORDER BY ts`, ts)
+	must(t, err)
+	for rows.Next() {
+		var pid, dt, argv0 int64
+		var comm, exe, cmd, args string
+		must(t, rows.Scan(&pid, &dt, &comm, &exe, &cmd, &argv0, &args))
+		got = append(got, fmt.Sprintf("%d +%d %s %s %q %d %q", pid, dt, comm, exe, cmd, argv0, args))
+	}
+	rows.Close()
+	want := []string{
+		`70 +0 sh /usr/bin/sh "sh -c exec env A=1 echo hi" 2 "sh|-c|exec env A=1 echo hi"`,
+		`70 +1 env /usr/bin/env "env A=1 echo two words" 3 "env|A=1|echo|two words"`,
+		`10 +4 daemon /usr/bin/daemon "/usr/bin/daemon --old" 15 ""`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("execs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for pid, w := range map[int]string{70: "echo two words", 10: "/usr/bin/daemon --new"} {
+		var cmd string
+		db.QueryRow(`SELECT cmdline FROM processes WHERE pid = ?`, pid).Scan(&cmd)
+		if cmd != w {
+			t.Errorf("processes pid %d: cmdline %q, want %q", pid, cmd, w)
+		}
+	}
+}
+
 // Held mode: an fd is stored once two consecutive walks saw it (with the
 // first walk as first_seen); a deleted file at once; one seen once never.
 func TestHeldFDs(t *testing.T) {

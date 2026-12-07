@@ -58,7 +58,9 @@ func batches() []*store.Batch {
 				Label: "unconfined", Cgroup: "0::/system.slice/srv.service", RUID: 7}},
 			ProcExits: []store.ProcExit{{ID: 101, OOMKilled: true}},
 			OOMEvents: []store.OOMEvent{{TS: 1950, PID: 10, StartTime: 900, Comm: "srv", RSSKB: 4000, Snapshot: true}},
-			Stats:     []store.StatRow{{TS: 2000, Source: "ebpf_exec", Events: 7, Dropped: 1}},
+			Execs: []store.ExecRow{{TS: 1940, PID: 10, StartTime: 900, PPID: 1, UID: 1000, Comm: "sh", Exe: "/bin/sh",
+				Cmdline: "sh -c exec srv two words", Argv0Len: 2, Args: "sh\x00-c\x00exec srv two words"}},
+			Stats: []store.StatRow{{TS: 2000, Source: "ebpf_exec", Events: 7, Dropped: 1}},
 			TCPConns: []store.TCPConn{
 				{ID: 501, PID: 10, StartTime: 900, FD: 5, Inode: 777, Family: 4, LAddr: ip("127.0.0.1"), LPort: 4000, RAddr: ip("127.0.0.2"),
 					RPort: 80, Direction: store.DirActive, OpenTS: 1500, FirstState: 2, Source: store.SrcEBPF, LastSeen: 1500},
@@ -127,6 +129,7 @@ var compare = map[string]string{
 	"samples":          "ts, fd_walk, skipped, nproc, rows, cpu_us",
 	"processes":        "id, pid, start_time, ppid, uid, comm, cmdline, first_seen, last_seen, ended, source, exe, exec_ts, exit_ts, exit_code, signal, oom_killed, label, cgroup, ruid, rgid, netns, killer_pid, killer_uid, killer_comm, ns_cgroup, ns_ipc, ns_mnt, ns_pid, ns_time, ns_user, ns_uts",
 	"oom_events":       "ts, pid, start_time, comm, rss_kb, snapshot",
+	"execs":            "ts, pid, start_time, ppid, uid, comm, exe, cmdline, argv0_len, hex(args)",
 	"recorder_stats":   "ts, source, events, dropped",
 	"tcp_conns":        "id, pid, start_time, fd, owner_until, inode, laddr, lport, raddr, rport, direction, open_ts, close_ts, first_state, final_state, linger_state, linger_until, retransmits, resets_sent, resets_received, source, netns",
 	"fds_held":         "id, pid, start_time, fd, target, deleted, ftype, mode, name, node, first_seen, last_seen",
