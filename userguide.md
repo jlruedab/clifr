@@ -439,6 +439,7 @@ clifr --json --plain --tz UTC --since "2026-11-04 00:00" "events --type gap"
 | CPU, memory, disk and load over time | `--since A --until B "vmstat 60"`, `"mpstat -P ALL 60"`, `"iostat -x 60"`, `"pidstat -u 300"` |
 | What changed between a good and a bad moment? | `diff --at A --at B "ps aux"` (also ss, netstat, lsof, df, mount, findmnt; `change` is `+`, `-` or `~`) |
 | OOM kills, kernel messages | `--since A "oom"`, `--at T "dmesg"` |
+| Which network interface dropped or lost packets? | `--at T "netstat -i"` (each interface's packets, errors, drops), `--at T "ip -s -s link"`, `--since A --until B "sar -n DEV,EDEV -i 60"` (per interval) |
 | Which processes did the disk I/O? | `--at T "iotop -b -P -o"`, `--since A --until B "iotop -b -P -o -d 60"` |
 | Network, TCP errors and memory over a period, sar style | `--since A --until B "sar -n DEV -n TCP,ETCP -r -i 60"` |
 | The whole system and its busiest processes on one screen | `--at T "atop"`, `--since A --until B "atop 60"`, `--at T "htop"` |
@@ -1594,6 +1595,7 @@ Typical pairings:
 | Memory low (`node_memory_MemAvailable_bytes`), OOM kills (`node_vmstat_oom_kill`) | `oom`, `top -b -n 1 -o %MEM`, `free -m`, `slabtop -o` ([use case 11](#use-case-11-the-oom-killer-killed-nfsd-what-was-using-the-memory)) |
 | Disk filling (`node_filesystem_avail_bytes`) | `df -h` at two moments, `lsof` and look for `(deleted)`, `life` for new writers |
 | Disk latency (`node_disk_io_time_seconds_total`) | `iostat -x 60`, `pidstat -d 60` |
+| Interface errors or drops (`node_network_receive_drop_total`, `node_network_receive_errs_total`) | `netstat -i`, `ip -s -s link`, `sar -n EDEV 60` |
 | Many TCP connections, retransmits (`node_netstat_Tcp_*`) | `ss -tanp` (summary per process), `--list "ss -tnp"`, `nstat` |
 | Systemd unit failed (`node_systemd_unit_state`) | `systemctl list-units --failed`, `life --name UNIT`, `dmesg -T` |
 | Host rebooted (`node_boot_time_seconds` changed) | `last -F reboot`, `events --type gap`, then [use case 10](#use-case-10-the-state-of-the-system-before-a-hard-freeze-or-crash) |
