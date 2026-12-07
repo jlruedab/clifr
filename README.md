@@ -70,7 +70,7 @@ clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr'
 
 | Command | What it shows |
 |---|---|
-| `ss`, `netstat` | TCP/UDP connections and which process had them open |
+| `ss`, `netstat` | TCP/UDP connections and which process had them open; `netstat -i` the interface table |
 | `ip` | interfaces (`link`), addresses (`address`), routes (`route`), rules (`rule`), ARP neighbours (`neigh`) and namespaces (`netns`) |
 | `tcpconnect`, `tcpaccept`, `tcptracer` | every TCP connect, accept and close over a period, as BCC's tools print them |
 | `nstat` | network protocol counters |
@@ -992,6 +992,17 @@ chooses one; a line on stderr says when a style other than current is used.
   sentences, sections and quirks (counters its tables miss print as
   "Name: value", only when not 0). Checked with `clifr verify` here and in
   the RHEL 8, RHEL 9 and Ubuntu 22.04 VMs: every line, 100%.
+- `netstat -i [-a]`: the interface table at the system sample at or before
+  T, as net-tools prints it (Ubuntu 22.04's 2018 snapshot cuts names to 8
+  columns, the others to 15): every interface of the host's network
+  namespace that is up (`-a`: down ones too) in net-tools' name order (eth2
+  before eth10), its MTU, packets, errors, drops and FIFO overruns, and
+  flags; IPv4 address labels such as `eth0:1` as lines without
+  statistics, as netstat lists them. From the same rtnetlink reads as `ip
+  link` (schema 5). `-e` (ifconfig's format) and `-c` are refused. Checked
+  against net-tools in the four VMs and on this desktop (2026-12-07): every
+  line laid out the same, interfaces, order and flags the same; packet
+  counts differ by what moved since the sample (up to `--sys-interval`).
 - `ip [-s [-s]] [-d] link [show] [[dev] NAME]`: the network interfaces at the
   system sample at or before T, in iproute2's layout (flags, state, MTU,
   qdisc, addresses, RX/TX counters, `-s -s` error counters, `-d`'s generic

@@ -70,6 +70,9 @@ type ToolStyle struct {
 	// IPNeighOld: iproute2 5.15's ip neigh: a space before each field
 	// after the link-layer address instead of after it (no trailing space).
 	IPNeighOld bool
+	// NetstatIfaceOld: net-tools before commit 7beb19e (2018, Ubuntu 22.04's
+	// 1.60+git20181103): netstat -i's names cut to 8 columns, not 15.
+	NetstatIfaceOld bool
 	// LslocksOld: util-linux before 2.41: an OFD lock's holder is not
 	// looked up (pid -1, "(undefined)", the mount point and "..." as path).
 	LslocksOld bool
@@ -127,7 +130,7 @@ var Styles = map[string]ToolStyle{
 	"rhel-9": {Name: "rhel-9", Lscpu: "2.37", Lsipc: "2.37", Iotop: "rhel", Htop: "3.3", Sar: "12.5", Atop271: true, DFListAll: true, VmstatTickRates: true, Vmstat: "3.3.17", DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "252", LslocksOld: true, Slabtop3: true,
 		Procps3: true, WNoFrom: true},
 	"ubuntu-22.04": {Name: "ubuntu-22.04", Bcc: "0.18", Lscpu: "2.37", Lsipc: "2.37", Iotop: "0.6-24", Htop: "3.0", Sar: "12.5", Atop271: true, OldUsed: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.17",
-		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, LslocksOld: true, Slabtop3: true,
+		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, NetstatIfaceOld: true, LslocksOld: true, Slabtop3: true,
 		NumastatOld: true, ConntrackOld: true, Procps3: true},
 	// Ubuntu 24.04.5 (2026-11-21): the current tools' style and atop 2.10.0
 	// (checked against its root captures of every view in a VM).

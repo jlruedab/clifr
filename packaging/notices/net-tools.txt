@@ -1,4 +1,4 @@
-net-tools 2.10: the text of `clifr netstat -s`
+net-tools 2.10: the text of `clifr netstat -s` and the layout of `netstat -i`
 
 clifr's `netstat -s` prints each protocol counter in the sentence that
 net-tools' netstat prints for it (for example "%d incoming packets
@@ -6,6 +6,25 @@ delivered"), so that its output matches the real tool word for word. These
 sentences and the section headings come from net-tools 2.10, file
 statistics.c (https://github.com/ecki/net-tools, tag v2.10); clifr's code
 that prints them was written anew in Go (internal/query/netstat_stats.go).
+
+clifr's `netstat -i` (internal/query/netstat_iface.go) follows net-tools'
+netstat.c (iface_info: the table's headings), lib/interface.c
+(ife_print_short: the line layout and flag letters; the interface list:
+/proc/net/dev's interfaces and SIOCGIFCONF's address labels, kept sorted)
+and lib/nstrcmp.c (the order of names), of net-tools 2.10 and of the 2018
+snapshot 0eebece that Ubuntu 22.04 ships, written anew in Go. netstat.c
+says:
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or (at
+    your option) any later version.
+
+    Copyright (c) 1993 Fred Baumgarten
+
+lib/nstrcmp.c says "Copyright 1998 by Andi Kleen. Subject to the GPL."
+(rewritten by Bernd Eckenfels); lib/interface.c names its authors (Andi
+Kleen and others) and no license of its own.
 
 statistics.c says:
 
@@ -17,8 +36,9 @@ Bernd Eckenfels (1995-1996), Andi Kleen (1997-2000) and Donald Becker
 (1997-2000). net-tools is distributed with the GNU General Public License
 version 2 (COPYING); as statistics.c names no version of the GPL, section 9
 of that license allows any version published by the Free Software
-Foundation. clifr uses the sentences under the GNU General Public License
-version 3, which section 13 of both the GPLv3 and the GNU Affero General
-Public License version 3 allows to be combined with clifr's AGPL-3.0 code.
+Foundation (the same for lib/nstrcmp.c and lib/interface.c). clifr uses
+these parts under the GNU General Public License version 3, which section
+13 of both the GPLv3 and the GNU Affero General Public License version 3
+allows to be combined with clifr's AGPL-3.0 code.
 
 GNU General Public License version 3: https://www.gnu.org/licenses/gpl-3.0.txt

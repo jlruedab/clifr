@@ -387,7 +387,7 @@ func freeTool() *tool {
 
 func netstatTool() *tool {
 	return &tool{
-		name: "netstat", diff: true, synopsis: "-n -t|-u [-a|-l] [-p] [-W] [-4|-6]  |  -s [-t] [-u] [-w] [-6]",
+		name: "netstat", diff: true, synopsis: "-n -t|-u [-a|-l] [-p] [-W] [-4|-6]  |  -s [-t] [-u] [-w] [-6]  |  -i [-a]",
 		about: "TCP and UDP sockets (net-tools)",
 		opts: []opt{
 			{short: 't', long: "tcp", help: "TCP sockets"},
@@ -401,9 +401,15 @@ func netstatTool() *tool {
 			{short: '6', help: "only IPv6 sockets (with -s: the IPv6 statistics)"},
 			{short: 's', long: "statistics", help: "protocol statistics (/proc/net/snmp and netstat; recorded since 2026-10-21)"},
 			{short: 'w', long: "raw", help: "with -s: IP and ICMP statistics"},
+			{short: 'i', long: "interfaces", help: "the interface table (with -a: interfaces that are down too)"},
+			{short: 'e', long: "extend", help: "refused with -i (ifconfig's format is not supported)"},
+			{short: 'c', long: "continuous", help: "refused: use clifr's --since/--until with ip -s link"},
 		},
 		window: true,
 		notes: []string{
+			"-i: the interface table at the system sample at or before T (the host's network namespace),",
+			"as net-tools prints it (Ubuntu 22.04's: names cut to 8 columns); IPv4 address labels such as",
+			"eth0:1 as lines without statistics; -a adds the interfaces that are down.",
 			"-s: the counters at the system sample at or before T, in net-tools 2.10's words; -t, -u, -w",
 			"choose sections (sections net-tools has no table for are always shown, as by netstat).",
 			"Same data as ss. Without -a or -l: TCP in every state but LISTEN, connected UDP only.",
@@ -417,8 +423,20 @@ func netstatTool() *tool {
 			`clifr --since "02:00" --until "03:00" --list "netstat -ntp"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
 			tcp, udp := p.has("tcp"), p.has("udp")
+			if p.has("continuous") {
+				return nil, errors.New("netstat: -c is not supported: for interface counters over a period use --since/--until with \"ip -s link\" or \"sar -n DEV\"")
+			}
+			if c.diffAt != nil && (p.has("statistics") || p.has("interfaces")) {
+				return nil, errors.New("diff: netstat compares sockets (-t, -u), not -s or -i: compare those with nstat or ip -s link at the two moments")
+			}
 			if p.has("statistics") {
 				return prepareNetstatStats(p, c)
+			}
+			if p.has("interfaces") {
+				return prepareNetstatIface(p, c)
+			}
+			if p.has("extend") {
+				return nil, errors.New("netstat: -e is not supported")
 			}
 			switch {
 			case p.has("raw"):
@@ -688,6 +706,37 @@ func dfTool() *tool {
 			}, nil
 		},
 	}
+}
+
+// prepareNetstatIface is netstat -i [-a]: net-tools' interface table.
+func prepareNetstatIface(p parsed, c *runCtx) (func() error, error) {
+	for k := range p.set {
+		switch k {
+		case "interfaces", "all", "numeric":
+		case "extend":
+			return nil, errors.New("netstat: -i -e (ifconfig's format) is not supported; ip -s address shows the same")
+		default:
+			return nil, fmt.Errorf("netstat: -i takes -a, not --%s", k)
+		}
+	}
+	if len(p.pos) > 0 {
+		return nil, fmt.Errorf("netstat: unexpected argument %q", p.pos[0])
+	}
+	if c.w.IsRange() {
+		return nil, errors.New("netstat: -i needs --at (for interface counters over a range: ip -s link or sar -n DEV)")
+	}
+	return func() error {
+		lines, ts, err := query.NetstatIface(c.db, c.w.At, p.has("all"))
+		if err != nil {
+			return err
+		}
+		c.header("netstat -i at %s: the interfaces at the system sample at %s", query.FormatMS(c.w.At), query.FormatMS(ts))
+		st := query.StyleAt(c.db, c.w.At)
+		return c.emit(lines, func(int) rowMeta {
+			return rowMeta{TS: c.w.At, SampleTS: ts, Sampled: []string{"rx_ok", "rx_err", "rx_drp", "rx_ovr", "tx_ok", "tx_err", "tx_drp", "tx_ovr"}}
+		},
+			func(w io.Writer) { query.PrintNetstatIface(w, lines, st.NetstatIfaceOld) })
+	}, nil
 }
 
 func prepareNetstatStats(p parsed, c *runCtx) (func() error, error) {

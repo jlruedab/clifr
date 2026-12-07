@@ -20,6 +20,7 @@ Four BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept` and `tcptra
 - Checked against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 virtual machines: every `tcpconnect`, `tcpaccept` and `tcptracer` line the same. `execsnoop` differs in a last exec's trailing empty arguments (lost, as `ps` loses them) and where BCC itself failed to read an argument. `tcpaccept`'s time is when the connection was established (accept() usually returns microseconds later), and COMM is the process's name where BCC shows the thread's. `tcptracer` prints its lines in time order (BCC's come as its per-CPU buffers deliver them).
 
 **Also new:**
+- **`clifr netstat -i [-a]`**: net-tools' interface table at a moment (MTU, packets, errors, drops, overruns, flags), from the interfaces clifrd already records; Ubuntu 22.04's narrower layout too.
 - **Smaller recordings**: `proc_samples`, the largest table, is written sorted by process and time, which compresses better: 15.0 bytes a row instead of 28.2 on the development desktop.
 - **`lsof`** shows packet sockets (`pack`), raw sockets (`raw`, `raw6`), dma-buf files and namespace files as lsof 4.99 does, and IPv4-mapped addresses as IPv4.
 - **`ss`** shows a connection's bound device (`addr%if`: `SO_BINDTODEVICE`, a VRF) for every connection, not only those a keyframe saw, and an orphaned connection as TIME-WAIT once the peer's FIN arrives (it stayed FIN-WAIT-2).
@@ -30,6 +31,7 @@ Four BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept` and `tcptra
 - After a clock step (NTP correcting the clock after boot), the start times of processes recorded by a later clifrd run were moved by the step a second time: `ps` START and atop's `-v` start times could be a second early.
 - `ss --since --list` printed every connection twice when clifrd restarted within the range; the same could happen in `ss`, `netstat`, `lsof -i` and `oom`.
 - A TIME-WAIT socket was shown for 60 s after connections the kernel had aborted with a reset (Chrome's, on a desktop: nearly every inferred time-wait).
+- `clifr diff` with `netstat -s` printed one moment's statistics instead of a comparison; it now says to use `nstat` (and the same for the new `-i`).
 - `clifr verify` set aside differences it should not count: atop's kernel worker names, its missing process accounting, network cards atop cannot see in clifrd's sandbox, and atop's start times within a second.
 
 ## clifr 0.3.0 (pre-release), 2026-11
