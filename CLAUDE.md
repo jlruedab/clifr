@@ -3,7 +3,7 @@
 `clifrd` continuously records which processes existed, which sockets and open
 files each one held, short-lived process start/exit events and the system-wide
 counters, as Parquet files.
-`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`,
+`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`,
 `uptime`, `vmstat`, `mpstat`, `iostat`; clifr-only `events`, `life`, `oom`, `mounts`, `containers`, `pstore`) for a
 past moment or time range;
 `clifr info` and `clifr verify` describe and check the recording.
@@ -476,6 +476,15 @@ wait for the user's go-ahead.
   proc connector reads /proc: later ones). `args`: the arguments NUL-separated only when splitting `cmdline`
   at spaces would be wrong (an argument with a space, or empty: `bpfproc.ExactArgs`) and redaction changed
   nothing, else "" (redaction patterns run on the joined line). BCC captures: bench/results/bcc-captures-20261207.
+  `clifr execsnoop|tcpconnect|tcpaccept` (query/bcc.go, following BCC's Python tools, Apache-2.0,
+  packaging/notices/bcc.txt; `ToolStyle.Bcc` "" 0.35/0.36, "0.29", "0.25", "0.18"), range only: execsnoop from
+  `execs` + `processes.exec_ts` (ARGS = exe then argv[1:]; MAXARG/ARGSIZE cuts and the unreadable "..." as an
+  empty argument; `-n` matches comm only, as BCC's code does; `-u 0` = all users, BCC's `if args.uid:`);
+  tcpconnect = active `tcp_conns` with first_state SYN_SENT (mapped v6 as v4), tcpaccept = passive with
+  first_state SYN_RECV and an owner, at open_ts (the accept time is not recorded); pid 0 rows left out and counted.
+  Refused: -x, -C, -d, --cgroupmap, --mntnsmap. Compared with the captures (`compare.py` there): tcpconnect and
+  tcpaccept all the same; execsnoop differs only by the schema-16 chains, a last exec's trailing empty arguments
+  (lost in the joined command line) and BCC's own failed argument reads.
 - Memory balloons (schema 16, 2026-11-25): `sys_samples.balloon_pages` (/proc/vmstat nr_balloon_pages,
   Linux 6.14+, all balloon drivers; -1 without the line), `balloon_inflate`, `balloon_deflate` (since boot;
   virtio and VMware only). `query.BalloonChanges`: runs of samples where the balloon (pages, else inflate -

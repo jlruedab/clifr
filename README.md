@@ -48,7 +48,7 @@ It complements those tools: Prometheus tells you *when* something happened, clif
 
 ## What commands can I see with clifr?
 
-clifr can rebuild **51 commands**: 45 are the usual Linux tools and 6 are clifr's own. `clifr help COMMAND` shows the options each one supports.
+clifr can rebuild **54 commands**: 48 are the usual Linux tools and 6 are clifr's own. `clifr help COMMAND` shows the options each one supports.
 
 **Processes**
 
@@ -60,6 +60,7 @@ clifr can rebuild **51 commands**: 45 are the usual Linux tools and 6 are clifr'
 | `iotop` | each process's disk reads and writes per interval, as `iotop -b` prints them |
 | `htop` | htop's screen at a moment as text: CPU bars, memory, tasks, load, every process (`-t` tree) |
 | `pstree` | the process tree |
+| `execsnoop` | every exec over a period, as BCC's `execsnoop` prints it |
 | `pidstat` | CPU, memory, disk and context switches per process |
 | `sar` | sar's reports over a period, as `sar -f` prints a day's file: CPU, memory, swap, load, network |
 | `systemd-cgls` | processes grouped by service (cgroups) |
@@ -71,6 +72,7 @@ clifr can rebuild **51 commands**: 45 are the usual Linux tools and 6 are clifr'
 |---|---|
 | `ss`, `netstat` | TCP/UDP connections and which process had them open |
 | `ip` | interfaces (`link`), addresses (`address`), routes (`route`), rules (`rule`), ARP neighbours (`neigh`) and namespaces (`netns`) |
+| `tcpconnect`, `tcpaccept` | every TCP connect and accept over a period, as BCC's tools print them |
 | `nstat` | network protocol counters |
 | `conntrack -S`, `-C` | the firewall's connection-tracking statistics |
 
@@ -833,6 +835,30 @@ chooses one; a line on stderr says when a style other than current is used.
   columns): every header line laid out the same, 2,115 process lines with
   USER, PRI, NI, Command and the tree drawing the same, the other columns
   within a sample's drift; 3.0.5's header also at 6, 12, 24 and 40 CPUs.
+- `execsnoop [-T] [-t] [-U] [-q] [-M] [-u USER] [-n NAME] [-l LINE] [-P PPID]
+  [--max-args N]`, `tcpconnect [-t] [-U] [-L] [-c] [-p PID] [-P PORT[,...]]
+  [-4|-6] [-u UID]`, `tcpaccept [-T] [-t] [-p PID] [-P PORT[,...]] [-4|-6]`
+  (`--since`/`--until` only): BCC's tools over a period, as the recorded host's
+  release prints them (0.36 RHEL 9, 0.29 Ubuntu 24.04, 0.25 RHEL 8, 0.18 Ubuntu
+  22.04), from the recorded events. execsnoop: one line per exec, also each exec
+  a later exec of the same process replaced (`sh -c 'exec env X=1 prog'` gives
+  three lines; recorded since schema 17, before only the last); the file name
+  given to execve then the arguments, cut as execsnoop cuts them. Failed execs
+  (`-x`) and the CPU (`-C`) are not recorded and are refused; `-q` knows the
+  arguments' boundaries only for replaced execs whose arguments hold spaces (a
+  header says so), and a last exec's trailing empty arguments are lost.
+  tcpconnect: each connection that sent a SYN, refused ones too, IPv4-mapped
+  ones as IPv4; `-c` its per-destination counts; `-d` (DNS) is refused.
+  tcpaccept: each connection a process accepted, at the time it was
+  established (tcpaccept prints when `accept()` returns, usually microseconds
+  later). Every network namespace, as the real tools see them; COMM is the
+  process's name (BCC shows the calling thread's); connections with no known
+  process (kernel sockets) are left out and counted in a header line. They
+  follow BCC's Python code (Apache-2.0, packaging/notices/bcc.txt). Checked
+  against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 VMs
+  (2026-12-07): every tcpconnect and tcpaccept line the same; execsnoop the
+  same apart from the replaced execs (those recordings were schema 16), the
+  trailing empty arguments above and arguments BCC itself failed to read.
 - `pstree -p [-l] [-T] [-n] [-A|-U] [PID]`: psmisc's layout; threads are not
   recorded, so the tree is the one `-T` prints (`-p` is required: without it
   pstree merges identical subtrees). Over a range: one tree per sample with
