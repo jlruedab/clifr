@@ -3,7 +3,7 @@
 `clifrd` continuously records which processes existed, which sockets and open
 files each one held, short-lived process start/exit events and the system-wide
 counters, as Parquet files.
-`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`,
+`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`,
 `uptime`, `vmstat`, `mpstat`, `iostat`; clifr-only `events`, `life`, `oom`, `mounts`, `containers`, `pstore`) for a
 past moment or time range;
 `clifr info` and `clifr verify` describe and check the recording.
@@ -482,6 +482,11 @@ wait for the user's go-ahead.
   empty argument; `-n` matches comm only, as BCC's code does; `-u 0` = all users, BCC's `if args.uid:`);
   tcpconnect = active `tcp_conns` with first_state SYN_SENT (mapped v6 as v4), tcpaccept = passive with
   first_state SYN_RECV and an owner, at open_ts (the accept time is not recorded); pid 0 rows left out and counted.
+  `tcptracer` (`query.TracerEvents`): C = an active connection's first ESTABLISHED transition, A = tcpaccept's, X =
+  owner_until (app close) unless still in the handshake then (a SYN_SENT one only if reset or kernel-closed first),
+  both addresses set; an IPv6 socket to a mapped address has its C only with -6 (tcptracer's v4 kretprobe takes it);
+  NETNS 0 = meta netns_host; lines in time order (BCC's per-CPU buffers are not). 27 of 27 captures the same
+  (`compare-tracer.py`, Ubuntu 22.04's 0.18 does not compile).
   Refused: -x, -C, -d, --cgroupmap, --mntnsmap. Compared with the captures (`compare.py` there): tcpconnect and
   tcpaccept all the same; execsnoop differs only by the schema-16 chains, a last exec's trailing empty arguments
   (lost in the joined command line) and BCC's own failed argument reads.

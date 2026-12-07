@@ -48,7 +48,7 @@ It complements those tools: Prometheus tells you *when* something happened, clif
 
 ## What commands can I see with clifr?
 
-clifr can rebuild **54 commands**: 48 are the usual Linux tools and 6 are clifr's own. `clifr help COMMAND` shows the options each one supports.
+clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr's own. `clifr help COMMAND` shows the options each one supports.
 
 **Processes**
 
@@ -72,7 +72,7 @@ clifr can rebuild **54 commands**: 48 are the usual Linux tools and 6 are clifr'
 |---|---|
 | `ss`, `netstat` | TCP/UDP connections and which process had them open |
 | `ip` | interfaces (`link`), addresses (`address`), routes (`route`), rules (`rule`), ARP neighbours (`neigh`) and namespaces (`netns`) |
-| `tcpconnect`, `tcpaccept` | every TCP connect and accept over a period, as BCC's tools print them |
+| `tcpconnect`, `tcpaccept`, `tcptracer` | every TCP connect, accept and close over a period, as BCC's tools print them |
 | `nstat` | network protocol counters |
 | `conntrack -S`, `-C` | the firewall's connection-tracking statistics |
 
@@ -851,12 +851,17 @@ chooses one; a line on stderr says when a style other than current is used.
   ones as IPv4; `-c` its per-destination counts; `-d` (DNS) is refused.
   tcpaccept: each connection a process accepted, at the time it was
   established (tcpaccept prints when `accept()` returns, usually microseconds
-  later). Every network namespace, as the real tools see them; COMM is the
+  later). `tcptracer [-t] [-v] [-p PID] [-N NETNS] [-4|-6]`: C when a connection
+  the host opened became established, A when one was accepted (at the same
+  time as tcpaccept), X when the application closed a connected socket (refused
+  connects too), in time order (tcptracer prints them as its per-CPU buffers
+  deliver them); PID and COMM are the socket's owner, also for a close by
+  another process holding it. Every network namespace, as the real tools see them; COMM is the
   process's name (BCC shows the calling thread's); connections with no known
   process (kernel sockets) are left out and counted in a header line. They
   follow BCC's Python code (Apache-2.0, packaging/notices/bcc.txt). Checked
   against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 VMs
-  (2026-12-07): every tcpconnect and tcpaccept line the same; execsnoop the
+  (2026-12-07): every tcpconnect, tcpaccept and tcptracer line the same; execsnoop the
   same apart from the replaced execs (those recordings were schema 16), the
   trailing empty arguments above and arguments BCC itself failed to read.
 - `pstree -p [-l] [-T] [-n] [-A|-U] [PID]`: psmisc's layout; threads are not

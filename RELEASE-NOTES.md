@@ -1,5 +1,37 @@
 # Release notes
 
+## Not yet released (on master since 0.3.0)
+
+Four BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept` and `tcptracer`, from what clifrd records. Smaller recordings, and `ss`, `lsof` and the verification closer to the real tools.
+
+### Upgrading from 0.3.0
+
+- **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. The next release records schema 17 (0.3.0: schema 16), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
+- **The existing recording stays readable.** The part recorded by 0.3.0 has no replaced execs (see `execsnoop` below): there `execsnoop` shows each process's last exec only, and a header line says so.
+
+### What's new
+
+**`clifr execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`**: BCC's tools over `--since`/`--until`, as the recorded host's BCC release prints them (0.36 on RHEL 9, 0.29 on Ubuntu 24.04, 0.25 on RHEL 8, 0.18 on Ubuntu 22.04; Ubuntu 26.04's 0.35 prints as 0.36):
+- `execsnoop`: one line per exec, including each exec a later exec of the same process replaced: `sh -c 'exec env X=1 prog'` gives three lines, as execsnoop prints them. clifrd now records those replaced execs (until now only a process's last exec was kept).
+- `tcpconnect`: every connection that sent a SYN, refused ones too; `-c` counts them per destination.
+- `tcpaccept`: every connection a process accepted.
+- `tcptracer`: connects that were established (C), accepts (A) and the applications' closes (X), with the network namespace (`-v`, `-N`).
+- Most options work (`-T`, `-t`, `-U`, `-q`, `-M`, `-u`, `-n`, `-l`, `-P`, `-p`, `-L`, `-4`, `-6`, `-c`, `-v`, `-N`, `--max-args`); failed execs (`-x`), the CPU (`-C`) and DNS names (`-d`) are not recorded and are refused.
+- Checked against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 virtual machines: every `tcpconnect`, `tcpaccept` and `tcptracer` line the same. `execsnoop` differs in a last exec's trailing empty arguments (lost, as `ps` loses them) and where BCC itself failed to read an argument. `tcpaccept`'s time is when the connection was established (accept() usually returns microseconds later), and COMM is the process's name where BCC shows the thread's. `tcptracer` prints its lines in time order (BCC's come as its per-CPU buffers deliver them).
+
+**Also new:**
+- **Smaller recordings**: `proc_samples`, the largest table, is written sorted by process and time, which compresses better: 15.0 bytes a row instead of 28.2 on the development desktop.
+- **`lsof`** shows packet sockets (`pack`), raw sockets (`raw`, `raw6`), dma-buf files and namespace files as lsof 4.99 does, and IPv4-mapped addresses as IPv4.
+- **`ss`** shows a connection's bound device (`addr%if`: `SO_BINDTODEVICE`, a VRF) for every connection, not only those a keyframe saw, and an orphaned connection as TIME-WAIT once the peer's FIN arrives (it stayed FIN-WAIT-2).
+- **Hourly compaction also runs at a high load**: it was put off while the heap was above half the memory guard, so on a busy server no hour was compacted. Compaction adds about 1 point of one core in the hour it runs on the benchmark's busy load (2.27% to 2.99% on average over 75 minutes).
+- **`clifr SUBCOMMAND --help`** prints help: `clifr verify --help` ran the whole verification.
+
+**Fixed:**
+- After a clock step (NTP correcting the clock after boot), the start times of processes recorded by a later clifrd run were moved by the step a second time: `ps` START and atop's `-v` start times could be a second early.
+- `ss --since --list` printed every connection twice when clifrd restarted within the range; the same could happen in `ss`, `netstat`, `lsof -i` and `oom`.
+- A TIME-WAIT socket was shown for 60 s after connections the kernel had aborted with a reset (Chrome's, on a desktop: nearly every inferred time-wait).
+- `clifr verify` set aside differences it should not count: atop's kernel worker names, its missing process accounting, network cards atop cannot see in clifrd's sandbox, and atop's start times within a second.
+
 ## clifr 0.3.0 (pre-release), 2026-11
 
 `clifr tui`: browse a recording in the terminal to find the moment first, then see any tool at it. clifr is still a **working prototype**: tested in virtual machines and on one desktop, not yet on a production server.

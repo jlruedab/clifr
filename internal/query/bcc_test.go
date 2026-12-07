@@ -1,9 +1,14 @@
 package query
 
 import (
+	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
+
+	"clifr/internal/store"
+	"clifr/internal/testrec"
 )
 
 // Lines from BCC's tools in the test VMs (2026-12-07,
@@ -134,5 +139,113 @@ func TestTcpacceptLayout(t *testing.T) {
 		"09:46:40 0.008    21353   python3      6  ::1              58786 ::1              8766 \n"
 	if b.String() != want {
 		t.Errorf("tcpaccept -T -t:\n%s\nwant:\n%s", b.String(), want)
+	}
+}
+
+// tcptracer's lines in AlmaLinux 9 (BCC 0.36.1, 2026-12-07).
+func TestTcptracerLayout(t *testing.T) {
+	const ns = 4026531840
+	lines := []TracerLine{
+		{TS: 0, Type: "C", PID: 1365, Comm: "curl", IP: 4, SAddr: "127.0.0.1", DAddr: "127.0.0.1", SPort: 52430, DPort: 8765, NetNS: ns},
+		{TS: 1, Type: "A", PID: 1303, Comm: "python3", IP: 4, SAddr: "127.0.0.1", DAddr: "127.0.0.1", SPort: 8765, DPort: 52430, NetNS: ns},
+		{TS: 11, Type: "X", PID: 1305, Comm: "python3", IP: 6, SAddr: "::ffff:127.0.0.1", DAddr: "::ffff:127.0.0.1", SPort: 8767, DPort: 45088, NetNS: ns, Mapped: true},
+		{TS: 12, Type: "C", PID: 1377, Comm: "python3", IP: 6, SAddr: "::ffff:127.0.0.1", DAddr: "::ffff:127.0.0.1", SPort: 52448, DPort: 8765, NetNS: ns, Mapped: true},
+	}
+	for _, c := range []struct {
+		name string
+		o    TracerOpts
+		want string
+	}{
+		{"default", TracerOpts{}, "T  PID    COMM             IP SADDR            DADDR            SPORT  DPORT \n" +
+			"C  1365   curl             4  127.0.0.1        127.0.0.1        52430  8765  \n" +
+			"A  1303   python3          4  127.0.0.1        127.0.0.1        8765   52430 \n" +
+			"X  1305   python3          6  [::ffff:127.0.0.1] [::ffff:127.0.0.1] 8767   45088 \n"},
+		{"-t", TracerOpts{Timestamp: true}, "TIME(s)  T  PID    COMM             IP SADDR            DADDR            SPORT  DPORT \n" +
+			"0.000    C  1365   curl             4  127.0.0.1        127.0.0.1        52430  8765  \n" +
+			"0.001    A  1303   python3          4  127.0.0.1        127.0.0.1        8765   52430 \n" +
+			"0.011    X  1305   python3          6  [::ffff:127.0.0.1] [::ffff:127.0.0.1] 8767   45088 \n"},
+		{"-v -t", TracerOpts{Verbose: true, Timestamp: true, IP: 4},
+			"TIME(ns)      TYPE         PID    COMM             IP SADDR            DADDR            SPORT  DPORT  NETNS   \n" +
+				"0             connect      1365   curl             4  127.0.0.1        127.0.0.1        52430  8765   4026531840\n" +
+				"1000000       accept       1303   python3          4  127.0.0.1        127.0.0.1        8765   52430  4026531840\n"},
+		{"-v -N", TracerOpts{Verbose: true, NetNS: ns, PID: 1305},
+			"TYPE         PID    COMM             IP SADDR            DADDR            SPORT  DPORT  \n" +
+				"close        1305   python3          6  [::ffff:127.0.0.1] [::ffff:127.0.0.1] 8767   45088 \n"},
+		// With -6 the mapped connect has its C.
+		{"-6", TracerOpts{IP: 6}, "T  PID    COMM             IP SADDR            DADDR            SPORT  DPORT \n" +
+			"X  1305   python3          6  [::ffff:127.0.0.1] [::ffff:127.0.0.1] 8767   45088 \n" +
+			"C  1377   python3          6  [::ffff:127.0.0.1] [::ffff:127.0.0.1] 52448  8765  \n"},
+	} {
+		var b strings.Builder
+		PrintTcptracer(&b, FilterTracer(lines, c.o), c.o)
+		want := "Tracing TCP established connections. Ctrl-C to end.\n" + c.want
+		if b.String() != want {
+			t.Errorf("tcptracer %s:\n%s\nwant:\n%s", c.name, b.String(), want)
+		}
+	}
+}
+
+// TestTracerEvents: tcptracer's rules on recorded connections.
+func TestTracerEvents(t *testing.T) {
+	ip := func(s string) store.Addr { return store.AddrOf(netip.MustParseAddr(s)) }
+	conn := func(id int64, lport uint16, dir store.Direction, first uint8, open, closeTS, ownerUntil int64) store.TCPConn {
+		return store.TCPConn{ID: id, PID: 10, StartTime: 900, FD: -1, Family: 4, LAddr: ip("10.0.0.1"), LPort: lport,
+			RAddr: ip("10.0.0.2"), RPort: 443, Direction: dir, OpenTS: open, CloseTS: closeTS, LastSeen: closeTS,
+			OwnerUntil: ownerUntil, FirstState: first, Source: store.SrcEBPF}
+	}
+	refused := conn(2, 4002, store.DirActive, 2, 2000, 2001, 2002)
+	refused.ResetsReceived = 1
+	nokernel := conn(6, 4006, store.DirActive, 2, 2600, 0, 0)
+	nokernel.PID = 0
+	mapped := conn(7, 4007, store.DirActive, 2, 2700, 2800, 2800)
+	mapped.Family, mapped.LAddr, mapped.RAddr = 6, ip("::ffff:10.0.0.1"), ip("::ffff:10.0.0.2")
+	listener := conn(8, 22, store.DirPassive, 10, 100, 0, 3000)
+	listener.RAddr, listener.RPort = store.Addr{}, 0
+	db := testrec.Open(t, nil, &store.Batch{Sample: store.Sample{TS: 1000},
+		ProcInserts: []store.ProcRow{{ID: 101, PID: 10, StartTime: 900, PPID: 1, Comm: "app",
+			Cmdline: "app", Argv0Len: 3, FirstSeen: 400, Source: "sample"}},
+		TCPConns: []store.TCPConn{
+			conn(1, 4001, store.DirActive, 2, 1500, 2600, 2500), // connect, established, closed: C, X
+			refused, // refused: X only
+			conn(3, 4003, store.DirActive, 2, 2100, 2200, 2200), // closed in SYN_SENT by the application: none
+			conn(4, 443, store.DirPassive, 3, 2300, 2500, 2450), // accepted and closed: A, X
+			conn(5, 4005, store.DirActive, 2, 500, 2350, 2300),  // established before the range: X only
+			nokernel, // no process: counted
+			mapped,   // mapped: X (C only with -6)
+			listener, // listener closed: none
+		},
+		TCPTrans: []store.TCPTransition{
+			{ConnID: 1, TS: 1501, Old: 2, New: 1},
+			{ConnID: 2, TS: 2001, Old: 2, New: 7},
+			{ConnID: 3, TS: 2200, Old: 2, New: 7},
+			{ConnID: 4, TS: 2301, Old: 3, New: 1},
+			{ConnID: 5, TS: 501, Old: 2, New: 1},
+			{ConnID: 6, TS: 2601, Old: 2, New: 1},
+			{ConnID: 7, TS: 2701, Old: 2, New: 1},
+		},
+	}, &store.Batch{Sample: store.Sample{TS: 5000}})
+	lines, unknown, err := TracerEvents(db, 1000, 4000, 99)
+	if err != nil {
+		t.Fatal(err)
+	}
+	show := func(ls []TracerLine) string {
+		var got []string
+		for _, l := range ls {
+			got = append(got, fmt.Sprintf("%d %s %d %d", l.TS, l.Type, l.SPort, l.NetNS))
+		}
+		return strings.Join(got, "\n")
+	}
+	want := "1501 C 4001 99\n2002 X 4002 99\n2300 A 443 99\n2300 X 4005 99\n2450 X 443 99\n2500 X 4001 99\n2701 C 4007 99\n2800 X 4007 99"
+	if got := show(lines); got != want {
+		t.Errorf("events:\n%s\nwant:\n%s", got, want)
+	}
+	if unknown != 1 {
+		t.Errorf("%d without a process, want 1", unknown)
+	}
+	if got, want := show(FilterTracer(lines, TracerOpts{})), strings.Replace(want, "2701 C 4007 99\n", "", 1); got != want {
+		t.Errorf("default filter (no mapped C):\n%s\nwant:\n%s", got, want)
+	}
+	if got := show(FilterTracer(lines, TracerOpts{IP: 6})); got != "2701 C 4007 99\n2800 X 4007 99" {
+		t.Errorf("-6:\n%s", got)
 	}
 }

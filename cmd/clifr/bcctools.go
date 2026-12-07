@@ -10,7 +10,7 @@ import (
 	"clifr/internal/query"
 )
 
-// BCC's execsnoop, tcpconnect and tcpaccept over a recorded range
+// BCC's execsnoop, tcpconnect, tcpaccept and tcptracer over a recorded range
 // (query/bcc.go follows their code).
 
 // bccRefused are options of BCC's tools that need what clifr did not record
@@ -183,16 +183,21 @@ func tcpRun(c *runCtx, name string, connect bool, f query.TCPFilter) ([]query.TC
 		what = "accepts"
 	}
 	c.header("%s: %d %s, %s .. %s", name, len(lines), what, query.FormatMS(c.w.From), query.FormatMS(c.w.To))
+	return lines, tcpNotes(c, name, unknown)
+}
+
+// tcpNotes: the header lines and checks the TCP tools share.
+func tcpNotes(c *runCtx, name string, unknown int) error {
 	if unknown > 0 {
 		c.header("%s: %d more without a known process (not owned by one, or opened before its owner was seen) left out", name, unknown)
 	}
 	if query.MetaAt(c.db, "tcp", c.w.From) == "sample" {
-		return nil, fmt.Errorf("%s: recorded with --tcp sample: TCP connections were sampled, not traced", name)
+		return fmt.Errorf("%s: recorded with --tcp sample: TCP connections were sampled, not traced", name)
 	}
 	if n := query.BudgetNote(c.db, c.w.From, c.w.To, "tcp"); n != "" {
 		c.header("%s", n)
 	}
-	return lines, nil
+	return nil
 }
 
 func tcpFilterOpts(name string, p parsed) (query.TCPFilter, error) {
@@ -316,6 +321,74 @@ func tcpacceptTool() *tool {
 				}
 				return c.emit(lines, func(i int) rowMeta { return rowMeta{TS: lines[i].TS, From: c.w.From, To: c.w.To} },
 					func(w io.Writer) { query.PrintTcpaccept(w, lines, p.has("time"), p.has("timestamp"), query.BccClock) })
+			}, nil
+		},
+	}
+}
+
+func tcptracerTool() *tool {
+	return &tool{
+		name:     "tcptracer",
+		synopsis: "[-t] [-v] [-p PID] [-N NETNS] [-4|-6]",
+		about:    "TCP connects, accepts and closes as BCC's tcptracer prints them",
+		opts: append([]opt{
+			{short: 't', long: "timestamp", help: "time since the first event shown (seconds; nanoseconds with -v)"},
+			{short: 'p', long: "pid", arg: "PID", help: "only this process's events"},
+			{short: 'N', long: "netns", arg: "NETNS", help: "only this network namespace (its inode number)"},
+			{short: '4', long: "ipv4", help: "only IPv4 sockets"},
+			{short: '6', long: "ipv6", help: "only IPv6 sockets (IPv4-mapped ones included)"},
+			{short: 'v', long: "verbose", help: "event names and the NETNS column"},
+		}, bccMapOpts...),
+		window: true,
+		notes: []string{
+			"BCC's tcptracer (the same in BCC 0.18 to 0.36; 0.18 has no -4, -6). Over --since ..",
+			"--until, from the TCP events, in every network namespace: C when a connection the host",
+			"opened became established, A when a process accepted one (at the time it was established:",
+			"the accept time is not recorded), X when the application closed a connected socket, refused",
+			"connects included (not one closed during its handshake). Lines are in time order (tcptracer",
+			"prints them as its per-CPU buffers deliver them). PID and COMM are the socket's owner process",
+			"(tcptracer shows the calling thread's; an X by another process holding the socket is shown",
+			"as the owner's). As tcptracer, an IPv6 socket connecting to an IPv4-mapped address has a C",
+			"only with -6. Connections with no known process are left out (a header line counts them).",
+			"-t counts from the first event shown; -v -t prints milliseconds as nanoseconds.",
+		},
+		examples: []string{`clifr --since "02:00" --until "02:05" "tcptracer -t"`,
+			`clifr --since "02:00" --until "03:00" "tcptracer -v -p 1234"`},
+		prepare: func(p parsed, c *runCtx) (func() error, error) {
+			const name = "tcptracer"
+			if err := bccCheck(name, p, c); err != nil {
+				return nil, err
+			}
+			f, err := tcpFilterOpts(name, p)
+			if err != nil {
+				return nil, err
+			}
+			o := query.TracerOpts{Timestamp: p.has("timestamp"), Verbose: p.has("verbose"), PID: f.PID, IP: f.IP}
+			if v, ok := p.set["netns"]; ok {
+				if o.NetNS, err = strconv.ParseUint(v, 10, 32); err != nil {
+					return nil, fmt.Errorf("%s: bad NETNS %q", name, v)
+				}
+			}
+			return func() error {
+				hostNS := query.MetaAt(c.db, "netns_host", c.w.From)
+				if hostNS == "" {
+					hostNS = query.MetaAt(c.db, "netns_host", c.w.To)
+				}
+				host, _ := strconv.ParseUint(hostNS, 10, 32)
+				lines, unknown, err := query.TracerEvents(c.db, c.w.From, c.w.To, host)
+				if err != nil {
+					return err
+				}
+				lines = query.FilterTracer(lines, o)
+				c.header("%s: %d events, %s .. %s", name, len(lines), query.FormatMS(c.w.From), query.FormatMS(c.w.To))
+				if host == 0 {
+					c.header("%s: the host's network namespace is not recorded (before schema 15): its NETNS shows as 0", name)
+				}
+				if err := tcpNotes(c, name, unknown); err != nil {
+					return err
+				}
+				return c.emit(lines, func(i int) rowMeta { return rowMeta{TS: lines[i].TS, From: c.w.From, To: c.w.To} },
+					func(w io.Writer) { query.PrintTcptracer(w, lines, o) })
 			}, nil
 		},
 	}

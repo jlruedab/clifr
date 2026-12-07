@@ -136,6 +136,7 @@ func addSystemTools() {
 	addTool(execsnoopTool())
 	addTool(tcpconnectTool())
 	addTool(tcpacceptTool())
+	addTool(tcptracerTool())
 	addTool(sarTool())
 	addTool(nstatTool())
 	addTool(ipTool())

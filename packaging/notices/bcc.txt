@@ -1,13 +1,14 @@
-BCC: parts of clifr's execsnoop, tcpconnect and tcpaccept
+BCC: parts of clifr's execsnoop, tcpconnect, tcpaccept and tcptracer
 
-clifr's execsnoop, tcpconnect and tcpaccept print what BCC's tools of those
+clifr's execsnoop, tcpconnect, tcpaccept and tcptracer print what BCC's tools of those
 names print (https://github.com/iovisor/bcc), as RHEL (0.25.0, 0.36.1) and
 Ubuntu (0.18.0, 0.29.1, 0.35.0) ship them. Parts of clifr's Go code follow
 those tools' Python code, written anew in Go:
 
 - internal/query/bcc.go: the headers' and lines' layout of each release
   (execsnoop's print_event, tcpconnect's print_ipv4_event, print_ipv6_event
-  and depict_cnt, tcpaccept's print_ipv4_event and print_ipv6_event), the
+  and depict_cnt, tcpaccept's and tcptracer's print_ipv4_event and
+  print_ipv6_event), which connections tcptracer's kernel side reports, the
   arguments execsnoop's kernel side collects (the file name, at most MAXARG
   fields of ARGSIZE bytes, the "..." marker), -q's quoting, and the filters'
   order and rules (-u, -P, -n on the command name, -l on the arguments).
@@ -19,6 +20,9 @@ Their notices:
     Licensed under the Apache License, Version 2.0 (the "License")
   tools/tcpconnect.py, tools/tcpaccept.py:
     Copyright (c) 2015 Brendan Gregg.
+    Licensed under the Apache License, Version 2.0 (the "License")
+  tools/tcptracer.py:
+    Copyright 2017-2020 Kinvolk GmbH
     Licensed under the Apache License, Version 2.0 (the "License")
 
 clifr's Go code that follows them is a derivative work in the sense of the
