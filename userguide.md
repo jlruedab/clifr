@@ -433,6 +433,8 @@ clifr --json --plain --tz UTC --since "2026-11-04 00:00" "events --type gap"
 | What started or exited, however briefly? | `--since A --until B "events --type start,exit --name REGEX"`, `"life --name REGEX"` |
 | Who talked to whom over TCP? | `--since A --until B "ss -tanp"` (one row per process), `--list "ss -tnp"` (every connection) |
 | What was listening? | `--at T "ss -ltnp"` |
+| Which commands ran, with their arguments? | `--since A --until B "execsnoop -T -U"` (each exec, also those a later exec replaced), `"execsnoop -l REGEX"` |
+| Who connected where, who accepted, who closed? | `--since A --until B "tcpconnect -U"`, `"tcpconnect -c"` (per destination), `"tcpaccept"`, `"tcptracer -v"` (connect, accept and close, with the network namespace) |
 | Who was logged in, from where? | `--at T "w"`, `--at T "who -a"`, `--since A --until B "last"` (logins with their logout) |
 | CPU, memory, disk and load over time | `--since A --until B "vmstat 60"`, `"mpstat -P ALL 60"`, `"iostat -x 60"`, `"pidstat -u 300"` |
 | What changed between a good and a bad moment? | `diff --at A --at B "ps aux"` (also ss, netstat, lsof, df, mount, findmnt; `change` is `+`, `-` or `~`) |
@@ -465,6 +467,7 @@ In JSON every command writes all of its fields: `ps -o pid,rss` selects rows lik
 - `iotop`: one object per screen (over a range the first is iotop's own first screen, all zeros, `from_ms` absent) with the totals per second and `processes` as shown (`-o`, `-p`, `-u` applied, in the screen's order): `read_bytes`, `write_bytes` over `seconds`, `blkio_delay_ns`.
 - `atop`: one object per screen: `interval` (false: the screen since boot), `seconds`, `elapsed`, `view`, `system` (each line's `label`, `PRC`, `CPU`, `cpu`, `MEM`, `DSK`…, with its `fields` by atop's names) and `processes` (the view's columns: `PID`, `CPU`, `RDDSK`, `CMD`…). Values are strings as atop prints them (`"6.0G"`, `"22m12s"`, `"3%"`): convert them yourself.
 - `mountstats`: no JSON output. Use the text output.
+- `tcpconnect -c`: the connections it counts, one object each, not the counts (count them with jq: `jq -r '"\(.raddr) \(.rport)"' | sort | uniq -c`). `execsnoop`'s `args` are the arguments as an array (the file name first), uncut; `exact` says whether their boundaries were recorded (else split at spaces).
 
 When in doubt, run the command once without `--json` and compare. For example:
 

@@ -23,7 +23,8 @@ type ToolStyle struct {
 	// Sar: the sysstat release (sar): "" 12.7.7, "12.6" 12.6.1 (Ubuntu 24.04),
 	// "12.5" 12.5.x (RHEL 9's 12.5.4, Ubuntu 22.04's 12.5.2), "11.7" 11.7.3 (RHEL 8).
 	Sar string
-	// Bcc: the BCC release (execsnoop, tcpconnect, tcpaccept): "" 0.35/0.36
+	// Bcc: the BCC release (execsnoop, tcpconnect; tcpaccept and tcptracer
+	// print the same in all, apart from options): "" 0.35/0.36
 	// (RHEL 9's 0.36.1), "0.29" (Ubuntu 24.04), "0.25" (RHEL 8), "0.18"
 	// (Ubuntu 22.04).
 	Bcc string

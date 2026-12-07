@@ -1157,7 +1157,8 @@ chooses one; a line on stderr says when a style other than current is used.
   exact (events) or fixed for the object's life. `info` and `verify` write
   one object; `top`, `htop`, `iotop` and `atop` one per screen (its processes
   inside), `sar` one per value line (`report`, `item`, `values` by sar's
-  column titles). The user guide's "Using clifr from an AI agent" lists
+  column titles); `tcpconnect -c` the connections it counts, not the counts.
+  The user guide's "Using clifr from an AI agent" lists
   each command's form.
 
       {"ts_ms":1792380606000,"sample_ts_ms":1792380585319,"state":"ESTAB","recv_q":0,"send_q":0,
