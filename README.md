@@ -876,6 +876,20 @@ chooses one; a line on stderr says when a style other than current is used.
   `-C`) the same; execsnoop the
   same apart from the replaced execs (those recordings were schema 16), the
   trailing empty arguments above and arguments BCC itself failed to read.
+  BCC's `--cgroupmap` and `--mntnsmap` take a BPF map a live tracer reads and
+  are refused; on all four tools clifr's `--cgroup PATH` (that cgroup and
+  those below it, as `systemd-cgls` names them), `--mntns INODE` (`lsns -t
+  mnt`) and `--container NAME|ID` (as `ps --container`) filter by the recorded
+  ones instead. clifrd reads a process's cgroup and mount namespace when it
+  first samples it: a process that lived between samples takes its nearest
+  sampled ancestor's (a child starts in its parent's), but not through PID 1
+  (systemd moves a child into its unit's cgroup before the exec); a header
+  line counts the lines matched that way and those left out for want of
+  one. Checked against BCC with pinned maps in Alma 9 (0.36) and Ubuntu 24.04
+  (0.29), 2026-12-08: a systemd unit's cgroup and an `unshare -m` namespace,
+  each with execs, connects and accepts, beside the same load outside both:
+  every tcpconnect, tcpaccept and tcptracer line the same, and every
+  execsnoop line but the known differences above.
 - `tcpretrans [-l] [-c] [-s] [-4|-6]` (`--since`/`--until` only, recorded since
   schema 18): BCC's tcpretrans, as the host's release prints it (0.18: PID 6
   wide). One line per retransmit in every network namespace, in time order: the

@@ -436,6 +436,7 @@ clifr --json --plain --tz UTC --since "2026-11-04 00:00" "events --type gap"
 | Which commands ran, with their arguments? | `--since A --until B "execsnoop -T -U"` (each exec, also those a later exec replaced), `"execsnoop -l REGEX"` |
 | Which commands failed to start (not found, permission denied)? | `--since A --until B "execsnoop -x -T"`: the failed ones have RET `-2` (no such file) or `-13` (permission denied); a command found through `PATH` fails once per directory before it runs |
 | Who connected where, who accepted, who closed? | `--since A --until B "tcpconnect -U"`, `"tcpconnect -c"` (per destination), `"tcpaccept"`, `"tcptracer -v"` (connect, accept and close, with the network namespace) |
+| What did one service or container run, and where did it connect? | `--since A --until B "execsnoop --cgroup /system.slice/NAME.service"`, `"tcpconnect --container NAME"`, `"tcptracer --mntns INODE"` (BCC's `--cgroupmap`/`--mntnsmap`, from the recorded cgroups and mount namespaces) |
 | Was the network losing packets, and on which connections? | `--since A --until B "tcpretrans -c"` (retransmits per flow), `"tcpretrans -l -s"` (each one, tail loss probes too, with the sequence number: the same number again = the same segment resent) |
 | Who was logged in, from where? | `--at T "w"`, `--at T "who -a"`, `--since A --until B "last"` (logins with their logout) |
 | CPU, memory, disk and load over time | `--since A --until B "vmstat 60"`, `"mpstat -P ALL 60"`, `"iostat -x 60"`, `"pidstat -u 300"` |

@@ -17,8 +17,8 @@ import (
 // or a live BPF map.
 var bccRefused = []struct{ key, why string }{
 	{"dns", "-d (the DNS query before a connect) is not recorded"},
-	{"cgroupmap", "--cgroupmap takes a live BPF map: filter by PID instead"},
-	{"mntnsmap", "--mntnsmap takes a live BPF map"},
+	{"cgroupmap", "--cgroupmap takes a live BPF map: use --cgroup PATH or --container NAME (the recorded cgroups)"},
+	{"mntnsmap", "--mntnsmap takes a live BPF map: use --mntns INODE or --container NAME (the recorded mount namespaces)"},
 }
 
 func bccCheck(name string, p parsed, c *runCtx) error {
@@ -57,8 +57,78 @@ func bccPorts(name, v string) ([]int, error) {
 }
 
 var bccMapOpts = []opt{
-	{long: "cgroupmap", arg: "MAP", help: "refused: takes a live BPF map"},
-	{long: "mntnsmap", arg: "MAP", help: "refused: takes a live BPF map"},
+	{long: "cgroupmap", arg: "MAP", help: "refused: takes a live BPF map (see --cgroup, --container)"},
+	{long: "mntnsmap", arg: "MAP", help: "refused: takes a live BPF map (see --mntns, --container)"},
+	{long: "cgroup", arg: "PATH", help: "clifr's: only processes in this cgroup or below it (a path as systemd-cgls shows it)"},
+	{long: "mntns", arg: "INODE", help: "clifr's: only processes in this mount namespace (lsns -t mnt)"},
+	{long: "container", arg: "NAME|ID", help: "clifr's: only processes in this container (as ps --container)"},
+}
+
+// bccScopeNote is the notes' paragraph on the stand-ins for the map options.
+var bccScopeNote = []string{
+	"--cgroup, --mntns and --container stand in for BCC's --cgroupmap and --mntnsmap (BPF maps a",
+	"live tracer reads) from the recorded cgroups and mount namespaces: a process's are read when",
+	"clifrd first samples it; one that lived between samples takes its nearest sampled ancestor's",
+	"(not through PID 1: systemd moves a child into its unit's cgroup), and a header line counts",
+	"those and the lines left out for want of one. --cgroup takes the cgroups below PATH too.",
+}
+
+// bccScope reads --cgroup, --mntns and --container (inactive when none).
+func bccScope(name string, p parsed, c *runCtx) (query.ScopeFilter, string, error) {
+	var f query.ScopeFilter
+	var what []string
+	if v, ok := p.set["cgroup"]; ok {
+		if !strings.HasPrefix(v, "/") {
+			return f, "", fmt.Errorf("%s: --cgroup %q: a path from the hierarchy's root, such as /system.slice/nginx.service", name, v)
+		}
+		f.Cgroup = v
+		what = append(what, "cgroup")
+	}
+	if v, ok := p.set["mntns"]; ok {
+		n, err := query.ParseMntNS(v)
+		if err != nil {
+			return f, "", fmt.Errorf("%s: --mntns: %w", name, err)
+		}
+		f.MntNS = n
+		what = append(what, "mount namespace")
+	}
+	if v, ok := p.set["container"]; ok {
+		test, label, err := query.ContainerFilter(c.db, c.w.From, c.w.To, v)
+		if err != nil {
+			return f, "", fmt.Errorf("%s: %w", name, err)
+		}
+		f.Container = test
+		c.header("%s: %s", name, label)
+		if len(what) == 0 || what[0] != "cgroup" {
+			what = append([]string{"cgroup"}, what...)
+		}
+	}
+	return f, strings.Join(what, " and "), nil
+}
+
+// keepScope filters lines by the process (pid at ts) of each, with the
+// header line of the counts.
+func keepScope[T any](c *runCtx, name string, p parsed, lines []T, of func(T) (int, int64)) ([]T, error) {
+	f, what, err := bccScope(name, p, c)
+	if err != nil || !f.Active() {
+		return lines, err
+	}
+	sc, err := query.LoadProcScope(c.db, c.w.From, c.w.To)
+	if err != nil {
+		return nil, err
+	}
+	var n query.ScopeCount
+	out := lines[:0:0]
+	for _, l := range lines {
+		pid, ts := of(l)
+		if f.Keep(sc, pid, ts, &n) {
+			out = append(out, l)
+		}
+	}
+	if note := n.Note(what); note != "" {
+		c.header("%s: %s", name, note)
+	}
+	return out, nil
 }
 
 func execsnoopTool() *tool {
@@ -81,7 +151,7 @@ func execsnoopTool() *tool {
 			{short: 'P', long: "ppid", arg: "PPID", help: "only execs whose parent is PPID"},
 		}, bccMapOpts...),
 		window: true,
-		notes: []string{
+		notes: append([]string{
 			"BCC's execsnoop (the tool every distribution packages as execsnoop or execsnoop-bpfcc) as the",
 			"recorded host's release prints it: 0.36 (RHEL 9; 0.35 the same), 0.29 (Ubuntu 24.04), 0.25",
 			"(RHEL 8), 0.18 (Ubuntu 22.04: PID 6 wide). One line per exec in --since .. --until, also each",
@@ -99,7 +169,7 @@ func execsnoopTool() *tool {
 			"name only (as execsnoop does, whatever its help says), -l the arguments joined by spaces.",
 			"-q: the arguments' boundaries are recorded for replaced execs whose arguments hold spaces",
 			"or are empty; others are split at spaces (a header line says so). -t counts from --since.",
-		},
+		}, bccScopeNote...),
 		examples: []string{`clifr --since "02:00" --until "02:05" "execsnoop -T -U"`,
 			`clifr --since "02:00" --until "03:00" "execsnoop -l backup -q"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
@@ -146,6 +216,9 @@ func execsnoopTool() *tool {
 					return err
 				}
 				lines = query.ExecsnoopFilter(lines, o)
+				if lines, err = keepScope(c, name, p, lines, func(l query.ExecLine) (int, int64) { return l.PID, l.TS }); err != nil {
+					return err
+				}
 				c.header("execsnoop: %d execs, %s .. %s", len(lines), query.FormatMS(c.w.From), query.FormatMS(c.w.To))
 				schema := query.MetaAt(c.db, "schema_version", c.w.From)
 				if schema == "" { // --since before the first run
@@ -186,12 +259,15 @@ func execsnoopTool() *tool {
 
 // tcpRun reads the connects or accepts of the window, with the headers both
 // tools share.
-func tcpRun(c *runCtx, name string, connect bool, f query.TCPFilter) ([]query.TCPLine, error) {
+func tcpRun(c *runCtx, name string, p parsed, connect bool, f query.TCPFilter) ([]query.TCPLine, error) {
 	lines, unknown, err := query.TCPEvents(c.db, c.w.From, c.w.To, connect)
 	if err != nil {
 		return nil, err
 	}
 	lines = query.FilterTCP(lines, f, !connect)
+	if lines, err = keepScope(c, name, p, lines, func(l query.TCPLine) (int, int64) { return l.PID, l.TS }); err != nil {
+		return nil, err
+	}
 	what := "connects"
 	if !connect {
 		what = "accepts"
@@ -256,7 +332,7 @@ func tcpconnectTool() *tool {
 			{short: 'd', long: "dns", help: "refused: DNS queries are not recorded"},
 		}, bccMapOpts...),
 		window: true,
-		notes: []string{
+		notes: append([]string{
 			"BCC's tcpconnect as the recorded host's release prints it (0.18, Ubuntu 22.04: PID 6 wide and",
 			"no -L, -4, -6; the same otherwise). One line per connection the recorded host opened in",
 			"--since .. --until, from the TCP events (meta tcp \"events\"): each connect that sent a SYN,",
@@ -265,7 +341,7 @@ func tcpconnectTool() *tool {
 			"listed as IPv4, as tcpconnect does. Connections with no known process (kernel sockets) are",
 			"left out (a header line counts them). -t counts from the first connect shown. -c: the",
 			"counts tcpconnect prints at Ctrl-C (IPv4, then IPv6; most first, ties in the order seen).",
-		},
+		}, bccScopeNote...),
 		examples: []string{`clifr --since "02:00" --until "02:05" "tcpconnect -t -U"`,
 			`clifr --since "02:00" --until "03:00" "tcpconnect -c -P 5432"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
@@ -284,7 +360,7 @@ func tcpconnectTool() *tool {
 			}
 			o := query.TcpconnectOpts{Timestamp: p.has("timestamp"), PrintUID: p.has("print-uid"), LPort: p.has("lport"), Count: p.has("count")}
 			return func() error {
-				lines, err := tcpRun(c, name, true, f)
+				lines, err := tcpRun(c, name, p, true, f)
 				if err != nil {
 					return err
 				}
@@ -310,14 +386,14 @@ func tcpacceptTool() *tool {
 			{short: '6', long: "ipv6", help: "only IPv6"},
 		}, bccMapOpts...),
 		window: true,
-		notes: []string{
+		notes: append([]string{
 			"BCC's tcpaccept (the same in BCC 0.18 to 0.36; 0.18 has no -4, -6). One line per",
 			"connection a process accepted in --since .. --until, from the TCP events, in every network",
 			"namespace. The time is when the connection was established: tcpaccept prints it when",
 			"accept() returns, usually microseconds later (later when the application is slow to accept).",
 			"Connections no process accepted are left out, as by tcpaccept. COMM is the process's name",
 			"(tcpaccept shows the accepting thread's). -t counts from the first accept shown.",
-		},
+		}, bccScopeNote...),
 		examples: []string{`clifr --since "02:00" --until "02:05" "tcpaccept -T -P 443"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
 			const name = "tcpaccept"
@@ -329,7 +405,7 @@ func tcpacceptTool() *tool {
 				return nil, err
 			}
 			return func() error {
-				lines, err := tcpRun(c, name, false, f)
+				lines, err := tcpRun(c, name, p, false, f)
 				if err != nil {
 					return err
 				}
@@ -354,7 +430,7 @@ func tcptracerTool() *tool {
 			{short: 'v', long: "verbose", help: "event names and the NETNS column"},
 		}, bccMapOpts...),
 		window: true,
-		notes: []string{
+		notes: append([]string{
 			"BCC's tcptracer (the same in BCC 0.18 to 0.36; 0.18 has no -4, -6). Over --since ..",
 			"--until, from the TCP events, in every network namespace: C when a connection the host",
 			"opened became established, A when a process accepted one (at the time it was established:",
@@ -365,7 +441,7 @@ func tcptracerTool() *tool {
 			"as the owner's). As tcptracer, an IPv6 socket connecting to an IPv4-mapped address has a C",
 			"only with -6. Connections with no known process are left out (a header line counts them).",
 			"-t counts from the first event shown; -v -t prints milliseconds as nanoseconds.",
-		},
+		}, bccScopeNote...),
 		examples: []string{`clifr --since "02:00" --until "02:05" "tcptracer -t"`,
 			`clifr --since "02:00" --until "03:00" "tcptracer -v -p 1234"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
@@ -394,6 +470,9 @@ func tcptracerTool() *tool {
 					return err
 				}
 				lines = query.FilterTracer(lines, o)
+				if lines, err = keepScope(c, name, p, lines, func(l query.TracerLine) (int, int64) { return l.PID, l.TS }); err != nil {
+					return err
+				}
 				c.header("%s: %d events, %s .. %s", name, len(lines), query.FormatMS(c.w.From), query.FormatMS(c.w.To))
 				if host == 0 {
 					c.header("%s: the host's network namespace is not recorded (before schema 15): its NETNS shows as 0", name)

@@ -487,7 +487,10 @@ wait for the user's go-ahead.
   both addresses set; an IPv6 socket to a mapped address has its C only with -6 (tcptracer's v4 kretprobe takes it);
   NETNS 0 = meta netns_host; lines in time order (BCC's per-CPU buffers are not). 27 of 27 captures the same
   (`compare-tracer.py`, Ubuntu 22.04's 0.18 does not compile).
-  Refused: -d, --cgroupmap, --mntnsmap. -x/-C (schema 18, 2026-12-08): `Execs(.., fails)` adds execs rows with ret != 0
+  Refused: -d, --cgroupmap, --mntnsmap; instead (2026-12-08, `query/procscope.go`) `--cgroup PATH` (and below, systemd's
+  hierarchy), `--mntns INODE`, `--container SPEC` on the four tools: `ProcScope.Of(pid, ts)` takes processes.cgroup/ns_mnt or
+  the nearest ancestor's (an event-only process has neither; not through ppid <= 2), a header counts inherited and unknown
+  lines. bench/results/bcc-scope-captures-20261208 (bpftool-pinned maps, Alma 9, Ubuntu 24.04): all the same. -x/-C (schema 18, 2026-12-08): `Execs(.., fails)` adds execs rows with ret != 0
   (`ExecLine.More`: a failed exec's "..." marker after 20 arguments, taken off; a larger --max-args shows no more, a
   header says so); -C prints execs.cpu / processes.exec_cpu ("?": NULL), and -C, like -M, takes 0.35's layout in every
   style. bench/results/bcc-captures-20261208 (schema-18 recordings): every failed-exec line and every CPU the same.
