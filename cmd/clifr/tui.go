@@ -53,6 +53,8 @@ var tuiPanes = []tuiPane{
 	{name: "w", cmd: "w"},
 	{name: "containers", cmd: "containers"},
 	{name: "systemctl", cmd: "systemctl list-units --type=service"},
+	{name: "systemd-cgls", cmd: "systemd-cgls"}, // cut to the pane's width
+	{name: "lslocks", cmd: "lslocks"},
 }
 
 // tuiPane is a pane: cmd run at the cursor's sample (%W: the pane's width).
@@ -758,6 +760,8 @@ func tuiSize(kb int64) string {
 // tuiRender is a pane: its command at ts, as clifr --at prints it.
 func tuiRender(g *globals, db *store.DB, pane int, ts int64, width int) []string {
 	cmd := strings.ReplaceAll(tuiPanes[pane].cmd, "%W", fmt.Sprint(max(width, 80)))
+	columnsOverride = width
+	defer func() { columnsOverride = 0 }()
 	return tuiCapture(g, db, cmd, ts)
 }
 
@@ -773,6 +777,8 @@ func tuiCompare(g *globals, db *store.DB, ev *tuiEvents, pane int, a, b int64, w
 		return tuiCaptureSpan(g, db, tuiPanes[pane].cmd, a, b), nil
 	}
 	cmd := strings.ReplaceAll(tuiPanes[pane].cmd, "%W", fmt.Sprint(max(width, 80)))
+	columnsOverride = width // side by side: each half is cut to fit again
+	defer func() { columnsOverride = 0 }()
 	if t := tools[name]; t.diff {
 		return tuiCapture(g, db, cmd, a, b), nil
 	}

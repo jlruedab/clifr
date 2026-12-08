@@ -94,6 +94,10 @@ func (t *termWriter) Flush() error {
 // dataOut: clifr tui renders a pane into a buffer.
 var outOverride io.Writer
 
+// columnsOverride, when set, takes the place of $COLUMNS for the views that
+// fit their lines to it (systemd-cgls): clifr tui's pane width.
+var columnsOverride int
+
 // stdout is where the text views go: os.Stdout through a termWriter, also
 // into a pipe or a file (procps and lsof escape these characters always, and
 // "clifr ... | grep x" hands its output to the terminal). Call done before

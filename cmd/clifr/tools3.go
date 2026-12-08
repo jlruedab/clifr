@@ -787,6 +787,9 @@ func cglsTool() *tool {
 			if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
 				o.Columns = n
 			}
+			if columnsOverride > 0 {
+				o.Columns = columnsOverride
+			}
 			return func() error {
 				procs, info, s, err := query.CglsAt(c.db, c.w.At)
 				if err != nil {

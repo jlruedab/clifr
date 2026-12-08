@@ -122,7 +122,7 @@ Other commands:
                        units, memory balloon changes and gaps marked; a cursor moved sample by sample
                        (arrows; shift: a timeline column; g: go to a time;
                        n/N: the next event; space: play; z/Z: zoom in, out) and a pane with top, ps, ss, lsof, events, oom
-                       and 11 other commands at the cursor (tab, 1-9 0; /
+                       and 13 other commands at the cursor (tab, 1-9 0; /
                        keeps the lines a regular expression matches, any
                        case); m marks A and B, d compares them as clifr diff;
                        ? lists the keys. Without --until the window follows
