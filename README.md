@@ -231,6 +231,42 @@ began as a proof of concept to answer two questions with evidence:
 The ground-truth test and the benchmark are the main deliverables; see
 [Results](#results) and [Limitations](#limitations).
 
+## Use of generative AI
+
+clifr is an AI-heavy project. It is written with [Claude Code](https://claude.com/claude-code),
+Anthropic's AI coding tool (model Claude Opus 5.5), and every commit since the first one
+(October 2026) carries a `Co-Authored-By: Claude` line.
+
+**What the AI did:** most of the code (the recorder, the eBPF programs, the Parquet store, the
+CLI and its reconstructions of the real tools), the tests, the benchmark and capture scripts,
+and most of the documentation, this README included. It also ran the builds, tests, virtual
+machine checks and benchmarks, and reported their results.
+
+**What the maintainer did:** decided what to build and how: the design, the constraints (for
+example: no network unless turned on, never reading `/proc/*/environ`, a CPU budget of 2% of one
+core), which tools to support and in what order, and what to measure. The maintainer read every
+change before approving it; nothing was committed without that approval, and each commit is
+signed off under the [DCO](DCO). The instructions the AI works under are public:
+[CLAUDE.md](CLAUDE.md).
+
+**How the work is checked:** not by reading alone.
+
+- **Against the real tools:** every reconstructed command has been compared, line by line, with
+  the real tool's output captured beside the recording, on at least one of Rocky Linux 8,
+  AlmaLinux 9, Ubuntu 22.04 and 24.04 virtual machines and a desktop running Ubuntu 26.04, most of
+  them on all five; the captures are kept under `bench/results/`. `clifr verify` runs the same comparison on any host
+  (`clifrd --verify-every`).
+- **Against known events:** the [ground-truth test](#tests) creates thousands of processes,
+  connections, an OOM kill, mounts and held files whose outcome it knows, and counts what the
+  recording found.
+- **Tests:** unit tests on every change, and for the recorder an end-to-end test (an incident and
+  a recorder restart) and the eBPF self-test, also in the virtual machines.
+- **Cost:** the [benchmark](#benchmark) measures CPU, memory, disk and the effect on a busy
+  PostgreSQL workload, and is rerun after changes that could move them.
+- **Licences:** code that follows another tool's code (to match its output) is taken only from
+  licences compatible with the AGPL-3.0 and listed in [LICENSING.md](LICENSING.md); where a
+  tool's licence does not allow it, that part was written from the tool's output only.
+
 ## Status
 
 Both questions above have answers backed by evidence,
