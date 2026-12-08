@@ -10,7 +10,7 @@ import (
 // they were at t: the last full copy at or before t with the lines that
 // changed after it. ts is that of the newest row used; ok is false when the
 // source was not recorded by then (recordings before schema 9, or more than
-// store.NetCountersFullMS before the loaded window).
+// store.SnapshotsBackMS before the loaded window).
 func FileAt(db *store.DB, source string, t int64) (lines []string, ts int64, ok bool, err error) {
 	var full sql.NullInt64
 	if err := db.QueryRow(`SELECT MAX(ts) FROM snapshots WHERE source = ? AND whole = 1 AND ts <= ?`, source, t).Scan(&full); err != nil || !full.Valid {

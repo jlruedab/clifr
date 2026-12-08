@@ -30,9 +30,12 @@ import (
 // (2026-12-07): execs, a process's execs that a later one replaced
 // (execsnoop); 18 (2026-12-08): failed execs and each exec's CPU (execs.ret,
 // execs.cpu, processes.exec_cpu: execsnoop -x -C), tcp_retrans (tcpretrans),
-// links.map_* (IFLA_MAP) and the snapshots source if_inet6 (netstat -ie).
+// links.map_* (IFLA_MAP) and the snapshots source if_inet6 (netstat -ie); 19
+// (2026-12-08): snapshots written whole hourly (OtherHour), not every 5
+// minutes: a reader before 19 loads only 7 minutes back and would find no
+// whole copy.
 // Readers refuse versions newer than theirs.
-const SchemaVersion = 18
+const SchemaVersion = 19
 
 type DB struct {
 	*sql.DB

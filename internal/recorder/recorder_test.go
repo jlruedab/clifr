@@ -1197,3 +1197,64 @@ func TestExecFailAndCPU(t *testing.T) {
 		t.Errorf("processes: %s %s cpu %d, want tool /bin/tool cpu 5", comm, exe, cpu)
 	}
 }
+
+// TestSnapshotsHourly (schema 19): a snapshot source is written whole at its
+// first read, at its first read in each UTC hour and when its keys change,
+// else only its changed lines; a moment 65 minutes after the whole copy is
+// still rebuilt through the loader's window (store.SnapshotsBackMS).
+func TestSnapshotsHourly(t *testing.T) {
+	r, _ := newTestRecorder(t, newFakeProc(t).root)
+	r.sys.snaps = map[string]*snapState{} // as sampleSnapshots makes it
+	const hour = int64(3_600_000)
+	base := int64(499083) * hour // a UTC hour's start
+	line := func(k, v string) procfs.SnapLine { return procfs.SnapLine{Key: k, Line: k + " " + v} }
+	reads := []struct {
+		ts    int64
+		lines []procfs.SnapLine
+		whole bool
+	}{
+		{base + 5_000, []procfs.SnapLine{line("a", "1"), line("b", "1")}, true},         // first read
+		{base + 5*60_000, []procfs.SnapLine{line("a", "2"), line("b", "1")}, false},     // 5 minutes: only the change
+		{base + 59*60_000, []procfs.SnapLine{line("a", "2"), line("b", "1")}, false},    // nothing changed
+		{base + hour + 10_000, []procfs.SnapLine{line("a", "2"), line("b", "1")}, true}, // a new UTC hour
+		{base + hour + 60_000, []procfs.SnapLine{line("a", "2"), line("c", "1")}, true}, // keys changed
+		{base + hour + 30*60_000, []procfs.SnapLine{line("a", "3"), line("c", "1")}, false},
+	}
+	dir := t.TempDir()
+	s, err := pqstore.Open(dir, pqstore.Options{FlushInterval: 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rd := range reads {
+		b := &store.Batch{Sample: store.Sample{TS: rd.ts}}
+		r.snapRows(rd.ts, b, "modules", rd.lines)
+		whole, changed := 0, 0
+		for _, row := range b.Snapshots {
+			if row.Full {
+				whole++
+			} else {
+				changed++
+			}
+		}
+		if rd.whole && (whole != len(rd.lines) || changed != 0) || !rd.whole && whole != 0 {
+			t.Errorf("read at +%d s: %d whole, %d changed rows, want whole=%v", (rd.ts-base)/1000, whole, changed, rd.whole)
+		}
+		if err := s.Write(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// The last whole copy is at +61 min; at +126 min only +91 min's change follows it.
+	at := base + hour + 66*60_000
+	db, err := duck.OpenWindow(dir, duck.Window{From: at, To: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	lines, _, ok, err := query.FileAt(db, "modules", at)
+	if err != nil || !ok || strings.Join(lines, "|") != "a 3|c 1" {
+		t.Errorf("at +126 min: %q %v %v, want \"a 3|c 1\"", lines, ok, err)
+	}
+}

@@ -594,9 +594,12 @@ wait for the user's go-ahead.
   kernel's name hash, `query.kernfsHash`), so the directory tree itself is not recorded.
 - `snapshots` (schema 9): files read whole at system samples, one row per line
   (`procfs.SnapSources`: swaps, modules, hostname; `key` = the line's first field, else "#n"):
-  `whole` = 1 rows are the whole file, written at a run's first read, every
-  `store.NetCountersFullMS` and whenever the keys or their order changed (an empty file: one row
-  with pos -1); otherwise only changed lines. `query.FileAt` = the last whole copy plus the
+  `whole` = 1 rows are the whole file, written at a run's first read, at the first read in each UTC
+  hour (`store.OtherHour`; every `store.NetCountersFullMS` before schema 19, 2026-12-08: those copies
+  were half the table, ~16% of a desktop recording; hourly 47% less, queries +0.01-0.03 s) and
+  whenever the keys or their order changed (an empty file: one row with pos -1); otherwise only
+  changed lines. `internal/duck` loads `snapshots` from `store.SnapshotsBackMS` (1 h 11 min) before
+  a window. `query.FileAt` = the last whole copy plus the
   changes after it. The CLI parses the lines when printing. lsmod lists a module's users in
   kernfs order (`/sys/module/*/holders`), computed from the names; `hostname` and `uname -n`
   use the recorded host name (a change while clifrd runs), the run's meta before schema 9.
@@ -628,8 +631,8 @@ wait for the user's go-ahead.
 - `snapshots` source "sysctl" (`recorder/sysctl.go`), read every minute (`snapReader.everyMS`; a read
   is 8-10 ms for ~1,600 files with raw syscalls): /proc/sys walked as procps' sysctl -a (3.3 and 4.0
   alike: directory order, deprecated names and unreadable files skipped, each line of a file as
-  "name = line" with '.' and '/' swapped), keyed by name. Its whole copies come at the first read
-  after 5 min, so `internal/duck` loads `snapshots` (and `blockdevs`) a minute further back.
+  "name = line" with '.' and '/' swapped), keyed by name. Block devices' whole copies come at the first read
+  after 5 min, so `internal/duck` loads `blockdevs` a minute further back.
 - `snapshots` sources "slabinfo" (`procfs.SnapSource.EveryMS`: a minute) and "numa" (each node's
   numastat and meminfo lines and its huge pages per size, a minute): `slabtop -o` (procps 3.3's
   merge sort and USE formula with `Slabtop3`, 4.0's stable sort otherwise) and `numastat [-m] [-n]
@@ -669,7 +672,7 @@ wait for the user's go-ahead.
   Source "group" (schema 12, for atop -v): "gid name" pairs only (never members), `query.GroupName`;
   without it this machine's names only for a recording from this machine or one without names.
 - `meta` (per run, latest wins in DuckDB; the store writes the run's whole meta again hourly, as
-  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 18 since
+  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 19 since
   2026-12-08; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
   `machine_id`, `boot_id`, `timezone` (IANA name), `tz_offset_s`, `uname_sysname|release|version|
   machine` (schema 3), `os_id`, `os_version_id`, `os_id_like`, `os_pretty_name` (2026-10-21),

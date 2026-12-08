@@ -595,6 +595,13 @@ const NetSnapshotMS = 60 * 60 * 1000
 // without one for up to an hour (2026-11-12, retention run in the VMs).
 func OtherHour(a, b int64) bool { return a/NetSnapshotMS != b/NetSnapshotMS }
 
+// SnapshotsBackMS: how far before a moment its snapshots rows begin. Since
+// schema 19 each source is written whole at its first read in each UTC hour,
+// and the slowest source is read every 10 minutes (memory blocks): the whole
+// copy is at most an hour and 10 minutes old, plus a minute of margin. Before
+// schema 19 every 5 minutes (NetCountersFullMS): this reaches it too.
+const SnapshotsBackMS = NetSnapshotMS + 11*60_000
+
 // NetCountersFullMS: how often every protocol counter is written, so a moment
 // needs only the rows of the 5 minutes before it.
 const NetCountersFullMS = 5 * 60 * 1000

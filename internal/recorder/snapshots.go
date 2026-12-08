@@ -78,8 +78,9 @@ type snapState struct {
 }
 
 // sampleSnapshots adds the snapshot sources' rows (store.SnapshotRow): a
-// source is written whole at its first read, every NetCountersFullMS and
-// when its keys or their order changed; otherwise only its changed lines.
+// source is written whole at its first read, at its first read in each UTC
+// hour (store.OtherHour) and when its keys or their order changed; otherwise
+// only its changed lines.
 func (r *Recorder) sampleSnapshots(ts int64, b *store.Batch, fail func(string, error) bool) {
 	s := r.sys
 	if s.snaps == nil {
@@ -110,8 +111,12 @@ func (r *Recorder) sampleSnapshots(ts int64, b *store.Batch, fail func(string, e
 }
 
 // snapRows adds the rows of one read of a snapshot source at ts: the
-// whole source at its first read, every NetCountersFullMS and when its keys
-// or their order changed; otherwise only its changed lines.
+// whole source at its first read, at its first read in each UTC hour and
+// when its keys or their order changed; otherwise only its changed lines.
+// Hourly, not every NetCountersFullMS (until schema 19, 2026-12-08): the
+// 5-minute copies were half of the table (~16% of a desktop recording), and
+// a crash loses only what was not flushed either way; a reader goes back
+// store.SnapshotsBackMS.
 func (r *Recorder) snapRows(ts int64, b *store.Batch, name string, lines []procfs.SnapLine) {
 	s := r.sys
 	keys := make([]string, len(lines))
@@ -119,7 +124,7 @@ func (r *Recorder) snapRows(ts int64, b *store.Batch, name string, lines []procf
 		keys[i] = l.Key
 	}
 	st := s.snaps[name]
-	if st == nil || ts-st.full >= store.NetCountersFullMS || !slices.Equal(keys, st.keys) {
+	if st == nil || store.OtherHour(st.full, ts) || !slices.Equal(keys, st.keys) {
 		st = &snapState{lines: make(map[string]string, len(lines)), keys: keys, full: ts, read: ts}
 		s.snaps[name] = st
 		for i, l := range lines {
