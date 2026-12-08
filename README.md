@@ -753,7 +753,8 @@ without a terminal, `--tls-ca FILE` checks a CA-signed one); `--style STYLE`; `-
 for ranges `--summary` (default), `--changes`, `--samples`, `--list`
 (ss, netstat), `-e/--every DUR`, `-n/--number N`. TIME is `YYYY-MM-DD HH:MM[:SS]`, `YYYY-MM-DD`, `HH:MM`
 (today), `today`, `yesterday`, `now`, or relative (`-30m`, `2 hours ago`).
-`CLIFR_SINCE`, `CLIFR_UNTIL`, `CLIFR_TZ` and `CLIFR_DATA_DIR` set defaults.
+`CLIFR_AT`, `CLIFR_SINCE`, `CLIFR_UNTIL`, `CLIFR_TZ` and `CLIFR_DATA_DIR` set defaults
+(a time given on the command line replaces the time variables).
 A command can also be given unquoted after clifr's options
 (`clifr --at 13:28 ps aux`).
 

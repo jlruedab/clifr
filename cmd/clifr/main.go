@@ -78,8 +78,8 @@ func newFlags(g *globals, out io.Writer) *flag.FlagSet {
 	}
 	fs.Var(&g.ats, "a", "")
 	fs.Var(&g.ats, "at", "")
-	str(&g.since, "S", "since", os.Getenv("CLIFR_SINCE"))
-	str(&g.until, "U", "until", os.Getenv("CLIFR_UNTIL"))
+	str(&g.since, "S", "since", "")
+	str(&g.until, "U", "until", "")
 	str(&g.tz, "T", "tz", os.Getenv("CLIFR_TZ"))
 	boolean(&g.summary, "", "summary")
 	boolean(&g.changes, "", "changes")
@@ -170,6 +170,9 @@ func run(args []string) error {
 		// Unquoted: the command and everything after it, verbatim.
 		words = append([]string{first}, rest...)
 		break
+	}
+	if err := timeFromEnv(&g, fs); err != nil {
+		return err
 	}
 	switch {
 	case g.version:
@@ -382,6 +385,40 @@ func version() string {
 		return bi.Main.Version
 	}
 	return "unknown"
+}
+
+// timeFromEnv fills the time options from CLIFR_AT, CLIFR_SINCE and
+// CLIFR_UNTIL, by the form the command line gives: --at ignores the range
+// variables, --since or --until ignores CLIFR_AT (and the variables fill the
+// half of the range not given); without a time on the command line the
+// variables apply, and both forms set is an error.
+func timeFromEnv(g *globals, fs *flag.FlagSet) error {
+	var at, rng bool
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "a", "at":
+			at = true
+		case "S", "since", "U", "until":
+			rng = true
+		}
+	})
+	envAt, envSince, envUntil := os.Getenv("CLIFR_AT"), os.Getenv("CLIFR_SINCE"), os.Getenv("CLIFR_UNTIL")
+	switch {
+	case at:
+		return nil
+	case !rng && envAt != "" && (envSince != "" || envUntil != ""):
+		return usageError{errors.New("CLIFR_AT and CLIFR_SINCE/CLIFR_UNTIL are both set: unset one, or give --at or --since on the command line")}
+	case !rng && envAt != "":
+		g.ats = atList{envAt}
+		return nil
+	}
+	if g.since == "" {
+		g.since = envSince
+	}
+	if g.until == "" {
+		g.until = envUntil
+	}
+	return nil
 }
 
 // resolve turns --at/--since/--until into a window and prints it on stderr.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 )
@@ -112,6 +113,46 @@ func TestRunErrors(t *testing.T) {
 		err := run(c.args)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%q: %v, want %q", c.args, err, c.want)
+		}
+	}
+}
+
+// TestTimeFromEnv: the time variables fill only the form the command line
+// does not give; both forms in the environment alone is an error.
+func TestTimeFromEnv(t *testing.T) {
+	for _, c := range []struct {
+		env              [3]string // CLIFR_AT, CLIFR_SINCE, CLIFR_UNTIL
+		args             []string
+		at, since, until string
+		fails            bool
+	}{
+		{env: [3]string{"", "13:00", "14:00"}, args: []string{"--at", "13:30"}, at: "13:30"},
+		{env: [3]string{"13:30", "", ""}, at: "13:30"},
+		{env: [3]string{"13:30", "", ""}, args: []string{"--since", "13:00"}, since: "13:00"},
+		{env: [3]string{"", "13:00", ""}, args: []string{"--until", "14:00"}, since: "13:00", until: "14:00"},
+		{env: [3]string{"", "13:00", "14:00"}, since: "13:00", until: "14:00"},
+		{env: [3]string{"13:30", "13:00", ""}, fails: true},
+		{env: [3]string{"13:30", "13:00", ""}, args: []string{"-a", "12:00"}, at: "12:00"},
+		{env: [3]string{"13:30", "", "14:00"}, args: []string{"-S", "13:00"}, since: "13:00", until: "14:00"},
+	} {
+		t.Setenv("CLIFR_AT", c.env[0])
+		t.Setenv("CLIFR_SINCE", c.env[1])
+		t.Setenv("CLIFR_UNTIL", c.env[2])
+		var g globals
+		fs := newFlags(&g, io.Discard)
+		if err := fs.Parse(c.args); err != nil {
+			t.Fatal(err)
+		}
+		err := timeFromEnv(&g, fs)
+		if (err != nil) != c.fails {
+			t.Errorf("%v %v: error %v", c.env, c.args, err)
+			continue
+		}
+		if c.fails {
+			continue
+		}
+		if got := strings.Join(g.ats, ","); got != c.at || g.since != c.since || g.until != c.until {
+			t.Errorf("%v %v: at %q since %q until %q, want %q %q %q", c.env, c.args, got, g.since, g.until, c.at, c.since, c.until)
 		}
 	}
 }

@@ -820,7 +820,7 @@ clifr prints as the recorded host's tool versions do: RHEL 8's `free` computes "
 
 ### Environment variables
 
-`CLIFR_DATA_DIR`, `CLIFR_TZ`, `CLIFR_STYLE`, `CLIFR_SINCE` and `CLIFR_UNTIL` set the defaults of the matching options. That is handy when you investigate one window with many commands:
+`CLIFR_DATA_DIR`, `CLIFR_TZ`, `CLIFR_STYLE`, `CLIFR_AT`, `CLIFR_SINCE` and `CLIFR_UNTIL` set the defaults of the matching options. That is handy when you investigate one window, or one moment, with many commands:
 
 ```sh
 export CLIFR_SINCE="2026-11-05 13:00" CLIFR_UNTIL="2026-11-05 13:30"
@@ -828,6 +828,15 @@ clifr vmstat
 clifr "ss -tanp"
 clifr "pidstat -u"
 ```
+
+```sh
+export CLIFR_AT="2026-11-05 13:12"
+clifr "ps aux"
+clifr "ss -tanp"
+clifr free
+```
+
+A time on the command line replaces the variables of the other form: `--at` ignores `CLIFR_SINCE` and `CLIFR_UNTIL`, and `--since` or `--until` ignores `CLIFR_AT` (with only one of `--since` and `--until` given, the variable fills the other). With no time on the command line, `CLIFR_AT` together with `CLIFR_SINCE` or `CLIFR_UNTIL` is an error.
 
 `sudo` drops these variables. Run clifr as a member of the `clifr` group, or pass them through: `sudo --preserve-env=CLIFR_SINCE,CLIFR_UNTIL clifr vmstat`.
 
@@ -2062,7 +2071,7 @@ So below the defaults they save little: about 20 MiB on average and 35–40 MiB 
 
 Other commands: `clifr info`, `clifr diff --at A --at B "COMMAND"` (ps, ss, netstat, lsof, df, mount, findmnt; `clifr help diff`), `clifr verify` (compares real tool output saved with `--verify-every`, or `verify_every` in clifrd.yml, with the reconstruction), `clifr verify --integrity [--seal-key KEY|@FILE] [--seal-anchor ANCHOR]` (checks every data file, and with a key the [seals](#sealing-showing-that-a-recording-was-not-altered)), `clifr export TABLE` (CSV), `clifr help [COMMAND]`.
 
-Environment: `CLIFR_DATA_DIR`, `CLIFR_TZ`, `CLIFR_STYLE`, `CLIFR_SINCE`, `CLIFR_UNTIL` set the defaults of the matching options.
+Environment: `CLIFR_DATA_DIR`, `CLIFR_TZ`, `CLIFR_STYLE`, `CLIFR_AT`, `CLIFR_SINCE`, `CLIFR_UNTIL` set the defaults of the matching options (a time on the command line replaces the time variables of the other form).
 
 ## 7. Architecture
 

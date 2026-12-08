@@ -131,8 +131,10 @@ Other commands:
                        also with --host; not from a bundle
 
 Environment variables:
-  CLIFR_SINCE, CLIFR_UNTIL, CLIFR_TZ, CLIFR_DATA_DIR, CLIFR_STYLE,
+  CLIFR_AT, CLIFR_SINCE, CLIFR_UNTIL, CLIFR_TZ, CLIFR_DATA_DIR, CLIFR_STYLE,
   CLIFR_HOST, CLIFR_TOKEN, CLIFR_TLS_FINGERPRINT
+  (--at on the command line ignores CLIFR_SINCE and CLIFR_UNTIL; --since
+  or --until ignores CLIFR_AT)
 
 Examples:
   # Processes at 02:45 this morning
