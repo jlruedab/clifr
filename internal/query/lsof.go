@@ -1,3 +1,6 @@
+// Parts of this file follow lsof 4.99's C code (Purdue, permissive): see LICENSING.md and
+// packaging/notices/lsof.txt.
+
 package query
 
 import (
@@ -18,6 +21,7 @@ type LsofRow struct {
 	PID       int    `json:"pid"`
 	User      string `json:"user"`
 	FD        string `json:"fd"`
+	Lock      string `json:"lock,omitempty"` // lsof's lock letter: W/R whole file, w/r part of it (at --at only)
 	Type      string `json:"type"`
 	Node      string `json:"node"`
 	Name      string `json:"name"`
@@ -46,6 +50,65 @@ func fdLabel(fd int, mode string) string {
 		return "txt"
 	}
 	return strconv.Itoa(fd) + mode
+}
+
+// lsofLocks sets each file's lock letter as lsof's get_locks and check_lock
+// do from /proc/locks (recorded at the system sample at or before t): a lock
+// that is not a blocked request, held by the file's process (by pid: an OFD
+// lock, pid -1, never; a FLOCK lock only on its taker's own fds) on the
+// file's inode; W or R from 0 to EOF, else w or r. With several, lsof keeps
+// the one whose first line comes last. The device is not compared: clifrd
+// does not record a held file's device.
+func lsofLocks(db *store.DB, t int64, rows []LsofRow) {
+	lines, _, ok, err := FileAt(db, "locks", t)
+	if err != nil || !ok {
+		return
+	}
+	lock := map[string]string{}
+	seen := map[string]bool{}
+	for _, l := range lines {
+		lock1, _, _ := strings.Cut(l, "\t")
+		f := strings.Fields(lock1)
+		if len(f) < 7 || f[0] == "->" {
+			continue
+		}
+		var c string
+		switch f[2] {
+		case "READ":
+			c = "r"
+		case "WRITE":
+			c = "w"
+		default:
+			continue
+		}
+		if f[3] == "-1" {
+			continue
+		}
+		i := strings.LastIndexByte(f[4], ':')
+		if i < 0 {
+			continue
+		}
+		if f[5] == "0" && (f[6] == "EOF" || f[6] == "2147483647") { // lsof's OFFSET_MAX: 0x7fffffff
+			c = strings.ToUpper(c)
+		}
+		key := f[3] + " " + f[4][i+1:]
+		if !seen[key+" "+c] {
+			seen[key+" "+c] = true
+			lock[key] = c
+		}
+	}
+	if len(lock) == 0 {
+		return
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Node == "" || r.SockInode != 0 {
+			continue
+		}
+		if c, ok := lock[strconv.Itoa(r.PID)+" "+r.Node]; ok {
+			r.Lock = c
+		}
+	}
 }
 
 // lsofAddr formats an endpoint as lsof -n -P: "*" for a wildcard address,
@@ -99,6 +162,9 @@ func lsofCommand(comm string) string {
 // s are listed.
 func LsofAt(db *store.DB, t int64, o LsofOptions) (rows []LsofRow, s, sfd int64, err error) {
 	rows, s, sfd, err = lsofAt(db, t, o)
+	if err == nil {
+		lsofLocks(db, t, rows)
+	}
 	if err == nil && StyleAt(db, t).LsofNoUnixState {
 		for i := range rows {
 			if rows[i].Type == "unix" {
@@ -335,10 +401,15 @@ func PrintLsof(w io.Writer, rows []LsofRow, withTimes bool) {
 		}
 		return fmt.Sprintf("%-19s %-19s ", first, last)
 	}
-	fmt.Fprintf(w, "%s%-*s %7s %-*s %5s %7s %*s %s\n", prefix("FIRST_SEEN", "LAST_SEEN"),
+	// FD: the descriptor and its mode, then lsof's slot for the lock letter.
+	fmt.Fprintf(w, "%s%-*s %7s %-*s %5s  %7s %*s %s\n", prefix("FIRST_SEEN", "LAST_SEEN"),
 		wc, "COMMAND", "PID", wu, "USER", "FD", "TYPE", wn, "NODE", "NAME")
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s%-*s %7d %-*s %5s %7s %*s %s\n", prefix(FormatMS(r.FirstSeen), FormatMS(r.LastSeen)),
-			wc, r.Command, r.PID, wu, r.User, r.FD, r.Type, wn, r.Node, LsofSafe(r.Name))
+		lock := r.Lock
+		if lock == "" {
+			lock = " "
+		}
+		fmt.Fprintf(w, "%s%-*s %7d %-*s %5s%s %7s %*s %s\n", prefix(FormatMS(r.FirstSeen), FormatMS(r.LastSeen)),
+			wc, r.Command, r.PID, wu, r.User, r.FD, lock, r.Type, wn, r.Node, LsofSafe(r.Name))
 	}
 }

@@ -230,6 +230,7 @@ func lsofTool() *tool {
 		notes: []string{
 			"Files: those held across two fd walks (2 minutes by default) and deleted files (sampled).",
 			"TCP sockets exact (events); UDP sockets from the keyframe.",
+			"FD's lock letter (W/R whole file, w/r part) from /proc/locks at the system sample at or before T (--at only).",
 		},
 		examples: []string{`clifr --at "02:45" "lsof -p 58841"`, `clifr --at "02:45" "lsof -a -i -u postgres"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {

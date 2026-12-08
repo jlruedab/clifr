@@ -637,6 +637,9 @@ wait for the user's go-ahead.
   `LslocksOld` (before 2.40: rhel-8/9, ubuntu-22.04/24.04, confirmed in the Ubuntu VMs 2026-12-08): OFD locks -1
   "(undefined)", a gone pid "(unknown)", the fallback path (mount point...). verify compares lslocks without the SIZE
   cell (`compareLslocks`; a size that differs is churn: atop's pacct file grows during the gap).
+  `lsof`'s lock letter after an fd's mode (2026-12-08, `query.lsofLocks`, lsof's get_locks/check_lock): not blocked,
+  the lock's pid = the file's process (OFD never; a FLOCK only on its taker's fds), same inode (the device is not
+  recorded for held files), W/R from 0 to EOF or 0x7fffffff, else w/r; verify compares it ("FD lock").
 - `snapshots` source "sysctl" (`recorder/sysctl.go`), read every minute (`snapReader.everyMS`; a read
   is 8-10 ms for ~1,600 files with raw syscalls): /proc/sys walked as procps' sysctl -a (3.3 and 4.0
   alike: directory order, deprecated names and unreadable files skipped, each line of a file as

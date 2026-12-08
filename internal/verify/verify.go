@@ -593,18 +593,25 @@ func portStr(p int) string {
 
 type lsofLine struct {
 	command, mode, typ, name string
+	lock                     string // lsof's lock letter after the mode
 	node                     string // real lsof NODE column
 	inode                    int64  // clifr: inode of an inet socket
 }
 
-var fdRe = regexp.MustCompile(`^(\d+)([rwu]?)`)
+var fdRe = regexp.MustCompile(`^(\d+)([rwu]?)([rRwWuUxXN]?)`)
 
 // splitFD separates "3u" (or "3uW") into "3" and "u"; named FDs pass through.
 func splitFD(fd string) (string, string) {
+	fd, mode, _ := splitFDLock(fd)
+	return fd, mode
+}
+
+// splitFDLock also returns the lock letter ("W" of "3uW").
+func splitFDLock(fd string) (string, string, string) {
 	if m := fdRe.FindStringSubmatch(fd); m != nil {
-		return m[1], m[2]
+		return m[1], m[2], m[3]
 	}
-	return fd, ""
+	return fd, "", ""
 }
 
 var aInodeRe = regexp.MustCompile(`^\[([^:\]]*)[^\]]*\]$`)
@@ -652,7 +659,7 @@ func parseLsof(out string, res *Result, ignore map[int]bool) map[string]lsofLine
 		if err != nil {
 			continue
 		}
-		fd, mode := splitFD(f[3])
+		fd, mode, lock := splitFDLock(f[3])
 		typ := f[4]
 		switch {
 		case ignore[pid] || f[0] == "lsof":
@@ -665,9 +672,17 @@ func parseLsof(out string, res *Result, ignore map[int]bool) map[string]lsofLine
 			res.Ignored["kernel-thread txt placeholders"]++
 			continue
 		}
-		m[strconv.Itoa(pid)+" "+fd] = lsofLine{command: f[0], mode: mode, typ: typ, name: normName(typ, name), node: f[len(f)-1]}
+		m[strconv.Itoa(pid)+" "+fd] = lsofLine{command: f[0], mode: mode, lock: lock, typ: typ, name: normName(typ, name), node: f[len(f)-1]}
 	}
 	return m
+}
+
+// locksChanged: the recorded /proc/locks differs between the sample at or
+// before t and the next one (a lock taken or released in the gap).
+func locksChanged(db *store.DB, t, next int64) bool {
+	a, _, ok1, err1 := query.FileAt(db, "locks", t)
+	b, _, ok2, err2 := query.FileAt(db, "locks", next)
+	return err1 != nil || err2 != nil || !ok1 || !ok2 || !slices.Equal(a, b)
 }
 
 // fdChurn: the process or this fd changed between the sample and the next
@@ -723,7 +738,7 @@ func compareLsof(db *store.DB, snap snapshot, prev map[string]lsofLine) (Result,
 			continue
 		}
 		fd, mode := splitFD(r.FD)
-		rec[strconv.Itoa(r.PID)+" "+fd] = lsofLine{command: r.Command, mode: mode, typ: r.Type, name: normName(r.Type, query.LsofSafe(r.Name)), inode: r.SockInode}
+		rec[strconv.Itoa(r.PID)+" "+fd] = lsofLine{command: r.Command, mode: mode, lock: r.Lock, typ: r.Type, name: normName(r.Type, query.LsofSafe(r.Name)), inode: r.SockInode}
 	}
 	if query.FDsHeld(db) {
 		// Held storage records an fd at the second walk that sees it. An fd
@@ -776,9 +791,12 @@ func compareLsof(db *store.DB, snap snapshot, prev map[string]lsofLine) (Result,
 		pid, fd := keyParts(key)
 		res.compare("lsof "+key, []fieldPair{
 			{"FD mode", r.mode, x.mode},
+			{"FD lock", r.lock, x.lock},
 			{"TYPE", r.typ, x.typ},
 			{"NAME", r.name, x.name},
-		}, func() bool { return fdChurn(db, pid, fd, sfd, next, nextAny, window) })
+		}, func() bool {
+			return fdChurn(db, pid, fd, sfd, next, nextAny, window) || r.lock != x.lock && locksChanged(db, snap.ts, next)
+		})
 	}
 	for key, x := range rec {
 		if _, ok := real[key]; ok {

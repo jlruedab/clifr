@@ -1,4 +1,5 @@
-lsof: clifrd's names of packet and raw sockets and of files of no known type
+lsof: clifrd's names of packet and raw sockets and of files of no known type;
+clifr lsof's lock letters
 
 clifr's lsof prints lsof 4.99's output. Parts of clifrd's Go code follow
 lsof's own C code (https://github.com/lsof-org/lsof), written anew in Go and
@@ -15,6 +16,8 @@ altered from the original:
 - internal/recorder/fds.go: the TYPE of a file whose mode has no type lsof
   names, in octal (file_type_to_string, lib/print.c; process_proc_node,
   lib/dialects/linux/dnode.c).
+- internal/query/lsof.go: the lock letter after an fd's mode (W, R, w, r)
+  from /proc/locks (get_locks and check_lock, lib/dialects/linux/dnode.c).
 
 Their notice:
 
