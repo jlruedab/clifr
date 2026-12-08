@@ -29,9 +29,11 @@ type Lock struct {
 
 // LocksAt returns the locks of /proc/locks at the system sample at or
 // before t in lslocks' order (the reverse of the file's), with the commands
-// of the process sample at or before t. old: util-linux before 2.41, which
-// does not look for the holder of an OFD lock (pid -1, "(undefined)"),
-// so its path is the fallback: the mount point of its device and "...".
+// of the process sample at or before t. A lock with a recorded holder (an
+// OFD lock, or one whose pid was gone: a child kept the file) shows the
+// holder, as lslocks 2.40+ does. old: util-linux before 2.40, which does not
+// look for holders ("(undefined)" for pid -1, "(unknown)" for a gone pid),
+// so the path is the fallback: the mount point of its device and "...".
 func LocksAt(db *store.DB, t int64, old bool) ([]Lock, error) {
 	lines, _, ok, err := FileAt(db, "locks", t)
 	if err != nil {
@@ -80,15 +82,19 @@ func LocksAt(db *store.DB, t int64, old bool) ([]Lock, error) {
 		l.Size, _ = strconv.ParseInt(parts[2], 10, 64)
 		l.Sized = parts[2] != ""
 		switch {
+		case parts[3] != "" && !old && !blocked:
+			l.PID, _ = strconv.Atoi(parts[3])
+			l.Command = procfs.UnescapeOctal(parts[4])
 		case l.PID > 0:
 			if c, found := comm[l.PID]; found {
 				l.Command = c
 			} else {
 				l.Command = "(unknown)"
 			}
-		case parts[3] != "" && !old && !blocked:
-			l.PID, _ = strconv.Atoi(parts[3])
-			l.Command = procfs.UnescapeOctal(parts[4])
+			if parts[3] != "" {
+				// The path was found through a holder old lslocks never looks for.
+				l.Path, l.Size, l.Sized = "", 0, false
+			}
 		default:
 			l.Command, l.Path, l.Size, l.Sized = "(undefined)", "", 0, false
 		}

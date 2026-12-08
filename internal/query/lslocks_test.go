@@ -20,7 +20,8 @@ func TestLocksAndIPCS(t *testing.T) {
 	rows = append(rows, snap("locks",
 		"POSIX  ADVISORY  WRITE 4242 fd:00:131 0 EOF\t/var/lib/app\\134db\t5000\t\t",                    // escaped: a backslash
 		"OFDLCK ADVISORY  READ -1 fd:00:132 200 200\t/var/lib/images/a.img\t10485760\t77\tqemu\\055kvm", // and a '-'
-		"FLOCK  ADVISORY  WRITE 999 fd:00:133 0 EOF\t\t\t\t")...)
+		"FLOCK  ADVISORY  WRITE 999 fd:00:133 0 EOF\t\t\t\t",
+		"FLOCK  ADVISORY  WRITE 555 fd:00:134 0 EOF\t/var/lib/held\t4\t556\tsleep")...) // 555 gone, its child holds the file
 	rows = append(rows, snap("sysvipc/shm",
 		"       key      shmid perms                  size  cpid  lpid nattch   uid   gid  cuid  cgid      atime      dtime      ctime                   rss                  swap",
 		"   4736938     131082  1600                  8192   100   200      2     0     0     0     0          0          0          0                  4096                     0")...)
@@ -38,11 +39,13 @@ func TestLocksAndIPCS(t *testing.T) {
 	}{
 		{false, "" +
 			"COMMAND           PID   TYPE SIZE MODE  M START        END PATH\n" +
+			"sleep             556  FLOCK   4B WRITE 0     0          0 /var/lib/held\n" +
 			"(unknown)         999  FLOCK      WRITE 0     0          0 /var...\n" +
 			"qemu-kvm           77 OFDLCK  10M READ  0   200        200 /var/lib/images/a.img\n" +
 			"app              4242  POSIX 4.9K WRITE 0     0          0 /var/lib/app\\db\n"},
 		{true, "" +
 			"COMMAND           PID   TYPE SIZE MODE  M START        END PATH\n" +
+			"(unknown)         555  FLOCK      WRITE 0     0          0 /var...\n" +
 			"(unknown)         999  FLOCK      WRITE 0     0          0 /var...\n" +
 			"(undefined)        -1 OFDLCK      READ  0   200        200 /var...\n" +
 			"app              4242  POSIX 4.9K WRITE 0     0          0 /var/lib/app\\db\n"},

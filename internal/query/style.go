@@ -73,8 +73,9 @@ type ToolStyle struct {
 	// NetstatIfaceOld: net-tools before commit 7beb19e (2018, Ubuntu 22.04's
 	// 1.60+git20181103): netstat -i's names cut to 8 columns, not 15.
 	NetstatIfaceOld bool
-	// LslocksOld: util-linux before 2.41: an OFD lock's holder is not
-	// looked up (pid -1, "(undefined)", the mount point and "..." as path).
+	// LslocksOld: util-linux before 2.40: the holder of an OFD lock or of a
+	// lock whose pid is gone is not looked up (pid -1 "(undefined)", the gone
+	// pid "(unknown)"; the mount point and "..." as path).
 	LslocksOld bool
 	// Lsipc: util-linux's lsipc release: "" 2.41 (System V and POSIX
 	// summary), "2.39" (ubuntu-24.04), "2.37" (rhel-9, ubuntu-22.04), "2.32"

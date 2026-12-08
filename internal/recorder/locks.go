@@ -23,18 +23,19 @@ type lockFile struct {
 // lockResolver keeps what was found for each lock's file between reads.
 type lockResolver struct {
 	files map[string]lockFile // "pid ino"
-	ofd   map[string]string   // OFD lock (the line without pid) -> "pid\tcomm" of its holder
-	ofdOf string              // the OFD lock lines ofd was found for
+	ofd   map[string]string   // lock without a live pid (the line without pid) -> "pid\tcomm" of its holder
+	ofdOf string              // the lock lines ofd was found for
 	ofdAt time.Time           // when they were
 }
 
-// ofdScanEvery: the holders of OFD locks are looked for at most this often.
-// The scan reads the fdinfo of every fd of every process, and any user can
-// change the OFD lock lines at every sample. Until the next scan a new OFD
-// lock has no holder (lslocks' pid -1).
+// ofdScanEvery: the holders of OFD locks, and of locks whose pid is gone,
+// are looked for at most this often. The scan reads the fdinfo of every fd
+// of every process, and any user can change those lock lines at every
+// sample. Until the next scan such a lock has no holder (lslocks' pid -1,
+// "(undefined)", or the dead pid, "(unknown)").
 const ofdScanEvery = time.Minute
 
-// ofdDue reports whether to look for the holders of these OFD lock lines.
+// ofdDue reports whether to look for the holders of these lock lines.
 func (r *lockResolver) ofdDue(lines string, now time.Time) bool {
 	return lines != r.ofdOf && now.Sub(r.ofdAt) >= ofdScanEvery
 }
@@ -42,9 +43,11 @@ func (r *lockResolver) ofdDue(lines string, now time.Time) bool {
 var locks = &lockResolver{}
 
 // readLocks reads /proc/locks with what lslocks adds to each lock: the
-// path and size of the locked file and, for an OFD lock (pid -1), its
-// holder from the "lock:" lines of the processes' fdinfo (lslocks 2.41; at
-// most every ofdScanEvery).
+// path and size of the locked file and, for an OFD lock (pid -1) or a lock
+// whose pid has no /proc/PID/comm (the process that took it exited; a child
+// may still hold the file), its holder from the "lock:" lines of the
+// processes' fdinfo (lslocks 2.40+'s patch_lock; not for a blocked request;
+// at most every ofdScanEvery). The path is then found through the holder.
 // Each line is "<the lock line without its ordinal>\t<path>\t<size>\t<holder
 // pid>\t<holder command>" (empty when not found), in /proc/locks' order; the
 // path and the command with tabs, newlines and backslashes as \ooo (since
@@ -64,11 +67,15 @@ func readLocks() ([]procfs.SnapLine, error) {
 	}
 	lines := strings.Split(text, "\n")
 	var ofdLines []string
+	orphan := make([]bool, len(lines))
 	for i, l := range lines {
 		if _, rest, ok := strings.Cut(l, ": "); ok {
 			lines[i] = rest
 		}
 		if strings.HasPrefix(lines[i], "OFDLCK") {
+			ofdLines = append(ofdLines, lines[i])
+		} else if f := strings.Fields(lines[i]); len(f) >= 7 && f[0] != "->" && !pidAlive(f[3]) {
+			orphan[i] = true
 			ofdLines = append(ofdLines, lines[i])
 		}
 	}
@@ -78,7 +85,7 @@ func readLocks() ([]procfs.SnapLine, error) {
 	used := map[string]bool{}
 	out := make([]procfs.SnapLine, 0, len(lines))
 	seen := map[string]int{}
-	for _, l := range lines {
+	for i, l := range lines {
 		f := strings.Fields(l)
 		if len(f) > 0 && f[0] == "->" {
 			f = f[1:]
@@ -86,9 +93,11 @@ func readLocks() ([]procfs.SnapLine, error) {
 		var path, size, holder string
 		if len(f) >= 7 {
 			pid := f[3]
-			if pid == "-1" {
+			if pid == "-1" || orphan[i] {
 				holder = r.ofd[ofdKey(l)]
-				pid, _, _ = strings.Cut(holder, "\t")
+				if h, _, _ := strings.Cut(holder, "\t"); h != "" || pid == "-1" {
+					pid = h
+				}
 			}
 			if _, ino, ok := lockDevIno(f[4]); ok && pid != "" && pid != "-1" {
 				key := pid + " " + strconv.FormatUint(ino, 10)
@@ -130,6 +139,20 @@ func readLocks() ([]procfs.SnapLine, error) {
 		}
 	}
 	return out, nil
+}
+
+// pidAlive is lslocks' pid_get_cmdname succeeding: /proc/PID/comm can be
+// read (a zombie's too). Not for pid -1 (OFD) or 0.
+func pidAlive(pid string) bool {
+	if n, err := strconv.Atoi(pid); err != nil || n <= 0 {
+		return true
+	}
+	f, err := os.Open("/proc/" + pid + "/comm")
+	if err != nil {
+		return false
+	}
+	f.Close()
+	return true
 }
 
 // lockDevIno parses /proc/locks' "MAJ:MIN:INODE" (hex device numbers).
@@ -208,10 +231,10 @@ func ofdKey(line string) string {
 	return strconv.FormatBool(blocked) + " " + f[0] + " " + f[1] + " " + f[2] + " " + f[4] + " " + f[5] + " " + f[6]
 }
 
-// ofdHolders finds the holders of OFD locks as lslocks 2.41 does: the
-// first process, in /proc's order, with an fd whose fdinfo has a "lock:"
-// line for it. It reads every fd's fdinfo of every process, so it runs only
-// when the OFD lock lines change.
+// ofdHolders finds the holders of OFD locks, and of locks whose pid is gone,
+// as lslocks 2.41 does: the first process, in /proc's order, with an fd whose
+// fdinfo has a "lock:" line for it. It reads every fd's fdinfo of every
+// process, so it runs only when those lock lines change.
 func ofdHolders(ofd []string) map[string]string {
 	if len(ofd) == 0 {
 		return nil

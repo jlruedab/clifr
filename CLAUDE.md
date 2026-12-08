@@ -630,9 +630,11 @@ wait for the user's go-ahead.
   "locks" (`recorder/locks.go`): each /proc/locks line plus what lslocks resolves at run time, as
   "line\tpath\tsize\tholder pid\tholder comm": the path and size through the holder's fds
   (lslocks' get_filename_sz: first fd but 0 on the inode; cached per pid and inode, then only
-  the fd re-stat'ed) and an OFD lock's holder from every process's fdinfo "lock:" lines (util-linux
-  2.41; scanned only when the OFD lock lines change, at most once a minute: until then a new OFD lock has no holder). lslocks lists /proc/locks in reverse;
-  `LslocksOld` (before 2.41): OFD locks -1 "(undefined)" with the fallback path (mount point...).
+  the fd re-stat'ed) and the holder of an OFD lock or of a lock whose pid has no /proc/PID/comm (its taker
+  exited, a child kept the file; not a blocked request; 2026-12-08) from every process's fdinfo "lock:" lines
+  (util-linux 2.40+'s patch_lock; scanned only when those lock lines change, at most once a minute: until then
+  such a lock has no holder), the path then through the holder. lslocks lists /proc/locks in reverse;
+  `LslocksOld` (before 2.40): OFD locks -1 "(undefined)", a gone pid "(unknown)", the fallback path (mount point...).
 - `snapshots` source "sysctl" (`recorder/sysctl.go`), read every minute (`snapReader.everyMS`; a read
   is 8-10 ms for ~1,600 files with raw syscalls): /proc/sys walked as procps' sysctl -a (3.3 and 4.0
   alike: directory order, deprecated names and unreadable files skipped, each line of a file as
