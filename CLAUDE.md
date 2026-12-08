@@ -3,7 +3,7 @@
 `clifrd` continuously records which processes existed, which sockets and open
 files each one held, short-lived process start/exit events and the system-wide
 counters, as Parquet files.
-`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `netstat -i|-s`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`,
+`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `netstat -i|-s`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`,
 `uptime`, `vmstat`, `mpstat`, `iostat`; clifr-only `events`, `life`, `oom`, `mounts`, `containers`, `pstore`) for a
 past moment or time range;
 `clifr info` and `clifr verify` describe and check the recording.
@@ -490,7 +490,14 @@ wait for the user's go-ahead.
   Refused: -d, --cgroupmap, --mntnsmap. -x/-C (schema 18, 2026-12-08): `Execs(.., fails)` adds execs rows with ret != 0
   (`ExecLine.More`: a failed exec's "..." marker after 20 arguments, taken off; a larger --max-args shows no more, a
   header says so); -C prints execs.cpu / processes.exec_cpu ("?": NULL), and -C, like -M, takes 0.35's layout in every
-  style. bench/results/bcc-captures-20261208 (schema-18 recordings): every failed-exec line and every CPU the same. Compared with the captures (`compare.py` there): tcpconnect and
+  style. bench/results/bcc-captures-20261208 (schema-18 recordings): every failed-exec line and every CPU the same.
+  `tcpretrans` (query/tcpretrans.go, 2026-12-08): tcp_retrans rows in time order (pid = the current task: 0 a timer),
+  family as the socket's (mapped = 6), BCC's state names; 0.18 PID 6 wide unless -s (0.25's); -c per flow, IPv4 then
+  IPv6, ascending count (ties: first event; BCC's hash order). Headers: before schema 18, the budget's shedding
+  (`BudgetNote` "retransmits"), ring-buffer drops (`RetransLost`). Captures (capture-retrans.sh, retrans-load.py: lo down
+  in an unshare -n namespace; ::1 makes none, the kernel drops it with lo; `set -m`: a non-interactive shell's
+  background commands ignore SIGINT and Python's -c tables never print): Rocky 8 and Alma 9 16 of 16 the same;
+  the Ubuntu VMs' BCC tcpretrans does not compile. Compared with the captures (`compare.py` there): tcpconnect and
   tcpaccept all the same; execsnoop differs only by the schema-16 chains, a last exec's trailing empty arguments
   (lost in the joined command line) and BCC's own failed argument reads.
 - Schema 18 (2026-12-08, for execsnoop -x/-C, tcpretrans, netstat -ie): `execs.ret` (0, or a failed exec's

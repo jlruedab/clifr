@@ -73,6 +73,7 @@ clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr'
 | `ss`, `netstat` | TCP/UDP connections and which process had them open; `netstat -i` the interface table |
 | `ip` | interfaces (`link`), addresses (`address`), routes (`route`), rules (`rule`), ARP neighbours (`neigh`) and namespaces (`netns`) |
 | `tcpconnect`, `tcpaccept`, `tcptracer` | every TCP connect, accept and close over a period, as BCC's tools print them |
+| `tcpretrans` | every TCP retransmit (and tail loss probe) over a period, as BCC's tool prints them |
 | `nstat` | network protocol counters |
 | `conntrack -S`, `-C` | the firewall's connection-tracking statistics |
 
@@ -875,6 +876,17 @@ chooses one; a line on stderr says when a style other than current is used.
   `-C`) the same; execsnoop the
   same apart from the replaced execs (those recordings were schema 16), the
   trailing empty arguments above and arguments BCC itself failed to read.
+- `tcpretrans [-l] [-c] [-s] [-4|-6]` (`--since`/`--until` only, recorded since
+  schema 18): BCC's tcpretrans, as the host's release prints it (0.18: PID 6
+  wide). One line per retransmit in every network namespace, in time order: the
+  process running when it was sent (usually 0, a timer), the socket's family (an
+  IPv6 socket talking to an IPv4 address is 6, with `::ffff:` addresses), its
+  addresses, R (L: a tail loss probe, with `-l`), its state and with `-s` the
+  segment's first sequence number; `-c` the counts per flow. clifrd records at
+  most `--event-budget-retransmits` a second (1000; a header says when it shed
+  some). Checked against BCC in Rocky 8 (0.25) and Alma 9 (0.36), 2026-12-08:
+  all 16 captures the same, times, sequence numbers and `-c` tables included
+  (BCC's tcpretrans does not compile on the Ubuntu 22.04 and 24.04 VMs' kernels).
 - `pstree -p [-l] [-T] [-n] [-A|-U] [PID]`: psmisc's layout; threads are not
   recorded, so the tree is the one `-T` prints (`-p` is required: without it
   pstree merges identical subtrees). Over a range: one tree per sample with

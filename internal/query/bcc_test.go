@@ -312,3 +312,81 @@ func TestExecsFailsCPU(t *testing.T) {
 		}
 	}
 }
+
+// tcpretrans: lines from bench/results/bcc-captures-20261208 (Alma 9's 0.36.1,
+// Rocky 8's 0.25.0: the same); 0.18 from its code (Ubuntu 22.04's does not
+// compile).
+func TestTcpretransLayout(t *testing.T) {
+	lines := []RetransLine{
+		{PID: 0, IP: 4, LAddr: "127.0.0.1", LPort: 42402, RAddr: "127.0.0.1", RPort: 8770, State: "ESTABLISHED", TLP: true},
+		{PID: 0, IP: 4, LAddr: "127.0.0.1", LPort: 42402, RAddr: "127.0.0.1", RPort: 8770, State: "ESTABLISHED", Seq: 3436900944},
+		{PID: 2400, IP: 6, LAddr: "::ffff:127.0.0.1", LPort: 39626, RAddr: "::ffff:127.0.0.1", RPort: 8772, State: "FIN_WAIT1", Seq: 2923960369},
+	}
+	clock := func(int64) string { return "00:42:40" }
+	for _, c := range []struct {
+		name, style string
+		o           RetransOpts
+		want        string
+	}{
+		{"-l -s", "", RetransOpts{Sequence: true},
+			"Tracing retransmits ... Hit Ctrl-C to end\n" +
+				"TIME     PID     IP LADDR:LPORT          T> RADDR:RPORT          STATE        SEQ       \n" +
+				"00:42:40 0       4  127.0.0.1:42402      L> 127.0.0.1:8770       ESTABLISHED  0\n" +
+				"00:42:40 0       4  127.0.0.1:42402      R> 127.0.0.1:8770       ESTABLISHED  3436900944\n" +
+				"00:42:40 2400    6  ::ffff:127.0.0.1:39626 R> ::ffff:127.0.0.1:8772 FIN_WAIT1    2923960369\n"},
+		{"0.18", "0.18", RetransOpts{},
+			"Tracing retransmits ... Hit Ctrl-C to end\n" +
+				"TIME     PID    IP LADDR:LPORT          T> RADDR:RPORT          STATE\n" +
+				"00:42:40 0      4  127.0.0.1:42402      L> 127.0.0.1:8770       ESTABLISHED\n" +
+				"00:42:40 0      4  127.0.0.1:42402      R> 127.0.0.1:8770       ESTABLISHED\n" +
+				"00:42:40 2400   6  ::ffff:127.0.0.1:39626 R> ::ffff:127.0.0.1:8772 FIN_WAIT1\n"},
+		{"-c -l", "", RetransOpts{Count: true},
+			"Tracing retransmits ... Hit Ctrl-C to end\n\n" +
+				"LADDR:LPORT               RADDR:RPORT               RETRANSMITS\n" +
+				"[127.0.0.1]#42402    <-> [127.0.0.1]#8770              2\n" +
+				"[::ffff:127.0.0.1]#39626 <-> [::ffff:127.0.0.1]#8772          1\n"},
+	} {
+		var b strings.Builder
+		PrintTcpretrans(&b, lines, c.o, c.style, clock)
+		if b.String() != c.want {
+			t.Errorf("%s:\n%s\nwant:\n%s", c.name, b.String(), c.want)
+		}
+	}
+	// -c: each family by count ascending, ties in the order of their first one.
+	var b strings.Builder
+	l := func(port int) RetransLine {
+		return RetransLine{IP: 4, LAddr: "10.0.0.1", LPort: port, RAddr: "10.0.0.2", RPort: 443}
+	}
+	PrintTcpretrans(&b, []RetransLine{l(1), l(2), l(1), l(3)}, RetransOpts{Count: true}, "", clock)
+	if want := "[10.0.0.1]#2         <-> [10.0.0.2]#443                1\n[10.0.0.1]#3         <-> [10.0.0.2]#443                1\n[10.0.0.1]#1         <-> [10.0.0.2]#443                2\n"; !strings.HasSuffix(b.String(), want) {
+		t.Errorf("-c order:\n%s", b.String())
+	}
+}
+
+// Retransmits: tail loss probes only with tlp; states by name.
+func TestRetransmits(t *testing.T) {
+	ip := func(s string) store.Addr { return store.AddrOf(netip.MustParseAddr(s)) }
+	r := func(ts int64, tlp bool, state uint8) store.TCPRetrans {
+		return store.TCPRetrans{TS: ts, PID: 7, Seq: 4000000000, Family: 4, LAddr: ip("10.0.0.1"), LPort: 5000,
+			RAddr: ip("10.0.0.2"), RPort: 443, State: state, TLP: tlp}
+	}
+	db := testrec.Open(t, nil, &store.Batch{Sample: store.Sample{TS: 3000},
+		TCPRetrans: []store.TCPRetrans{r(1000, true, 1), r(1100, false, 1), r(1200, false, 4), r(5000, false, 1)}})
+	for _, tlp := range []bool{false, true} {
+		lines, err := Retransmits(db, 0, 4000, tlp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range lines {
+			got = append(got, fmt.Sprintf("%d %v %s %d %s:%d", l.TS, l.TLP, l.State, l.Seq, l.LAddr, l.LPort))
+		}
+		want := "1100 false ESTABLISHED 4000000000 10.0.0.1:5000|1200 false FIN_WAIT1 4000000000 10.0.0.1:5000"
+		if tlp {
+			want = "1000 true ESTABLISHED 4000000000 10.0.0.1:5000|" + want
+		}
+		if strings.Join(got, "|") != want {
+			t.Errorf("tlp %v: %s", tlp, strings.Join(got, "|"))
+		}
+	}
+}

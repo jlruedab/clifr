@@ -23,7 +23,7 @@ Supported commands:
   free, uptime, df, mount, findmnt, date, hostname, uname, who, w, last, nstat,
   ip, dmesg, systemctl, systemd-cgls, swapon, lsmod, lsblk, lslocks, ipcs, lsipc, lscpu, lsmem, lsns,
   sysctl, slabtop, numastat, conntrack, nfsstat, mountstats, execsnoop, tcpconnect, tcpaccept,
-  tcptracer
+  tcptracer, tcpretrans
   events, life, oom, mounts, containers, pstore (clifr only: timeline,
   process lifetimes, OOM kills, mount table, containers by their cgroups,
   kernel crash records)

@@ -407,3 +407,71 @@ func tcptracerTool() *tool {
 		},
 	}
 }
+
+func tcpretransTool() *tool {
+	return &tool{
+		name:     "tcpretrans",
+		synopsis: "[-l] [-c] [-s] [-4|-6]",
+		about:    "TCP retransmits (and tail loss probes) as BCC's tcpretrans prints them",
+		opts: []opt{
+			{short: 'l', long: "lossprobe", help: "tail loss probes too (T: L)"},
+			{short: 'c', long: "count", help: "retransmits per flow (what tcpretrans -c prints at Ctrl-C)"},
+			{short: 's', long: "sequence", help: "the segment's sequence number"},
+			{short: '4', long: "ipv4", help: "only IPv4 sockets"},
+			{short: '6', long: "ipv6", help: "only IPv6 sockets (IPv4-mapped ones included)"},
+		},
+		window: true,
+		notes: []string{
+			"BCC's tcpretrans as the recorded host's release prints it (0.18, Ubuntu 22.04: PID 6 wide;",
+			"-s, -4 and -6 are 0.25's, printed in its layout). One line per retransmit in --since ..",
+			"--until (recorded since schema 18), in every network namespace, in time order (tcpretrans",
+			"prints IPv4 and IPv6 events from two buffers): the time, the process running when it was",
+			"sent (usually 0: a timer), the socket's family (an IPv6 socket talking to an IPv4 address is",
+			"6, with ::ffff: addresses), its addresses, R (or L: a tail loss probe, with -l), the socket's",
+			"state and with -s the segment's first sequence number (0 for a probe). clifrd records at most",
+			"--event-budget-retransmits a second (1000; a header says when it shed some). -c: the count",
+			"per flow, IPv4 then IPv6, each by count ascending (ties in the order of their first",
+			"retransmit: tcpretrans's follow its hash table).",
+		},
+		examples: []string{`clifr --since "02:00" --until "02:05" "tcpretrans"`,
+			`clifr --since "02:00" --until "03:00" "tcpretrans -c"`},
+		prepare: func(p parsed, c *runCtx) (func() error, error) {
+			const name = "tcpretrans"
+			if err := bccCheck(name, p, c); err != nil {
+				return nil, err
+			}
+			f, err := tcpFilterOpts(name, p)
+			if err != nil {
+				return nil, err
+			}
+			o := query.RetransOpts{Sequence: p.has("sequence"), Count: p.has("count")}
+			return func() error {
+				lines, err := query.Retransmits(c.db, c.w.From, c.w.To, p.has("lossprobe"))
+				if err != nil {
+					return err
+				}
+				lines = query.FilterRetrans(lines, f.IP)
+				c.header("%s: %d events, %s .. %s", name, len(lines), query.FormatMS(c.w.From), query.FormatMS(c.w.To))
+				schema := query.MetaAt(c.db, "schema_version", c.w.From)
+				if schema == "" {
+					schema = query.MetaAt(c.db, "schema_version", c.w.To)
+				}
+				if v, _ := strconv.Atoi(schema); v < 18 {
+					c.header("%s: recorded before schema 18: retransmits were only counted per connection (ss -ti), not recorded one by one", name)
+				}
+				if query.MetaAt(c.db, "tcp", c.w.From) == "sample" {
+					return fmt.Errorf("%s: recorded with --tcp sample: TCP was sampled, not traced", name)
+				}
+				if n := query.BudgetNote(c.db, c.w.From, c.w.To, "retransmits"); n != "" {
+					c.header("%s", n)
+				}
+				if n := query.RetransLost(c.db, c.w.From, c.w.To); n > 0 {
+					c.header("%s: incomplete: %d retransmit events lost (the kernel's buffer was full)", name, n)
+				}
+				st := query.StyleAt(c.db, c.w.To)
+				return c.emit(lines, func(i int) rowMeta { return rowMeta{TS: lines[i].TS, From: c.w.From, To: c.w.To} },
+					func(w io.Writer) { query.PrintTcpretrans(w, lines, o, st.Bcc, query.BccClock) })
+			}, nil
+		},
+	}
+}

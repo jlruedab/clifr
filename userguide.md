@@ -152,7 +152,7 @@ clifr: ip: option -b is not supported for recorded data (see: clifr help ip)
 
 `clifr help` lists every supported command, and `clifr help COMMAND` its options, notes on how exact each part is, and examples. The man page `man clifr` has the same text.
 
-Supported commands: `ps`, `top`, `atop`, `iotop`, `htop`, `pstree`, `pidstat`, `lsof`, `ss`, `netstat`, `vmstat`, `mpstat`, `iostat`, `free`, `uptime`, `df`, `mount`, `findmnt`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip` (link, address, route, rule, neigh, netns), `dmesg`, `systemctl`, `systemd-cgls`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `sysctl`, `slabtop`, `numastat`, `conntrack`, `nfsstat`, `mountstats`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`; and clifr's own `events`, `life`, `oom`, `mounts`, `containers`, `pstore`.
+Supported commands: `ps`, `top`, `atop`, `iotop`, `htop`, `pstree`, `pidstat`, `lsof`, `ss`, `netstat`, `vmstat`, `mpstat`, `iostat`, `free`, `uptime`, `df`, `mount`, `findmnt`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip` (link, address, route, rule, neigh, netns), `dmesg`, `systemctl`, `systemd-cgls`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `sysctl`, `slabtop`, `numastat`, `conntrack`, `nfsstat`, `mountstats`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`; and clifr's own `events`, `life`, `oom`, `mounts`, `containers`, `pstore`.
 
 ### Counters at a moment
 
@@ -436,6 +436,7 @@ clifr --json --plain --tz UTC --since "2026-11-04 00:00" "events --type gap"
 | Which commands ran, with their arguments? | `--since A --until B "execsnoop -T -U"` (each exec, also those a later exec replaced), `"execsnoop -l REGEX"` |
 | Which commands failed to start (not found, permission denied)? | `--since A --until B "execsnoop -x -T"`: the failed ones have RET `-2` (no such file) or `-13` (permission denied); a command found through `PATH` fails once per directory before it runs |
 | Who connected where, who accepted, who closed? | `--since A --until B "tcpconnect -U"`, `"tcpconnect -c"` (per destination), `"tcpaccept"`, `"tcptracer -v"` (connect, accept and close, with the network namespace) |
+| Was the network losing packets, and on which connections? | `--since A --until B "tcpretrans -c"` (retransmits per flow), `"tcpretrans -l -s"` (each one, tail loss probes too, with the sequence number: the same number again = the same segment resent) |
 | Who was logged in, from where? | `--at T "w"`, `--at T "who -a"`, `--since A --until B "last"` (logins with their logout) |
 | CPU, memory, disk and load over time | `--since A --until B "vmstat 60"`, `"mpstat -P ALL 60"`, `"iostat -x 60"`, `"pidstat -u 300"` |
 | What changed between a good and a bad moment? | `diff --at A --at B "ps aux"` (also ss, netstat, lsof, df, mount, findmnt; `change` is `+`, `-` or `~`) |

@@ -2,7 +2,7 @@
 
 ## Not yet released (on master since 0.3.0)
 
-Four BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept` and `tcptracer`, from what clifrd records. Smaller recordings, and `ss`, `lsof` and the verification closer to the real tools.
+Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer` and `tcpretrans`, from what clifrd records. Smaller recordings, and `ss`, `lsof` and the verification closer to the real tools.
 
 ### Upgrading from 0.3.0
 
@@ -13,16 +13,17 @@ Four BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept` and `tcptra
 
 ### What's new
 
-**`clifr execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`**: BCC's tools over `--since`/`--until`, as the recorded host's BCC release prints them (0.36 on RHEL 9, 0.29 on Ubuntu 24.04, 0.25 on RHEL 8, 0.18 on Ubuntu 22.04; Ubuntu 26.04's 0.35 prints as 0.36):
+**`clifr execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`**: BCC's tools over `--since`/`--until`, as the recorded host's BCC release prints them (0.36 on RHEL 9, 0.29 on Ubuntu 24.04, 0.25 on RHEL 8, 0.18 on Ubuntu 22.04; Ubuntu 26.04's 0.35 prints as 0.36):
 - `execsnoop`: one line per exec, including each exec a later exec of the same process replaced: `sh -c 'exec env X=1 prog'` gives three lines, as execsnoop prints them. clifrd now records those replaced execs (until now only a process's last exec was kept).
 - `tcpconnect`: every connection that sent a SYN, refused ones too; `-c` counts them per destination.
 - `tcpaccept`: every connection a process accepted.
 - `tcptracer`: connects that were established (C), accepts (A) and the applications' closes (X), with the network namespace (`-v`, `-N`).
+- `tcpretrans`: every TCP retransmit, tail loss probes too with `-l`, the sequence number with `-s`, counts per flow with `-c`. Only for what this release's clifrd records (schema 18): older recordings counted retransmits per connection only.
 - Most options work (`-T`, `-t`, `-x`, `-U`, `-C`, `-q`, `-M`, `-u`, `-n`, `-l`, `-P`, `-p`, `-L`, `-4`, `-6`, `-c`, `-v`, `-N`, `--max-args`); DNS names (`-d`) are not recorded and are refused.
 - `execsnoop -x` adds the execs that failed (`-2`: no such file), `-C` the CPU each exec ran on: both from what clifrd records from this release on (see "clifrd records more"); for older recordings a header line says there are none.
-- Checked against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 virtual machines: every `tcpconnect`, `tcpaccept` and `tcptracer` line the same, every failed exec of `execsnoop -x` and every CPU of `-C` too. `execsnoop` differs in a last exec's trailing empty arguments (lost, as `ps` loses them) and where BCC itself failed to read an argument. `tcpaccept`'s time is when the connection was established (accept() usually returns microseconds later), and COMM is the process's name where BCC shows the thread's. `tcptracer` prints its lines in time order (BCC's come as its per-CPU buffers deliver them).
+- Checked against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 virtual machines: every `tcpconnect`, `tcpaccept` and `tcptracer` line the same, every failed exec of `execsnoop -x` and every CPU of `-C` too; every `tcpretrans` line and `-c` table in Rocky 8 and Alma 9 (BCC's tcpretrans does not compile on the Ubuntu VMs). `execsnoop` differs in a last exec's trailing empty arguments (lost, as `ps` loses them) and where BCC itself failed to read an argument. `tcpaccept`'s time is when the connection was established (accept() usually returns microseconds later), and COMM is the process's name where BCC shows the thread's. `tcptracer` prints its lines in time order (BCC's come as its per-CPU buffers deliver them).
 
-**clifrd records more** (schema 18), for `execsnoop -x`/`-C` and clifr's coming `tcpretrans` and `netstat -ie`:
+**clifrd records more** (schema 18), for `execsnoop -x`/`-C`, `tcpretrans` and clifr's coming `netstat -ie`:
 - **Failed execs**: each `execve` that returned an error, with the error, the file name tried and the arguments as BCC's execsnoop reads them (at most 20, then `...`). A command run through a `PATH` search fails once per directory before it runs: on a desktop with a long `PATH`, Python's `subprocess` of a missing command made 70 failed execs. They count in the process event budget.
 - **The CPU of each exec.**
 - **TCP retransmits and tail loss probes**: time, connection, socket state, the process running when it was sent (usually none: a timer) and the segment's sequence number. clifrd already counted retransmits per connection; now it keeps each one.
