@@ -595,11 +595,16 @@ func (r *Recorder) shutdown() error {
 	r.applyEvents(r.lastTS, b)
 	r.flushEventProcs(openRowsFlushAll, b)
 	if r.tcp != nil {
+		final := r.prepareFinalKeyframe(r.lastTS) // before the events, as at a sample
 		r.applyTCP(b)
 		// Before flushTCP, which forgets what closed in the sample: a
 		// deferred keyframe row would not find such a connection and be
 		// adopted from the dump as a second one.
 		r.resolveDeferred(b)
+		if final {
+			r.keyframe(b)
+			r.resolveDeferred(b) // no later events will explain its rows
+		}
 		r.flushTCP(r.lastTS, b)
 		r.closeAllTCP(r.lastTS, b)
 	}

@@ -780,6 +780,29 @@ func (r *Recorder) prepareKeyframe(ts int64) bool {
 		}
 		r.log.Printf("keyframe early: %d TCP events lost since the last one", lost-t.lostAtKeyframe)
 	}
+	return r.dumpKeyframe(ts, lost)
+}
+
+// prepareFinalKeyframe: at shutdown, after TCP events were lost since the
+// last keyframe, one more dump, so that connections whose close was lost are
+// written closed, not open until the end of the run. On 2026-12-07 a
+// benchmark's flood lost 410,000 TCP events in the run's last 90 s: 60,450
+// connections stayed open in the recording until the stop, the next keyframe
+// a minute away. Their close is the run's last sample (ts), when they were
+// last known open.
+func (r *Recorder) prepareFinalKeyframe(ts int64) bool {
+	t := r.tcp
+	lost := t.lostEvents()
+	if t.keyframes == 0 || lost == t.lostAtKeyframe {
+		return false
+	}
+	r.log.Printf("shutdown keyframe: %d TCP events lost since the last one", lost-t.lostAtKeyframe)
+	return r.dumpKeyframe(ts, lost)
+}
+
+// dumpKeyframe reads every socket for the keyframe at ts (applied by keyframe).
+func (r *Recorder) dumpKeyframe(ts, lost int64) bool {
+	t := r.tcp
 	list, err := r.listSockets()
 	if err != nil {
 		r.log.Errorf("keyframe: list sockets: %v", err)

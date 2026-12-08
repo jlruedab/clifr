@@ -42,6 +42,7 @@ Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer
 
 **Fixed:**
 - After a clock step (NTP correcting the clock after boot), the start times of processes recorded by a later clifrd run were moved by the step a second time: `ps` START and atop's `-v` start times could be a second early.
+- When clifrd stopped shortly after the kernel's TCP event buffer overflowed (a connection flood), connections whose close was among the lost events were recorded as open until the stop. clifrd now reads the sockets once more at shutdown in that case and closes the ones already gone.
 - `ss --since --list` printed every connection twice when clifrd restarted within the range; the same could happen in `ss`, `netstat`, `lsof -i` and `oom`.
 - A TIME-WAIT socket was shown for 60 s after connections the kernel had aborted with a reset (Chrome's, on a desktop: nearly every inferred time-wait).
 - An interface or block device removed while clifrd was stopped was still listed by `ip link`, `ip address`, `netstat -i` and `lsblk` for up to six minutes after clifrd started again (twice, if one of the same name had been created meanwhile).

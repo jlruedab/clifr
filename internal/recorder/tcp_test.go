@@ -791,3 +791,57 @@ func TestRetransAdopted(t *testing.T) {
 		t.Errorf("%+v", b.TCPRetrans)
 	}
 }
+
+// TestFinalKeyframe: TCP events lost since the last keyframe make shutdown
+// dump once more; a connection gone from that dump is written closed at the
+// last sample, not open until the stop (2026-12-07: 60,450 connections of a
+// flood). Without losses shutdown does not dump.
+func TestFinalKeyframe(t *testing.T) {
+	for _, lost := range []bool{false, true} {
+		fp := newFakeProc(t)
+		r, _ := newTestRecorder(t, fp.root)
+		r.tcp = newTCPTracker(nil)
+		tr := r.tcp
+		tr.keyframes = 1
+		dumps := 0
+		r.listSockets = func() ([]sockdiag.Socket, error) {
+			dumps++
+			return []sockdiag.Socket{{Proto: "tcp", Family: 4, State: bpftcp.Established, LAddr: netip.MustParseAddr("127.0.0.2"),
+				LPort: 40001, RAddr: netip.MustParseAddr("127.0.0.1"), RPort: 30000}}, nil
+		}
+		tr.queue = []bpftcp.Event{
+			tcpEvent(5, bpftcp.Close, bpftcp.SynSent, "127.0.0.2", 40000, "127.0.0.1", 30000),
+			tcpEvent(5, bpftcp.SynSent, bpftcp.Established, "127.0.0.2", 40000, "127.0.0.1", 30000),
+			tcpEvent(6, bpftcp.Close, bpftcp.SynSent, "127.0.0.2", 40001, "127.0.0.1", 30000),
+			tcpEvent(6, bpftcp.SynSent, bpftcp.Established, "127.0.0.2", 40001, "127.0.0.1", 30000),
+		}
+		var b store.Batch
+		r.applyTCP(&b)
+		r.flushTCP(1000, &b)
+		if lost { // the close of 40000 was among them
+			tr.mu.Lock()
+			tr.overflow += 10
+			tr.mu.Unlock()
+		}
+		r.lastTS = time.Now().UnixMilli()
+		if err := r.shutdown(); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{false: 0, true: 1}[lost]; dumps != want {
+			t.Errorf("lost=%v: %d dumps, want %d", lost, dumps, want)
+		}
+		closeTS := map[uint16]int64{}
+		for _, c := range r.pending.TCPConns {
+			closeTS[c.LPort] = c.CloseTS
+		}
+		if want := map[bool]int64{false: 0, true: r.lastTS}[lost]; closeTS[40000] != want {
+			t.Errorf("lost=%v: the connection gone from the dump closed at %d, want %d", lost, closeTS[40000], want)
+		}
+		if ts, ok := closeTS[40001]; !ok || ts != 0 {
+			t.Errorf("lost=%v: the connection in the dump: written %v, closed at %d", lost, ok, ts)
+		}
+		if lost && (len(r.pending.Reconcile) != 1 || r.pending.Reconcile[0].ExtraInEvents != 1) {
+			t.Errorf("reconcile: %+v", r.pending.Reconcile)
+		}
+	}
+}

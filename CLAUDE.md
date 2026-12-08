@@ -245,6 +245,10 @@ wait for the user's go-ahead.
   after the previous one (`keyframeAfterLoss`, 2026-11-21): a lost close keeps a connection open
   until a keyframe or an address reuse finds it gone (11-19 benchmark: four load processes exited
   at once, 57,000 state changes dropped, 14,000 connections open for four minutes).
+  At shutdown after such losses one more keyframe (`prepareFinalKeyframe`, 2026-12-08, at the last
+  sample's time): connections gone from it are closed there, not left open until the stop (12-07: a
+  benchmark flood lost 410,000 events in a run's last 90 s, 60,450 connections stayed open). Like any
+  keyframe it also adopts what the events missed. Under a 60,000-connection flood: 0.25-2.3 s of shutdown.
   `query.TCPLossNote`: an "incomplete:" header on ss, netstat and lsof -i from the sample before
   the losses to the keyframe after them (keyframe times from `reconcile`, loaded whole).
 - Open files (`meta fds`): "held" (v2, `fds_held`): an fd is stored at the second consecutive
