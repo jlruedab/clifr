@@ -15,7 +15,7 @@ To install clifr, see the [installation guide](install.md).
 
 1. [Concepts](#1-concepts)
 2. [Basic usage](#2-basic-usage): [browsing a window: clifr tui](#browsing-a-window-clifr-tui)
-3. [Advanced usage](#3-advanced-usage): [using clifr from an AI agent](#using-clifr-from-an-ai-agent), [sealing](#sealing-showing-that-a-recording-was-not-altered)
+3. [Advanced usage](#3-advanced-usage): [performance tools (BCC)](#performance-tools-bccs-tracing-tools-over-a-past-period), [using clifr from an AI agent](#using-clifr-from-an-ai-agent), [sealing](#sealing-showing-that-a-recording-was-not-altered)
 4. [Use cases](#4-use-cases)
    1. [Review a performance issue from yesterday](#use-case-1-review-a-performance-issue-from-yesterday)
    2. [Cybersecurity: check for suspicious activity an hour ago](#use-case-2-cybersecurity-check-for-suspicious-activity-an-hour-ago)
@@ -369,6 +369,101 @@ START                   END                        DURATION     PID    PPID EXIT
 When a signal ended a process, a `SENT BY` column says who sent it (recorded since 2026-11-20): `4321 (bash, root)` for a process, `the kernel` for a fault, a timer or resource limit, the terminal's ^C or the OOM killer, `itself` for `abort()` or `kill $$`. `events` shows it in its SENT BY column. It is `-` when the sender is unknown: an older recording, a kernel without BTF tracing programs (`clifrd doctor` says which it uses), or clifrd on the proc connector fallback.
 
 `SOURCE ebpf` means start and end are exact. `sample` means the process was seen only at samples (it was already running when the recording started, or the end was not observed), and `>t` means it ended after `t` and before the next sample.
+
+### Performance tools: BCC's tracing tools over a past period
+
+`execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer` and `tcpretrans` are tracing tools from BCC. You run the real tools live: they print events from the moment you start them until Ctrl-C. clifr prints the same lines for a past period, from what clifrd recorded, in the layout of the recorded host's BCC release. They take `--since` and `--until` (not `--at`), and most of BCC's options. Brendan Gregg's *BPF Performance Tools* (2019) describes all but `tcptracer`. The examples below follow the book's own scenarios, cited by section, and run them on the past instead of live.
+
+**execsnoop: what ran, short-lived processes included.**
+
+```sh
+# A start script failing to launch an application in a loop (book 1.4, 6.3.1). With -t, the
+# same few commands repeat about once a second; -x adds the execs that failed.
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:05" "execsnoop -t -x"
+# What ran when a user logged in over SSH (book 6.3.1): sshd, bash, the profile's commands
+clifr --since "2026-11-05 13:20" --until "2026-11-05 13:21" "execsnoop -T -U"
+# Something run from /tmp, such as an a.out (book 11.2.1); -l is a regular expression over
+# the file name and arguments, -n over the command name
+clifr --since "1 hour ago" --until now "execsnoop -T -U -l '^/tmp/|^/dev/shm/'"
+# An "idle" server that is not idle: sysstat's sa1 and sadc every 10 minutes (book 13.2.1)
+clifr --since "2026-11-05 03:00" --until "2026-11-05 04:00" "execsnoop -T -n 'sa1|sadc'"
+```
+
+`-x` shows the execs that failed, with the error in RET (`-2`: no such file, `-13`: permission denied). A command run through a `PATH` search fails once per directory before the one that works. This is from a test VM, where cloud-init looked for its helpers:
+
+```
+TIME     PCOMM            PID     PPID    RET ARGS
+10:56:57 cloud-init       1077    1062     -2 /usr/local/sbin/systemd-detect-virt --quiet --container
+10:56:57 cloud-init       1077    1062     -2 /usr/local/bin/systemd-detect-virt --quiet --container
+10:56:57 cloud-init       1077    1062     -2 /usr/sbin/systemd-detect-virt --quiet --container
+10:56:57 systemd-detect-  1077    1062      0 /usr/bin/systemd-detect-virt --quiet --container
+```
+
+**tcpconnect and tcpaccept: who connected to whom, and how often.**
+
+```sh
+# Workload characterization (book 10.3.11): every connect, seconds from the first one
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:01" "tcpconnect -t"
+# Only one destination port, or one process
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:01" "tcpconnect -t -P 5432"
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:01" "tcpconnect -p 4218"
+# Connects per destination, most first (what tcpconnect -c prints at Ctrl-C)
+clifr --since "2026-11-05 13:00" --until "2026-11-05 14:00" "tcpconnect -c"
+# A program nothing should run, such as an a.out, connecting out (book 11.2.9): add the user
+clifr --since "1 hour ago" --until now "tcpconnect -U"
+# Many connections accepted on one local port (book 10.3.12)
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:01" "tcpaccept -t -P 5432"
+# One address connecting to sshd every 200 ms: a brute-force attempt (book 11.2.9)
+clifr --since "1 hour ago" --until now "tcpaccept -T -P 22"
+clifr --json --since "1 hour ago" --until now "tcpaccept -P 22" | jq -r .raddr | sort | uniq -c | sort -rn
+```
+
+**tcpretrans: lost packets, per connection and state.** A retransmit means TCP sent a segment again because it was not acknowledged in time. The book (3.4.9, 10.3.16) reads them by the connection's state:
+- **ESTABLISHED:** many of them point to a network problem outside the host.
+- **SYN_SENT:** many of them point to a target that is overloaded or dropping packets.
+
+```sh
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:10" "tcpretrans"
+# Counts per flow (book 10.3.16: -c), and tail loss probes too (-l)
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:10" "tcpretrans -c"
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:10" "tcpretrans -l -s"
+# How many in each state
+clifr --json --since "2026-11-05 13:00" --until "2026-11-05 13:10" "tcpretrans" | jq -r .state | sort | uniq -c
+```
+
+From a test VM where a loopback connection lost its peer. PID is the process running when the segment was sent; it is usually 0, a kernel timer:
+
+```
+TIME     PID     IP LADDR:LPORT          T> RADDR:RPORT          STATE
+11:12:37 0       4  127.0.0.1:53454      R> 127.0.0.1:8770       ESTABLISHED
+11:12:38 0       4  127.0.0.1:53454      R> 127.0.0.1:8770       ESTABLISHED
+11:12:39 0       4  127.0.0.1:53454      R> 127.0.0.1:8770       ESTABLISHED
+11:12:40 2158    4  127.0.0.1:53454      R> 127.0.0.1:8770       FIN_WAIT1
+```
+
+Retransmits are recorded from schema 18 on. For an older recording a header line says there are none, and `ss` over a range still counts them per connection.
+
+**tcptracer: a connection's whole life.** It is not in the book, but it comes from the same BCC project. It prints C when a connection the host opened was established, A when a process accepted one, and X when the application closed it:
+
+```sh
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:01" "tcptracer -t -v"
+clifr --since "2026-11-05 13:00" --until "2026-11-05 13:01" "tcptracer -p 4218"
+```
+
+**One service, container or mount namespace.** BCC filters by a cgroup or a mount namespace through a BPF map (`--cgroupmap`, `--mntnsmap`). clifr refuses those two options; it has three of its own that use the recorded cgroups and namespaces instead. They work on all the tools above except `tcpretrans`:
+
+```sh
+clifr --since "1 hour ago" --until now "execsnoop -T --cgroup /system.slice/nginx.service"
+clifr --since "1 hour ago" --until now "tcpconnect --container web1"
+clifr --since "1 hour ago" --until now "tcptracer --mntns 4026532602"   # lsns -t mnt gives the number
+```
+
+clifrd reads a process's cgroup and mount namespace when it first samples it. A process that lived only between two samples takes those of its nearest sampled ancestor, but not through PID 1: systemd moves a child into its unit's cgroup before the exec. A header line counts the lines matched that way, and any lines left out because nothing was known.
+
+Differences from the live tools:
+- **Times:** `tcpaccept`'s time is when the connection was established; accept() usually returns microseconds later.
+- **Order:** `tcptracer` prints its lines in time order. The live tool prints them as its per-CPU buffers deliver them.
+- **Not recorded:** DNS names (`tcpconnect -d`) are not recorded, so `-d` is refused.
 
 ### OOM kills and containers
 
