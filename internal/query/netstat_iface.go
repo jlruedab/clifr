@@ -32,6 +32,9 @@ type IfaceLine struct {
 	TxOvr   int64  `json:"tx_ovr"`
 	Flags   int64  `json:"-"`
 	FlagStr string `json:"flg"`
+	// With -e (IfaceExtend): ifconfig's lines.
+	*IfaceExt
+	link store.LinkRow // the interface's (an alias label's: its parent's)
 }
 
 // Interface flags (linux/if.h), as SIOCGIFFLAGS returns them (16 bits);
@@ -68,7 +71,7 @@ func NetstatIface(db *store.DB, t int64, all bool) ([]IfaceLine, int64, error) {
 	for _, l := range links {
 		byName[l.Name] = l
 		s := l.Stats
-		out = append(out, IfaceLine{Name: l.Name, MTU: l.MTU, Stats: true, Flags: l.Flags & ifaceFlagsMask,
+		out = append(out, IfaceLine{Name: l.Name, MTU: l.MTU, Stats: true, Flags: l.Flags & ifaceFlagsMask, link: l,
 			RxOK: s[stRxPackets], RxErr: s[stRxErrors], RxDrp: s[stRxDropped] + s[stRxMissed], RxOvr: s[stRxFIFO],
 			TxOK: s[stTxPackets], TxErr: s[stTxErrors], TxDrp: s[stTxDropped], TxOvr: s[stTxFIFO]})
 	}
@@ -89,7 +92,7 @@ func NetstatIface(db *store.DB, t int64, all bool) ([]IfaceLine, int64, error) {
 			continue
 		}
 		byName[a.Label] = l
-		out = append(out, IfaceLine{Name: a.Label, MTU: l.MTU, Flags: l.Flags & ifaceFlagsMask})
+		out = append(out, IfaceLine{Name: a.Label, MTU: l.MTU, Flags: l.Flags & ifaceFlagsMask, link: l})
 	}
 	// if_cache_add keeps the list sorted by nstrcmp (an insertion from the
 	// end); names nstrcmp finds equal are kept once.

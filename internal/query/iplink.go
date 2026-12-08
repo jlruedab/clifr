@@ -30,7 +30,9 @@ func LinksAt(db *store.DB, t int64) ([]store.LinkRow, int64, error) {
 		rx_packets, tx_packets, rx_bytes, tx_bytes, rx_errors, tx_errors, rx_dropped, tx_dropped, multicast, collisions,
 		rx_length_errors, rx_over_errors, rx_crc_errors, rx_frame_errors, rx_fifo_errors, rx_missed_errors,
 		tx_aborted_errors, tx_carrier_errors, tx_fifo_errors, tx_heartbeat_errors, tx_window_errors, rx_compressed,
-		tx_compressed, rx_nohandler, rx_otherhost_dropped, COALESCE(speed, -1), COALESCE(duplex, -1)
+		tx_compressed, rx_nohandler, rx_otherhost_dropped, COALESCE(speed, -1), COALESCE(duplex, -1),
+		COALESCE(map_mem_start, -1), COALESCE(map_mem_end, -1), COALESCE(map_base_addr, -1), COALESCE(map_irq, -1),
+		COALESCE(map_dma, -1)
 		FROM links WHERE ts <= ? AND ts >= ? ORDER BY ts`, ts.Int64, ts.Int64-store.NetCountersFullMS-60_000)
 	if err != nil {
 		return nil, 0, err
@@ -50,16 +52,21 @@ func LinksAt(db *store.DB, t int64) ([]store.LinkRow, int64, error) {
 		for i := range l.Stats {
 			dst = append(dst, &l.Stats[i])
 		}
-		dst = append(dst, &l.Speed, &l.Duplex) // schema 12; -1 before
+		// Schema 12 (speed, duplex) and 18 (IFLA_MAP): -1 before.
+		dst = append(dst, &l.Speed, &l.Duplex, &l.MapMemStart, &l.MapMemEnd, &l.MapBaseAddr, &l.MapIRQ, &l.MapDMA)
 		if err := rows.Scan(dst...); err != nil {
 			return nil, 0, err
 		}
 		l.Gone, l.XDP, l.HasStats = gone == 1, xdp == 1, hasStats == 1
 		latest[l.Index] = l
 	}
+	// An interface removed while clifrd was stopped has no gone row: the
+	// next run's first sample writes every interface, so one not written
+	// since that run started is gone.
+	start := runStartMS(db, ts.Int64)
 	var out []store.LinkRow
 	for _, l := range latest {
-		if !l.Gone {
+		if !l.Gone && l.TS >= start {
 			out = append(out, l)
 		}
 	}

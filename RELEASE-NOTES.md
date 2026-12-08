@@ -23,7 +23,7 @@ Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer
 - `execsnoop -x` adds the execs that failed (`-2`: no such file), `-C` the CPU each exec ran on: both from what clifrd records from this release on (see "clifrd records more"); for older recordings a header line says there are none.
 - Checked against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 virtual machines: every `tcpconnect`, `tcpaccept` and `tcptracer` line the same, every failed exec of `execsnoop -x` and every CPU of `-C` too; every `tcpretrans` line and `-c` table in Rocky 8 and Alma 9 (BCC's tcpretrans does not compile on the Ubuntu VMs). `execsnoop` differs in a last exec's trailing empty arguments (lost, as `ps` loses them) and where BCC itself failed to read an argument. `tcpaccept`'s time is when the connection was established (accept() usually returns microseconds later), and COMM is the process's name where BCC shows the thread's. `tcptracer` prints its lines in time order (BCC's come as its per-CPU buffers deliver them).
 
-**clifrd records more** (schema 18), for `execsnoop -x`/`-C`, `tcpretrans` and clifr's coming `netstat -ie`:
+**clifrd records more** (schema 18), for `execsnoop -x`/`-C`, `tcpretrans` and `netstat -ie`:
 - **Failed execs**: each `execve` that returned an error, with the error, the file name tried and the arguments as BCC's execsnoop reads them (at most 20, then `...`). A command run through a `PATH` search fails once per directory before it runs: on a desktop with a long `PATH`, Python's `subprocess` of a missing command made 70 failed execs. They count in the process event budget.
 - **The CPU of each exec.**
 - **TCP retransmits and tail loss probes**: time, connection, socket state, the process running when it was sent (usually none: a timer) and the segment's sequence number. clifrd already counted retransmits per connection; now it keeps each one.
@@ -31,6 +31,7 @@ Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer
 
 **Also new:**
 - **`clifr netstat -i [-a]`**: net-tools' interface table at a moment (MTU, packets, errors, drops, overruns, flags), from the interfaces clifrd already records; Ubuntu 22.04's narrower layout too.
+- **`clifr netstat -ie`**: the same interfaces in ifconfig's format (addresses, hardware address and type, queue length, byte counts, the `device` line), in the units of the recorded host's net-tools (Ubuntu's KB and MB, RHEL's KiB and MiB). Checked against net-tools in Rocky 8, Alma 9, Ubuntu 22.04 and 24.04 and on a desktop with dummy, tun, ipip, sit, gre, veth and bridge interfaces: every line the same but the packet counts that moved since the sample. For recordings before this release the IPv6 addresses come in `ip address`'s order and there is no `device` line, and a header says so.
 - **Smaller recordings**: `proc_samples`, the largest table, is written sorted by process and time, which compresses better: 15.0 bytes a row instead of 28.2 on the development desktop.
 - **`lsof`** shows packet sockets (`pack`), raw sockets (`raw`, `raw6`), dma-buf files and namespace files as lsof 4.99 does, and IPv4-mapped addresses as IPv4.
 - **`ss`** shows a connection's bound device (`addr%if`: `SO_BINDTODEVICE`, a VRF) for every connection, not only those a keyframe saw, and an orphaned connection as TIME-WAIT once the peer's FIN arrives (it stayed FIN-WAIT-2).
@@ -41,6 +42,7 @@ Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer
 - After a clock step (NTP correcting the clock after boot), the start times of processes recorded by a later clifrd run were moved by the step a second time: `ps` START and atop's `-v` start times could be a second early.
 - `ss --since --list` printed every connection twice when clifrd restarted within the range; the same could happen in `ss`, `netstat`, `lsof -i` and `oom`.
 - A TIME-WAIT socket was shown for 60 s after connections the kernel had aborted with a reset (Chrome's, on a desktop: nearly every inferred time-wait).
+- An interface or block device removed while clifrd was stopped was still listed by `ip link`, `ip address`, `netstat -i` and `lsblk` for up to six minutes after clifrd started again (twice, if one of the same name had been created meanwhile).
 - `clifr diff` with `netstat -s` printed one moment's statistics instead of a comparison; it now says to use `nstat` (and the same for the new `-i`).
 - `clifr verify` set aside differences it should not count: atop's kernel worker names, its missing process accounting, network cards atop cannot see in clifrd's sandbox, and atop's start times within a second.
 

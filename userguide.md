@@ -441,7 +441,7 @@ clifr --json --plain --tz UTC --since "2026-11-04 00:00" "events --type gap"
 | CPU, memory, disk and load over time | `--since A --until B "vmstat 60"`, `"mpstat -P ALL 60"`, `"iostat -x 60"`, `"pidstat -u 300"` |
 | What changed between a good and a bad moment? | `diff --at A --at B "ps aux"` (also ss, netstat, lsof, df, mount, findmnt; `change` is `+`, `-` or `~`) |
 | OOM kills, kernel messages | `--since A "oom"`, `--at T "dmesg"` |
-| Which network interface dropped or lost packets? | `--at T "netstat -i"` (each interface's packets, errors, drops), `--at T "ip -s -s link"`, `--since A --until B "sar -n DEV,EDEV -i 60"` (per interval) |
+| Which network interface dropped or lost packets? | `--at T "netstat -i"` (each interface's packets, errors, drops; `netstat -ie` adds bytes, frame and carrier errors, collisions), `--at T "ip -s -s link"`, `--since A --until B "sar -n DEV,EDEV -i 60"` (per interval) |
 | Which processes did the disk I/O? | `--at T "iotop -b -P -o"`, `--since A --until B "iotop -b -P -o -d 60"` |
 | Network, TCP errors and memory over a period, sar style | `--since A --until B "sar -n DEV -n TCP,ETCP -r -i 60"` |
 | The whole system and its busiest processes on one screen | `--at T "atop"`, `--since A --until B "atop 60"`, `--at T "htop"` |
@@ -470,6 +470,7 @@ In JSON every command writes all of its fields: `ps -o pid,rss` selects rows lik
 - `iotop`: one object per screen (over a range the first is iotop's own first screen, all zeros, `from_ms` absent) with the totals per second and `processes` as shown (`-o`, `-p`, `-u` applied, in the screen's order): `read_bytes`, `write_bytes` over `seconds`, `blkio_delay_ns`.
 - `atop`: one object per screen: `interval` (false: the screen since boot), `seconds`, `elapsed`, `view`, `system` (each line's `label`, `PRC`, `CPU`, `cpu`, `MEM`, `DSK`…, with its `fields` by atop's names) and `processes` (the view's columns: `PID`, `CPU`, `RDDSK`, `CMD`…). Values are strings as atop prints them (`"6.0G"`, `"22m12s"`, `"3%"`): convert them yourself.
 - `mountstats`: no JSON output. Use the text output.
+- `netstat -ie`: one object per interface, not per printed line: `netstat -i`'s fields plus `inet`, `netmask`, `broadcast` or `destination`, `inet6` (an array of `addr`, `prefixlen`, `scopeid`), `hw_type`, `hw_addr`, `txqueuelen`, `rx_bytes`, `tx_bytes`, `rx_frame`, `tx_carrier`, `collisions` and the `map_*` resources (absent when 0).
 - `tcpconnect -c`: the connections it counts, one object each, not the counts (count them with jq: `jq -r '"\(.raddr) \(.rport)"' | sort | uniq -c`). `execsnoop`'s `args` are the arguments as an array (the file name first), uncut; `exact` says whether their boundaries were recorded (else split at spaces); `ret` is 0 or a failed exec's error, `cpu` the CPU (absent before schema 18), `more` that a failed exec had more than 20 arguments.
 
 When in doubt, run the command once without `--json` and compare. For example:

@@ -12,7 +12,18 @@ netstat.c (iface_info: the table's headings), lib/interface.c
 (ife_print_short: the line layout and flag letters; the interface list:
 /proc/net/dev's interfaces and SIOCGIFCONF's address labels, kept sorted)
 and lib/nstrcmp.c (the order of names), of net-tools 2.10 and of the 2018
-snapshot 0eebece that Ubuntu 22.04 ships, written anew in Go. netstat.c
+snapshot 0eebece that Ubuntu 22.04 ships, written anew in Go. clifr's
+`netstat -ie` (internal/query/ifconfig.go) follows lib/interface.c
+(if_fetch, ife_print_long: ifconfig's format), lib/hw.c and the hardware
+types' files (lib/ether.c, loopback.c, tunnel.c, sit.c, ppp.c, ib.c,
+eui64.c, arcnet.c, fddi.c, hippi.c, ax25.c, netrom.c, rose.c, x25.c,
+ash.c, frame.c, irda.c, slip.c, hdlclapb.c, ec_hw.c: names, titles and
+address formats) of the same releases, and Ubuntu's
+debian/patches/Ubuntu_unit_conversion.patch (SI units; jammy's and
+noble's), also written anew in Go. Most of lib/'s files carry the same
+GPL-2.0-or-later notice as netstat.c ("Copyright 1993 MicroWalt
+Corporation"; eui64.c also "Copyright 2001 Daniel Stodden"); tunnel.c
+and ash.c carry none. netstat.c
 says:
 
     This program is free software; you can redistribute it and/or modify
@@ -36,7 +47,8 @@ Bernd Eckenfels (1995-1996), Andi Kleen (1997-2000) and Donald Becker
 (1997-2000). net-tools is distributed with the GNU General Public License
 version 2 (COPYING); as statistics.c names no version of the GPL, section 9
 of that license allows any version published by the Free Software
-Foundation (the same for lib/nstrcmp.c and lib/interface.c). clifr uses
+Foundation (the same for lib/nstrcmp.c, lib/interface.c, lib/tunnel.c,
+lib/ash.c and Ubuntu's patch). clifr uses
 these parts under the GNU General Public License version 3, which section
 13 of both the GPLv3 and the GNU Affero General Public License version 3
 allows to be combined with clifr's AGPL-3.0 code.

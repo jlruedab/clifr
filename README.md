@@ -70,7 +70,7 @@ clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr'
 
 | Command | What it shows |
 |---|---|
-| `ss`, `netstat` | TCP/UDP connections and which process had them open; `netstat -i` the interface table |
+| `ss`, `netstat` | TCP/UDP connections and which process had them open; `netstat -i` the interface table (`-ie` ifconfig's format) |
 | `ip` | interfaces (`link`), addresses (`address`), routes (`route`), rules (`rule`), ARP neighbours (`neigh`) and namespaces (`netns`) |
 | `tcpconnect`, `tcpaccept`, `tcptracer` | every TCP connect, accept and close over a period, as BCC's tools print them |
 | `tcpretrans` | every TCP retransmit (and tail loss probe) over a period, as BCC's tool prints them |
@@ -1022,10 +1022,29 @@ chooses one; a line on stderr says when a style other than current is used.
   before eth10), its MTU, packets, errors, drops and FIFO overruns, and
   flags; IPv4 address labels such as `eth0:1` as lines without
   statistics, as netstat lists them. From the same rtnetlink reads as `ip
-  link` (schema 5). `-e` (ifconfig's format) and `-c` are refused. Checked
+  link` (schema 5). `-c` is refused. Checked
   against net-tools in the four VMs and on this desktop (2026-12-07): every
   line laid out the same, interfaces, order and flags the same; packet
   counts differ by what moved since the sample (up to `--sys-interval`).
+- `netstat -ie [-a]`: the same interfaces in ifconfig's format, as net-tools'
+  `ife_print_long` prints them: flags, MTU, the IPv4 address the name has
+  (the first with that label: an alias such as `lo:1` has its own), its
+  netmask and broadcast or point-to-point destination, the IPv6 addresses in
+  `/proc/net/if_inet6`'s order, the hardware address by net-tools' type
+  (ether, loop, tunnel, sit, ppp; `unspec` with 16 bytes for others: tun,
+  gre, wireguard), txqueuelen, packets and bytes with their short form, and
+  the `device` line (interrupt, memory range: `IFLA_MAP`). Ubuntu's net-tools
+  prints bytes in SI units (KB, MB; a patch of its own, and a build without
+  InfiniBand), RHEL's and Debian's in KiB and MiB: clifr follows the recorded
+  distribution. The if_inet6 order and the device line are recorded since
+  schema 18 (before: `ip address`'s order, no device line, a header says so).
+  Checked against net-tools in the four VMs and on this desktop (2026-12-08,
+  dummy, tun, ipip, sit, gre, veth and bridge interfaces, aliases, IPv6
+  addresses of every scope, an e1000e's device line): every line the same
+  but packet counts that moved since the sample. net-tools reads the
+  hardware address into an uninitialized buffer, so for a device whose
+  address is shorter than 8 bytes (gre: 4) ifconfig sometimes prints leftover
+  bytes where clifr prints zeros (Alma 9).
 - `ip [-s [-s]] [-d] link [show] [[dev] NAME]`: the network interfaces at the
   system sample at or before T, in iproute2's layout (flags, state, MTU,
   qdisc, addresses, RX/TX counters, `-s -s` error counters, `-d`'s generic

@@ -113,6 +113,11 @@ type ToolStyle struct {
 	// (RHEL 9's procps-ng 3.3.17 is built without W_SHOWFROM; RHEL 8's and
 	// Ubuntu's with it). Both checked in containers, 2026-11-20.
 	Procps3, WNoFrom bool
+	// Ifconfig: Ubuntu's net-tools (netstat -ie, ifconfig): "" upstream's
+	// (RHEL, Debian: KiB, InfiniBand known), UnitsUbuntu (24.04 and later:
+	// KB, a build without InfiniBand), UnitsUbuntu2204. Set by StyleAt for an
+	// Ubuntu release without a style of its own.
+	Ifconfig string
 }
 
 // Styles by distribution and major version (Ubuntu: its release). "current"
@@ -131,10 +136,11 @@ var Styles = map[string]ToolStyle{
 		Procps3: true, WNoFrom: true},
 	"ubuntu-22.04": {Name: "ubuntu-22.04", Bcc: "0.18", Lscpu: "2.37", Lsipc: "2.37", Iotop: "0.6-24", Htop: "3.0", Sar: "12.5", Atop271: true, OldUsed: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.17",
 		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, NetstatIfaceOld: true, LslocksOld: true, Slabtop3: true,
-		NumastatOld: true, ConntrackOld: true, Procps3: true},
+		NumastatOld: true, ConntrackOld: true, Procps3: true, Ifconfig: UnitsUbuntu2204},
 	// Ubuntu 24.04.5 (2026-11-21): the current tools' style and atop 2.10.0
 	// (checked against its root captures of every view in a VM).
-	"ubuntu-24.04": {Name: "ubuntu-24.04", Bcc: "0.29", Lscpu: "2.39", Lsipc: "2.39", Htop: "3.3", Sar: "12.6", DmesgCaller: true, Atop210: true},
+	"ubuntu-24.04": {Name: "ubuntu-24.04", Bcc: "0.29", Lscpu: "2.39", Lsipc: "2.39", Htop: "3.3", Sar: "12.6", DmesgCaller: true, Atop210: true,
+		Ifconfig: UnitsUbuntu},
 }
 
 // StyleOverride, if set (clifr --style), is used instead of the recorded
@@ -171,6 +177,9 @@ func StyleAt(db *store.DB, t int64) ToolStyle {
 	if name == "" {
 		s := Styles["current"]
 		s.UnameUnknown = uutils(id, version)
+		if id == "ubuntu" && StyleOverride == "" {
+			s.Ifconfig = UnitsUbuntu
+		}
 		return s
 	}
 	return Styles[name]

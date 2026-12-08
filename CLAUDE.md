@@ -3,7 +3,7 @@
 `clifrd` continuously records which processes existed, which sockets and open
 files each one held, short-lived process start/exit events and the system-wide
 counters, as Parquet files.
-`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `netstat -i|-s`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`,
+`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `netstat -i|-ie|-s`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`,
 `uptime`, `vmstat`, `mpstat`, `iostat`; clifr-only `events`, `life`, `oom`, `mounts`, `containers`, `pstore`) for a
 past moment or time range;
 `clifr info` and `clifr verify` describe and check the recording.
@@ -516,6 +516,15 @@ wait for the user's go-ahead.
   socket by its addresses (then attached); its drops are no TCP loss (`lostEvents`, `TCPLoss`).
   `links.map_mem_start|end|base_addr|irq|dma` (IFLA_MAP, -1 absent); snapshots source "if_inet6"
   (/proc/net/if_inet6, keyed by address and interface: ifconfig's IPv6 order).
+  `clifr netstat -ie` (query/ifconfig.go, net-tools' ife_print_long, 2026-12-08): IfaceExtend adds to netstat -i's
+  lines the first IPv4 address with the line's label (SIOCGIFADDR), if_inet6's lines (before schema 18 addrs'
+  order, a header), the hardware type (`hwTypeOf`: Ubuntu's build has no InfiniBand; ARPHRD_NONE -> unspec, 8 bytes
+  of the address as SIOCGIFHWADDR gives if_fetch), /proc/net/dev's frame and carrier sums, IFLA_MAP; units by
+  `ToolStyle.Ifconfig` (Ubuntu's SI patch: 22.04's up to PB, 24.04+ up to EB, also for an Ubuntu release without
+  a style; else KiB). Captures bench/results/netstat-ie-captures-20261208: every line the same but counters and
+  Alma 9's leftover bytes in a short hardware address (net-tools' uninitialized ifreq). `LinksAt` and `blockDevsAt`
+  leave out rows older than the run that wrote the newest (`runStartMS`): a device removed while clifrd was
+  stopped has no gone row, and showed for 6 minutes after the restart.
 - Memory balloons (schema 16, 2026-11-25): `sys_samples.balloon_pages` (/proc/vmstat nr_balloon_pages,
   Linux 6.14+, all balloon drivers; -1 without the line), `balloon_inflate`, `balloon_deflate` (since boot;
   virtio and VMware only). `query.BalloonChanges`: runs of samples where the balloon (pages, else inflate -

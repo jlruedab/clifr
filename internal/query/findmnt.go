@@ -145,6 +145,18 @@ func MetaAt(db *store.DB, key string, t int64) string {
 	return v.String
 }
 
+// runStartMS is the start (Unix ms, to the second) of the clifrd run that
+// recorded a row at ts: the newest run in meta that started at or before it;
+// 0 if none. Tables a run writes whole at its first sample and then only as
+// they change (links, blockdevs) use it: a row older than the run is from an
+// earlier run, of something gone by the time that run started.
+func runStartMS(db *store.DB, ts int64) int64 {
+	var v sql.NullInt64
+	db.QueryRow(`SELECT max(run) FROM read_parquet(?1, union_by_name = true) WHERE run <= ?2 // 1000`,
+		filepath.Join(pqstore.TableDir(db.DataDir, "meta"), "**", "*.parquet"), ts).Scan(&v)
+	return v.Int64 * 1000
+}
+
 // Boot is one boot of the machine within the recording: from the meta of
 // the clifrd runs in it.
 type Boot struct {

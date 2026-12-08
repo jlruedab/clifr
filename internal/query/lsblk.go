@@ -38,11 +38,19 @@ type BlockDev struct {
 }
 
 // blockDevsAt returns the block devices recorded at or before t (the
-// newest row of each within the loaded window), by kernel name.
+// newest row of each within the loaded window and the run), by kernel name.
 func blockDevsAt(db *store.DB, t int64) (map[string]store.BlockDevRow, error) {
+	// A device removed while clifrd was stopped has no gone row: the next
+	// run's first read writes every device, so rows from before the run that
+	// wrote the newest one are left out.
+	var last sql.NullInt64
+	if err := db.QueryRow(`SELECT max(ts) FROM blockdevs WHERE ts <= ?`, t).Scan(&last); err != nil {
+		return nil, err
+	}
+	start := runStartMS(db, last.Int64)
 	rows, err := db.Query(`SELECT name, parent, gone, hidden, maj, min, size, ro, rm, scsi_type, dm_name, dm_uuid, md_level,
 			loop_file, holders, slaves, fstype, fsver, label, uuid
-		FROM blockdevs WHERE ts <= ? QUALIFY row_number() OVER (PARTITION BY name ORDER BY ts DESC) = 1`, t)
+		FROM blockdevs WHERE ts <= ?1 AND ts >= ?2 QUALIFY row_number() OVER (PARTITION BY name ORDER BY ts DESC) = 1`, t, start)
 	if err != nil {
 		return nil, err
 	}
