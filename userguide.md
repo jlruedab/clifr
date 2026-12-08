@@ -1647,6 +1647,7 @@ basic_auth_users:
 ```
 
 - Every key of the format is taken: `cert`/`key` inline, `client_ca_file` with `client_auth_type: RequireAndVerifyClientCert` and `client_allowed_sans` for client certificates, `min_version`, `max_version`, `cipher_suites`, `curve_preferences`, `http_server_config.headers`. A key clifrd does not know is an error, so a typo is not silently ignored.
+- Post-quantum key exchange: clifrd's TLS (Go's) negotiates `X25519MLKEM768` (X25519 with ML-KEM-768) with any client that offers it, as clifr does and openssl 3.5 does. Leave `curve_preferences` out to keep it; if you set it, include `X25519MLKEM768` (first, to prefer it), or the key exchange is classical only. Node Exporter may not accept that name: check before sharing a file between them. The certificate's signature stays classical (ECDSA or RSA) until Go's TLS supports post-quantum certificates.
 - The file and the certificate files are checked at each connection and request, as Node Exporter does: a renewed certificate or a new password applies without a restart. An invalid file at start stops clifrd; an invalid edit later is logged and the previous settings kept.
 - Without `tls_server_config` (only `basic_auth_users`, say) the address must still be loopback: passwords are not sent over a network in clear.
 - In the systemd drop-in, uncomment `IPAddressAllow=` with the Prometheus server's address (it allows only loopback otherwise).

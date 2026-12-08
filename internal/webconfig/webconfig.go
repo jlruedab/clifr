@@ -70,7 +70,23 @@ var clientAuthTypes = map[string]tls.ClientAuthType{
 
 var tlsVersions = map[string]uint16{"TLS10": tls.VersionTLS10, "TLS11": tls.VersionTLS11, "TLS12": tls.VersionTLS12, "TLS13": tls.VersionTLS13}
 
-var curves = map[string]tls.CurveID{"CurveP256": tls.CurveP256, "CurveP384": tls.CurveP384, "CurveP521": tls.CurveP521, "X25519": tls.X25519}
+// curves is what curve_preferences accepts, by Go's names: Node Exporter's
+// four classical curves and X25519MLKEM768, the hybrid post-quantum group
+// (TLS 1.3 only). Without curve_preferences Go's defaults apply, which already
+// include X25519MLKEM768; a list without it turns that off. Not
+// SecP256r1MLKEM768 or SecP384r1MLKEM1024: Go 1.26 knows them, but leaves them
+// off for a module whose go.mod says 1.25 (GODEBUG tlssecpmlkem).
+var curves = map[string]tls.CurveID{"CurveP256": tls.CurveP256, "CurveP384": tls.CurveP384,
+	"CurveP521": tls.CurveP521, "X25519": tls.X25519, "X25519MLKEM768": tls.X25519MLKEM768}
+
+func curveNames() string {
+	n := make([]string, 0, len(curves))
+	for name := range curves {
+		n = append(n, name)
+	}
+	slices.Sort(n)
+	return strings.Join(n, ", ")
+}
 
 // Load reads and checks a web configuration file: every key known,
 // the certificate and key loadable, the bcrypt hashes well formed.
@@ -198,7 +214,7 @@ func (t *TLSServerConfig) tlsConfig() (*tls.Config, error) {
 	for _, name := range t.CurvePreferences {
 		id, ok := curves[name]
 		if !ok {
-			return nil, fmt.Errorf("curve %q (CurveP256, CurveP384, CurveP521, X25519)", name)
+			return nil, fmt.Errorf("curve %q (%s)", name, curveNames())
 		}
 		cfg.CurvePreferences = append(cfg.CurvePreferences, id)
 	}

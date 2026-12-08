@@ -38,6 +38,7 @@ Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer
 - **`ss`** shows a connection's bound device (`addr%if`: `SO_BINDTODEVICE`, a VRF) for every connection, not only those a keyframe saw, and an orphaned connection as TIME-WAIT once the peer's FIN arrives (it stayed FIN-WAIT-2).
 - **Hourly compaction also runs at a high load**: it was put off while the heap was above half the memory guard, so on a busy server no hour was compacted. Compaction adds about 1 point of one core in the hour it runs on the benchmark's busy load (2.27% to 2.99% on average over 75 minutes).
 - **`clifr SUBCOMMAND --help`** prints help: `clifr verify --help` ran the whole verification.
+- **Post-quantum key exchange in web configuration files**: `curve_preferences` (`--metrics-tls-config`, `--serve-tls-config`) accepts `X25519MLKEM768`, the hybrid of X25519 and ML-KEM-768. Without `curve_preferences` clifrd already uses it, as do clifr and clifrd with the self-signed certificate (Go's TLS default, checked with openssl 3.5 and a Go client); a list without it turns it off, which was the only choice until now.
 
 **Fixed:**
 - After a clock step (NTP correcting the clock after boot), the start times of processes recorded by a later clifrd run were moved by the step a second time: `ps` START and atop's `-v` start times could be a second early.

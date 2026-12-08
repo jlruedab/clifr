@@ -121,3 +121,30 @@ func TestClientCerts(t *testing.T) {
 		t.Errorf("Leaf: %v", l)
 	}
 }
+
+// TestPostQuantumCurves: curve_preferences takes Go's post-quantum groups, and
+// a handshake with the file's list uses it; an unknown name lists the valid ones.
+func TestPostQuantumCurves(t *testing.T) {
+	p := webtest.New(t)
+	if _, _, err := Load(p.Config(t, webtest.TLSServer+"  curve_preferences: [X25519, P-256]\n")); err == nil ||
+		!strings.Contains(err.Error(), "X25519MLKEM768") {
+		t.Errorf("unknown curve: %v", err)
+	}
+	for name, c := range curves {
+		w, err := New("metrics", p.Config(t, webtest.TLSServer+"  min_version: TLS13\n  curve_preferences: ["+name+"]\n"), t.Logf)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		url := serve(t, w)
+		cl := p.Client("")
+		cl.Transport.(*http.Transport).TLSClientConfig.CurvePreferences = []tls.CurveID{c}
+		resp, err := cl.Get(url)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		resp.Body.Close()
+		if got := resp.TLS.CurveID; got != c {
+			t.Errorf("handshake with %s used %v", name, got)
+		}
+	}
+}
