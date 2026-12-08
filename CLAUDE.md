@@ -634,7 +634,9 @@ wait for the user's go-ahead.
   exited, a child kept the file; not a blocked request; 2026-12-08) from every process's fdinfo "lock:" lines
   (util-linux 2.40+'s patch_lock; scanned only when those lock lines change, at most once a minute: until then
   such a lock has no holder), the path then through the holder. lslocks lists /proc/locks in reverse;
-  `LslocksOld` (before 2.40): OFD locks -1 "(undefined)", a gone pid "(unknown)", the fallback path (mount point...).
+  `LslocksOld` (before 2.40: rhel-8/9, ubuntu-22.04/24.04, confirmed in the Ubuntu VMs 2026-12-08): OFD locks -1
+  "(undefined)", a gone pid "(unknown)", the fallback path (mount point...). verify compares lslocks without the SIZE
+  cell (`compareLslocks`; a size that differs is churn: atop's pacct file grows during the gap).
 - `snapshots` source "sysctl" (`recorder/sysctl.go`), read every minute (`snapReader.everyMS`; a read
   is 8-10 ms for ~1,600 files with raw syscalls): /proc/sys walked as procps' sysctl -a (3.3 and 4.0
   alike: directory order, deprecated names and unreadable files skipped, each line of a file as

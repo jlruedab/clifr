@@ -140,7 +140,7 @@ var Styles = map[string]ToolStyle{
 		NumastatOld: true, ConntrackOld: true, Procps3: true, Ifconfig: UnitsUbuntu2204},
 	// Ubuntu 24.04.5 (2026-11-21): the current tools' style and atop 2.10.0
 	// (checked against its root captures of every view in a VM).
-	"ubuntu-24.04": {Name: "ubuntu-24.04", Bcc: "0.29", Lscpu: "2.39", Lsipc: "2.39", Htop: "3.3", Sar: "12.6", DmesgCaller: true, Atop210: true,
+	"ubuntu-24.04": {Name: "ubuntu-24.04", LslocksOld: true, Bcc: "0.29", Lscpu: "2.39", Lsipc: "2.39", Htop: "3.3", Sar: "12.6", DmesgCaller: true, Atop210: true,
 		Ifconfig: UnitsUbuntu},
 }
 

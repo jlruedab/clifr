@@ -47,7 +47,8 @@ Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer
 - A TIME-WAIT socket was shown for 60 s after connections the kernel had aborted with a reset (Chrome's, on a desktop: nearly every inferred time-wait).
 - An interface or block device removed while clifrd was stopped was still listed by `ip link`, `ip address`, `netstat -i` and `lsblk` for up to six minutes after clifrd started again (twice, if one of the same name had been created meanwhile).
 - `clifr diff` with `netstat -s` printed one moment's statistics instead of a comparison; it now says to use `nstat` (and the same for the new `-i`).
-- `lslocks` printed "(unknown)", the exited process's PID and only a mount point for a lock whose process had exited while a child kept the file open (`flock FILE COMMAND` once `flock` is gone); it now shows the process that holds it and the file, as util-linux 2.40 and later do.
+- `lslocks` printed "(unknown)", the exited process's PID and only a mount point for a lock whose process had exited while a child kept the file open (`flock FILE COMMAND` once `flock` is gone); it now shows the process that holds it and the file, as util-linux 2.40 and later do. On Ubuntu 24.04 (util-linux 2.39.3) such a lock and an OFD lock are now printed as its lslocks prints them ("(unknown)", "(undefined)"), not with the holder it does not look for.
+- `clifr verify` counted a locked file whose size grew between clifrd's read and the real `lslocks` (atop's process accounting file, on Ubuntu) as one line missing and one extra, and every line once the size widened the column; the size is now compared apart, as a value that changed in the meantime.
 - `clifr verify` set aside differences it should not count: atop's kernel worker names, its missing process accounting, network cards atop cannot see in clifrd's sandbox, and atop's start times within a second.
 
 ## clifr 0.3.0 (pre-release), 2026-11

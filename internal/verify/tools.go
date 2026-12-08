@@ -1739,6 +1739,8 @@ func compareLocksIPC(db *store.DB, snap snapshot) (Result, error) {
 			return res, nil
 		}
 		text = render(func(sb *strings.Builder) { query.PrintLslocks(sb, locks, false, false, st.LslocksZeroSize) })
+		compareLslocks(&res, snap.cmd, snap.output, text)
+		return res, nil
 	} else {
 		ipc, err := query.IPCAt(db, snap.ts)
 		if err != nil {
@@ -1749,6 +1751,71 @@ func compareLocksIPC(db *store.DB, snap snapshot) (Result, error) {
 	}
 	compareLines(&res, snap.cmd, snap.output, text)
 	return res, nil
+}
+
+// compareLslocks compares lslocks line by line without the SIZE cell: a
+// locked file's size is read by clifrd at the sample and by lslocks up to a
+// second later (atop's process accounting file grows with every exit, verify's
+// own tool runs included), and a wider size widens the column on every line.
+// A size that differs is churn when both have one; a size on one side only is
+// a difference.
+func compareLslocks(res *Result, cmd, real, recon string) {
+	realCut, realSize, ok1 := cutLslocksSize(real)
+	reconCut, reconSize, ok2 := cutLslocksSize(recon)
+	if !ok1 || !ok2 {
+		compareLines(res, cmd, real, recon)
+		return
+	}
+	compareLines(res, cmd, realCut, reconCut)
+	for k, rs := range realSize {
+		xs, ok := reconSize[k]
+		if !ok || xs == rs {
+			continue
+		}
+		res.Exact--
+		if rs != "" && xs != "" {
+			res.ChurnChanged++
+			continue
+		}
+		res.FieldDiffs["size"]++
+		if res.FieldDiffs["size"] <= 3 {
+			res.example("%s size: real %q, clifr %q (%s)", cmd, rs, xs, k)
+		}
+	}
+}
+
+// cutLslocksSize returns lslocks' output without the SIZE cell (TYPE's end
+// to SIZE's end in the header: both right-aligned) and each line's size by
+// the line left, keyed as compareLines keys repeated lines.
+func cutLslocksSize(out string) (string, map[string]string, bool) {
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	head := lines[0]
+	t, z := strings.Index(head, " TYPE "), strings.Index(head, " SIZE ")
+	if t < 0 || z < t {
+		return "", nil, false
+	}
+	from, to := t+len(" TYPE"), z+len(" SIZE")
+	var b strings.Builder
+	size := map[string]string{}
+	for _, l := range lines {
+		if l == "" {
+			continue
+		}
+		if len(l) < to {
+			return "", nil, false
+		}
+		cut := l[:from] + l[to:]
+		k := cut
+		for n := 2; ; n++ {
+			if _, dup := size[k]; !dup {
+				break
+			}
+			k = fmt.Sprintf("%s #%d", cut, n)
+		}
+		size[k] = strings.TrimSpace(l[from:to])
+		b.WriteString(cut + "\n")
+	}
+	return b.String(), size, true
 }
 
 // ---- sysctl -a ----
