@@ -529,11 +529,18 @@ type CgroupRow struct {
 	Xattrs   string
 }
 
+// SnapRemoved is the Pos of a change row that removes its key's line
+// (schema 20): a source whose keys changed is written as removals, then new
+// lines at their positions, when the lines kept stay in the same order.
+const SnapRemoved = -2
+
 // SnapshotRow is one line of a file recorded whole (procfs.SnapSources) at
 // a system sample. Full rows: the whole file, written at a run's first
-// read, every NetCountersFullMS and whenever its lines' keys or their order
-// changed (a file without lines: one Full row with Pos -1). Otherwise only
-// the lines that changed, at the position of the last full copy.
+// read, at the first read in each UTC hour (every NetCountersFullMS before
+// schema 19) and when its keys changed in a way change rows cannot say (a
+// file without lines: one Full row with Pos -1). Otherwise change rows: a
+// line that changed or is new, at its position in the file read, or a key
+// removed (Pos SnapRemoved, schema 20).
 type SnapshotRow struct {
 	TS          int64
 	Source, Key string

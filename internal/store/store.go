@@ -33,9 +33,11 @@ import (
 // links.map_* (IFLA_MAP) and the snapshots source if_inet6 (netstat -ie); 19
 // (2026-12-08): snapshots written whole hourly (OtherHour), not every 5
 // minutes: a reader before 19 loads only 7 minutes back and would find no
-// whole copy.
+// whole copy; 20 (2026-12-08): snapshots change rows also add lines (a new
+// key at its position) and remove them (Pos SnapRemoved) instead of a whole
+// copy when a source's keys change (/proc/locks: a lock taken or released).
 // Readers refuse versions newer than theirs.
-const SchemaVersion = 19
+const SchemaVersion = 20
 
 type DB struct {
 	*sql.DB

@@ -597,8 +597,13 @@ wait for the user's go-ahead.
   `whole` = 1 rows are the whole file, written at a run's first read, at the first read in each UTC
   hour (`store.OtherHour`; every `store.NetCountersFullMS` before schema 19, 2026-12-08: those copies
   were half the table, ~16% of a desktop recording; hourly 47% less, queries +0.01-0.03 s) and
-  whenever the keys or their order changed (an empty file: one row with pos -1); otherwise only
-  changed lines. `internal/duck` loads `snapshots` from `store.SnapshotsBackMS` (1 h 11 min) before
+  when the keys changed in a way change rows cannot say (an empty file: one row with pos -1);
+  otherwise change rows. Since schema 20 (2026-12-08, `recorder.snapDiff`) change rows also add a
+  line (a new key at its position in the file read) and remove one (`pos` = `store.SnapRemoved`, -2)
+  when the kept keys stay in the same order: `/proc/locks` (a lock taken or released) was 3,000
+  whole copies in 4 days; replaying the desktop's rows, locks 418,000 -> 48,000 rows and the table
+  6.62 -> 5.74 MiB (12.52 with the 5-minute copies). Readers (`query.FileAt`, `last.go`'s
+  `snapHistory`) remove, then insert new keys at their positions in increasing order. `internal/duck` loads `snapshots` from `store.SnapshotsBackMS` (1 h 11 min) before
   a window. `query.FileAt` = the last whole copy plus the
   changes after it. The CLI parses the lines when printing. lsmod lists a module's users in
   kernfs order (`/sys/module/*/holders`), computed from the names; `hostname` and `uname -n`
@@ -672,7 +677,7 @@ wait for the user's go-ahead.
   Source "group" (schema 12, for atop -v): "gid name" pairs only (never members), `query.GroupName`;
   without it this machine's names only for a recording from this machine or one without names.
 - `meta` (per run, latest wins in DuckDB; the store writes the run's whole meta again hourly, as
-  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 19 since
+  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 20 since
   2026-12-08; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
   `machine_id`, `boot_id`, `timezone` (IANA name), `tz_offset_s`, `uname_sysname|release|version|
   machine` (schema 3), `os_id`, `os_version_id`, `os_id_like`, `os_pretty_name` (2026-10-21),

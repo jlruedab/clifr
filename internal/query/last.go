@@ -110,7 +110,9 @@ func snapHistory(db *store.DB, source string, t int64) ([]snapState2, error) {
 		if whole == 1 && wholeAt != ts { // a whole copy replaces the source
 			cur, wholeAt = map[string]string{}, ts
 		}
-		if pos >= 0 {
+		if pos == store.SnapRemoved {
+			delete(cur, key.String)
+		} else if pos >= 0 {
 			cur[key.String] = line.String
 		}
 	}

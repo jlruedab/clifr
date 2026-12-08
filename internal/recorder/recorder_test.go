@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1256,5 +1258,89 @@ func TestSnapshotsHourly(t *testing.T) {
 	lines, _, ok, err := query.FileAt(db, "modules", at)
 	if err != nil || !ok || strings.Join(lines, "|") != "a 3|c 1" {
 		t.Errorf("at +126 min: %q %v %v, want \"a 3|c 1\"", lines, ok, err)
+	}
+}
+
+// TestSnapshotsDiff (schema 20): a source whose keys change (/proc/locks: a
+// lock taken or released) is written as removals and new lines, not a whole
+// copy, when the lines kept stay in order; FileAt rebuilds every read
+// exactly, through a real store, whatever the changes (reorders: whole).
+func TestSnapshotsDiff(t *testing.T) {
+	for seed := range uint64(10) {
+		snapshotsDiff(t, seed)
+	}
+}
+
+func snapshotsDiff(t *testing.T, seed uint64) {
+	r, _ := newTestRecorder(t, newFakeProc(t).root)
+	r.sys.snaps = map[string]*snapState{}
+	rng := rand.New(rand.NewPCG(seed, 2))
+	const hour = int64(3_600_000)
+	base := int64(499083) * hour
+	dir := t.TempDir()
+	s, err := pqstore.Open(dir, pqstore.Options{FlushInterval: 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type file struct {
+		ts    int64
+		lines []string
+	}
+	var files []file
+	var cur []procfs.SnapLine
+	next := 0
+	for i := range 200 {
+		ts := base + int64(i)*10_000 // 200 reads, 33 minutes: one hour
+		reordered := false
+		switch op := rng.IntN(10); {
+		case op < 3 && len(cur) > 0: // a lock released
+			j := rng.IntN(len(cur))
+			cur = slices.Delete(slices.Clone(cur), j, j+1)
+		case op < 6: // a lock taken, anywhere
+			next++
+			k := fmt.Sprintf("k%d", next)
+			cur = slices.Insert(slices.Clone(cur), rng.IntN(len(cur)+1), procfs.SnapLine{Key: k, Line: k + " v0"})
+		case op < 8 && len(cur) > 0: // a line changed
+			cur = slices.Clone(cur)
+			j := rng.IntN(len(cur))
+			cur[j].Line = fmt.Sprintf("%s v%d", cur[j].Key, i)
+		case op == 8 && len(cur) > 1: // the order changed
+			cur = slices.Clone(cur)
+			cur[0], cur[len(cur)-1] = cur[len(cur)-1], cur[0]
+			reordered = true
+		}
+		b := &store.Batch{Sample: store.Sample{TS: ts}}
+		r.snapRows(ts, b, "locks", cur)
+		whole := false
+		for _, row := range b.Snapshots {
+			whole = whole || row.Full
+		}
+		// A whole copy only at the first read, after a reorder, or for a
+		// file of at most one line (a change row is then no smaller).
+		if whole && i > 0 && !reordered && len(cur) > 1 {
+			t.Errorf("seed %d, read %d: a whole copy, not a diff (%d lines)", seed, i, len(cur))
+		}
+		if err := s.Write(b); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, l := range cur {
+			want = append(want, l.Line)
+		}
+		files = append(files, file{ts, want})
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := duck.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, f := range files {
+		lines, _, ok, err := query.FileAt(db, "locks", f.ts)
+		if err != nil || !ok || !slices.Equal(lines, f.lines) {
+			t.Fatalf("seed %d at +%d s: %q, want %q (%v %v)", seed, (f.ts-base)/1000, lines, f.lines, ok, err)
+		}
 	}
 }

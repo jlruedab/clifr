@@ -112,7 +112,8 @@ func (r *Recorder) sampleSnapshots(ts int64, b *store.Batch, fail func(string, e
 
 // snapRows adds the rows of one read of a snapshot source at ts: the
 // whole source at its first read, at its first read in each UTC hour and
-// when its keys or their order changed; otherwise only its changed lines.
+// when its keys changed in a way snapDiff cannot write; otherwise only its
+// changed lines, new lines and removed ones.
 // Hourly, not every NetCountersFullMS (until schema 19, 2026-12-08): the
 // 5-minute copies were half of the table (~16% of a desktop recording), and
 // a crash loses only what was not flushed either way; a reader goes back
@@ -124,6 +125,13 @@ func (r *Recorder) snapRows(ts int64, b *store.Batch, name string, lines []procf
 		keys[i] = l.Key
 	}
 	st := s.snaps[name]
+	if st != nil && !store.OtherHour(st.full, ts) && !slices.Equal(keys, st.keys) {
+		if rows, ok := snapDiff(ts, name, st, lines, keys); ok {
+			b.Snapshots = append(b.Snapshots, rows...)
+			st.read, st.keys = ts, keys
+			return
+		}
+	}
 	if st == nil || store.OtherHour(st.full, ts) || !slices.Equal(keys, st.keys) {
 		st = &snapState{lines: make(map[string]string, len(lines)), keys: keys, full: ts, read: ts}
 		s.snaps[name] = st
@@ -143,4 +151,57 @@ func (r *Recorder) snapRows(ts int64, b *store.Batch, name string, lines []procf
 			st.lines[l.Key] = l.Line
 		}
 	}
+}
+
+// snapDiff writes a read whose keys changed as change rows (schema 20): a
+// removal (Pos store.SnapRemoved) for each key gone, then each new or
+// changed line at its position. A reader removes, then inserts the new keys
+// at their positions in increasing order, which rebuilds the file exactly
+// when the keys kept are in the same order as before; else (or with
+// repeated keys, or more rows than a whole copy) ok is false: a whole copy.
+// /proc/locks changes its keys whenever a lock is taken or released: it was
+// written whole 3,000 times in 4 days of a desktop recording (2026-12-08).
+func snapDiff(ts int64, name string, st *snapState, lines []procfs.SnapLine, keys []string) ([]store.SnapshotRow, bool) {
+	now := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		if now[k] {
+			return nil, false
+		}
+		now[k] = true
+	}
+	var rows []store.SnapshotRow
+	kept := 0
+	for _, k := range st.keys {
+		if !now[k] {
+			rows = append(rows, store.SnapshotRow{TS: ts, Source: name, Key: k, Pos: store.SnapRemoved})
+			continue
+		}
+		// The kept keys must come in the same order as before.
+		for kept < len(keys) {
+			if _, old := st.lines[keys[kept]]; old {
+				break
+			}
+			kept++
+		}
+		if kept == len(keys) || keys[kept] != k {
+			return nil, false
+		}
+		kept++
+	}
+	for i, l := range lines {
+		if old, ok := st.lines[l.Key]; !ok || old != l.Line {
+			rows = append(rows, store.SnapshotRow{TS: ts, Source: name, Key: l.Key, Pos: i, Line: l.Line})
+		}
+	}
+	if len(rows) >= max(len(lines), 1) {
+		return nil, false
+	}
+	for _, r := range rows {
+		if r.Pos == store.SnapRemoved {
+			delete(st.lines, r.Key)
+		} else {
+			st.lines[r.Key] = r.Line
+		}
+	}
+	return rows, true
 }

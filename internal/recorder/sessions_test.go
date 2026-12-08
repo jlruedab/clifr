@@ -128,12 +128,15 @@ func TestSampleSessions(t *testing.T) {
 		t.Fatalf("unchanged: %v", rows)
 	}
 	os.WriteFile(utmpPath, append(boot, utmpRec(7, 5, "null", "null", "alice", "", 2, [4]byte{})...), 0o644)
-	rows := sample() // a new slot: keys changed, whole; and /dev/null's access time
+	rows := sample() // a new slot: one new line (schema 20, not a whole copy); and /dev/null's access time
 	var utmpRows, ttyRows int
 	for _, r := range rows {
 		switch r.Source {
 		case "utmp":
 			utmpRows++
+			if r.Full || r.Key != "#1" || r.Pos != 1 {
+				t.Errorf("utmp %v: want the new slot #1 at position 1", r)
+			}
 		case "ttyatime":
 			ttyRows++
 			if r.Key != "null" {
@@ -141,7 +144,7 @@ func TestSampleSessions(t *testing.T) {
 			}
 		}
 	}
-	if utmpRows != 2 || ttyRows != 1 {
+	if utmpRows != 1 || ttyRows != 1 {
 		t.Fatalf("login: %v", rows)
 	}
 	os.WriteFile(utmpPath, append(boot, utmpRec(8, 5, "null", "null", "", "", 3, [4]byte{})...), 0o644)
