@@ -60,7 +60,6 @@ clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr'
 | `iotop` | each process's disk reads and writes per interval, as `iotop -b` prints them |
 | `htop` | htop's screen at a moment as text: CPU bars, memory, tasks, load, every process (`-t` tree) |
 | `pstree` | the process tree |
-| `execsnoop` | every exec over a period, as BCC's `execsnoop` prints it |
 | `pidstat` | CPU, memory, disk and context switches per process |
 | `sar` | sar's reports over a period, as `sar -f` prints a day's file: CPU, memory, swap, load, network |
 | `systemd-cgls` | processes grouped by service (cgroups) |
@@ -72,10 +71,21 @@ clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr'
 |---|---|
 | `ss`, `netstat` | TCP/UDP connections and which process had them open; `netstat -i` the interface table (`-ie` ifconfig's format) |
 | `ip` | interfaces (`link`), addresses (`address`), routes (`route`), rules (`rule`), ARP neighbours (`neigh`) and namespaces (`netns`) |
-| `tcpconnect`, `tcpaccept`, `tcptracer` | every TCP connect, accept and close over a period, as BCC's tools print them |
-| `tcpretrans` | every TCP retransmit (and tail loss probe) over a period, as BCC's tool prints them |
 | `nstat` | network protocol counters |
 | `conntrack -S`, `-C` | the firewall's connection-tracking statistics |
+
+**Performance tools**
+
+BCC's tracing tools, over a recorded period (`--since`/`--until`), as each prints its lines. All but
+`tcptracer` are described in Brendan Gregg's *BPF Performance Tools* (2019).
+
+| Command | What it shows |
+|---|---|
+| `execsnoop` | every exec over a period, failed ones too (`-x`) |
+| `tcpconnect` | every TCP connect over a period |
+| `tcpaccept` | every TCP connection a process accepted over a period |
+| `tcptracer` | every TCP connect, accept and close over a period |
+| `tcpretrans` | every TCP retransmit (and tail loss probe) over a period |
 
 **Files and disks**
 
