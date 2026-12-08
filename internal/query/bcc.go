@@ -8,11 +8,13 @@ package query
 
 import (
 	"cmp"
+	"database/sql"
 	"fmt"
 	"io"
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +23,12 @@ import (
 
 // bccArgSize: execsnoop reads each argument into a 128-byte buffer (ARGSIZE).
 const bccArgSize = 128
+
+// bccMaxArgs: execsnoop's default --max-args, the arguments clifrd reads of
+// a failed exec.
+const bccMaxArgs = 20
+
+func ptrInt(v int) *int { return &v }
 
 // ExecLine is one exec, from the execs table (an exec a later one
 // replaced, schema 17) or a process's last exec (processes.exec_ts).
@@ -35,11 +43,16 @@ type ExecLine struct {
 	// Exact: the arguments' boundaries are recorded; otherwise the command
 	// line was split at spaces.
 	Exact bool `json:"exact"`
+	Ret   int  `json:"ret"`           // 0, or a failed exec's -errno (schema 18)
+	CPU   *int `json:"cpu,omitempty"` // the CPU at the exec's return; nil: not recorded (before schema 18)
+	// More: a failed exec had more arguments than clifrd read (20: execsnoop's
+	// default --max-args).
+	More bool `json:"more,omitempty"`
 }
 
 // Execs returns the execs in [from, to] in time order (with the parent's
-// comm at the exec when pcomm).
-func Execs(db *store.DB, from, to int64, pcomm bool) ([]ExecLine, error) {
+// comm at the exec when pcomm), the failed ones too when fails.
+func Execs(db *store.DB, from, to int64, pcomm, fails bool) ([]ExecLine, error) {
 	parent := `''`
 	if pcomm {
 		parent = `COALESCE((SELECT q.comm FROM processes q WHERE q.pid = e.ppid AND q.start_time <= e.ts
@@ -48,14 +61,14 @@ func Execs(db *store.DB, from, to int64, pcomm bool) ([]ExecLine, error) {
 	}
 	q, err := db.Query(`
 		WITH e AS (
-			SELECT ts, pid, ppid, uid, comm, exe, cmdline, argv0_len, args, 0 AS last FROM execs WHERE ts >= ?1 AND ts <= ?2
-			  AND COALESCE(ret, 0) = 0 -- failed execs (schema 18): -x
+			SELECT ts, pid, ppid, uid, comm, exe, cmdline, argv0_len, args, cpu, COALESCE(ret, 0) AS ret, 0 AS last
+			FROM execs WHERE ts >= ?1 AND ts <= ?2 AND (?3 OR COALESCE(ret, 0) = 0)
 			UNION ALL
 			SELECT p.exec_ts, p.pid, p.ppid, COALESCE(p.ruid, p.uid), p.comm, COALESCE(p.exe, ''), p.cmdline,
-			       COALESCE(p.argv0_len, 0), '', 1
+			       COALESCE(p.argv0_len, 0), '', p.exec_cpu, 0, 1
 			FROM `+procByKey+` p WHERE p.exec_ts >= ?1 AND p.exec_ts <= ?2)
-		SELECT ts, pid, ppid, uid, comm, exe, cmdline, argv0_len, args, `+parent+`
-		FROM e ORDER BY ts, last, pid`, from, to)
+		SELECT ts, pid, ppid, uid, comm, exe, cmdline, argv0_len, args, cpu, ret, `+parent+`
+		FROM e ORDER BY ts, last, pid`, from, to, fails)
 	if err != nil {
 		return nil, err
 	}
@@ -65,10 +78,19 @@ func Execs(db *store.DB, from, to int64, pcomm bool) ([]ExecLine, error) {
 		var l ExecLine
 		var exe, cmd, args string
 		var argv0 int
-		if err := q.Scan(&l.TS, &l.PID, &l.PPID, &l.UID, &l.Comm, &exe, &cmd, &argv0, &args, &l.PComm); err != nil {
+		var cpu sql.NullInt64
+		if err := q.Scan(&l.TS, &l.PID, &l.PPID, &l.UID, &l.Comm, &exe, &cmd, &argv0, &args, &cpu, &l.Ret, &l.PComm); err != nil {
 			return nil, err
 		}
+		if cpu.Valid {
+			l.CPU = ptrInt(int(cpu.Int64))
+		}
 		l.Args, l.Exact = execArgv(exe, cmd, argv0, args)
+		// A failed exec's arguments are read as execsnoop reads them, with
+		// its "..." when there were more than 20 (clifrd adds it).
+		if l.Ret != 0 && len(l.Args) == bccMaxArgs+1 && l.Args[bccMaxArgs] == "..." {
+			l.Args, l.More = l.Args[:bccMaxArgs], true
+		}
 		out = append(out, l)
 	}
 	return out, q.Err()
@@ -103,8 +125,9 @@ func execArgv(exe, cmd string, argv0 int, args string) ([]string, bool) {
 // ExecsnoopOpts are execsnoop's options.
 type ExecsnoopOpts struct {
 	Time, Timestamp, PrintUID, Quote, PrintPComm bool
-	UID                                          int // -u; 0: every user (execsnoop's "if args.uid:")
-	PPID                                         int // -P; 0: every parent
+	Fails, PrintCPU                              bool // -x, -C
+	UID                                          int  // -u; 0: every user (execsnoop's "if args.uid:")
+	PPID                                         int  // -P; 0: every parent
 	Name, Line                                   *regexp.Regexp
 	MaxArgs                                      int // --max-args (20)
 }
@@ -114,13 +137,13 @@ type ExecsnoopOpts struct {
 func ExecsnoopFilter(lines []ExecLine, o ExecsnoopOpts) []ExecLine {
 	var out []ExecLine
 	for _, l := range lines {
-		if o.UID != 0 && l.UID != o.UID || o.PPID != 0 && l.PPID != o.PPID {
+		if o.UID != 0 && l.UID != o.UID || o.PPID != 0 && l.PPID != o.PPID || l.Ret != 0 && !o.Fails {
 			continue
 		}
 		if o.Name != nil && !o.Name.MatchString(l.Comm) {
 			continue
 		}
-		if o.Line != nil && !o.Line.MatchString(strings.Join(execsnoopArgv(l.Args, o.MaxArgs), " ")) {
+		if o.Line != nil && !o.Line.MatchString(strings.Join(execsnoopArgv(l.Args, l.More, o.MaxArgs), " ")) {
 			continue
 		}
 		out = append(out, l)
@@ -131,8 +154,9 @@ func ExecsnoopFilter(lines []ExecLine, o ExecsnoopOpts) []ExecLine {
 // execsnoopArgv is what execsnoop's kernel side submits: the file name and
 // argv[1] .. argv[MAXARG-1], each cut to ARGSIZE bytes; when all of those
 // exist, its "..." too, read with bpf_probe_read_user from the BPF stack,
-// which fails: an empty argument.
-func execsnoopArgv(argv []string, maxArgs int) []string {
+// which fails: an empty argument. more: argv was cut at bccMaxArgs (a failed
+// exec): the arguments after it are unknown, the "..." is printed after them.
+func execsnoopArgv(argv []string, more bool, maxArgs int) []string {
 	out := make([]string, 0, min(len(argv), maxArgs)+1)
 	cut := func(s string) string {
 		if len(s) > bccArgSize {
@@ -143,6 +167,9 @@ func execsnoopArgv(argv []string, maxArgs int) []string {
 	out = append(out, cut(argv[0]))
 	for i := 1; i < maxArgs; i++ {
 		if i >= len(argv) {
+			if more {
+				return append(out, "")
+			}
 			return out
 		}
 		out = append(out, cut(argv[i]))
@@ -151,10 +178,10 @@ func execsnoopArgv(argv []string, maxArgs int) []string {
 }
 
 // PrintExecsnoop prints lines as execsnoop does, by the BCC release (style:
-// "" 0.35/0.36, "0.29", "0.25", "0.18"; -M takes 0.36's layout). from is
-// where -t counts from (execsnoop's start).
+// "" 0.35/0.36, "0.29", "0.25", "0.18"; -M and -C, new in 0.35, take its
+// layout). from is where -t counts from (execsnoop's start).
 func PrintExecsnoop(w io.Writer, lines []ExecLine, o ExecsnoopOpts, style string, from int64, clock func(int64) string) {
-	old := style != "" && !o.PrintPComm
+	old := style != "" && !o.PrintPComm && !o.PrintCPU
 	pidW := 7
 	if style == "0.18" && old {
 		pidW = 6
@@ -176,12 +203,16 @@ func PrintExecsnoop(w io.Writer, lines []ExecLine, o ExecsnoopOpts, style string
 		if o.PrintPComm {
 			fmt.Fprintf(&b, "%-16s ", "PCOMM")
 		}
-		fmt.Fprintf(&b, "%-7s %3s %s", "PPID", "RET", "ARGS")
+		fmt.Fprintf(&b, "%-7s ", "PPID")
+		if o.PrintCPU {
+			fmt.Fprintf(&b, "%-4s ", "CPU")
+		}
+		fmt.Fprintf(&b, "%3s %s", "RET", "ARGS")
 	}
 	fmt.Fprintln(w, b.String())
 	for _, l := range lines {
 		b.Reset()
-		argv := execsnoopArgv(l.Args, o.MaxArgs)
+		argv := execsnoopArgv(l.Args, l.More, o.MaxArgs)
 		if o.Quote {
 			for i, a := range argv {
 				argv[i] = `"` + strings.ReplaceAll(a, `"`, `\"`) + `"`
@@ -202,13 +233,21 @@ func PrintExecsnoop(w io.Writer, lines []ExecLine, o ExecsnoopOpts, style string
 		}
 		text := strings.ReplaceAll(strings.Join(argv, " "), "\n", `\n`)
 		if old {
-			fmt.Fprintf(&b, "%-16s %-*d %-*s %3d %s", l.Comm, pidW, l.PID, pidW, ppid, 0, text)
+			fmt.Fprintf(&b, "%-16s %-*d %-*s %3d %s", l.Comm, pidW, l.PID, pidW, ppid, l.Ret, text)
 		} else {
 			fmt.Fprintf(&b, "%-16s %-7d ", l.Comm, l.PID)
 			if o.PrintPComm {
 				fmt.Fprintf(&b, "%-16s ", l.PComm)
 			}
-			fmt.Fprintf(&b, "%-7s %3d %s", ppid, 0, text)
+			fmt.Fprintf(&b, "%-7s ", ppid)
+			if o.PrintCPU {
+				cpu := "?" // not recorded
+				if l.CPU != nil {
+					cpu = strconv.Itoa(*l.CPU)
+				}
+				fmt.Fprintf(&b, "%-4s ", cpu)
+			}
+			fmt.Fprintf(&b, "%3d %s", l.Ret, text)
 		}
 		fmt.Fprintln(w, b.String())
 	}

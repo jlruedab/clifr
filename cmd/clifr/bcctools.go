@@ -16,8 +16,6 @@ import (
 // bccRefused are options of BCC's tools that need what clifr did not record
 // or a live BPF map.
 var bccRefused = []struct{ key, why string }{
-	{"fails", "-x (failed execs) is not recorded: clifrd sees an exec when it succeeds"},
-	{"print-cpu", "-C (the CPU an exec ran on) is not recorded"},
 	{"dns", "-d (the DNS query before a connect) is not recorded"},
 	{"cgroupmap", "--cgroupmap takes a live BPF map: filter by PID instead"},
 	{"mntnsmap", "--mntnsmap takes a live BPF map"},
@@ -66,18 +64,18 @@ var bccMapOpts = []opt{
 func execsnoopTool() *tool {
 	return &tool{
 		name:     "execsnoop",
-		synopsis: "[-T] [-t] [-U] [-q] [-M] [-u USER] [-n NAME] [-l LINE] [-P PPID] [--max-args N]",
+		synopsis: "[-T] [-t] [-x] [-U] [-C] [-q] [-M] [-u USER] [-n NAME] [-l LINE] [-P PPID] [--max-args N]",
 		about:    "new processes' execs as BCC's execsnoop prints them",
 		opts: append([]opt{
 			{short: 'T', long: "time", help: "the time (HH:MM:SS) in front of every line"},
 			{short: 't', long: "timestamp", help: "seconds since --since in front of every line"},
-			{short: 'x', long: "fails", help: "refused: failed execs are not recorded"},
+			{short: 'x', long: "fails", help: "failed execs too (RET: the error, -2 = ENOENT)"},
 			{short: 'u', long: "uid", arg: "USER", help: "only this user's execs (a name or a UID; 0 means every user, as in execsnoop)"},
 			{short: 'q', long: "quote", help: "each argument in double quotes"},
 			{short: 'n', long: "name", arg: "NAME", help: "only commands whose name matches this regular expression"},
 			{short: 'l', long: "line", arg: "LINE", help: "only commands whose arguments match this regular expression"},
 			{short: 'U', long: "print-uid", help: "the UID column"},
-			{short: 'C', long: "print-cpu", help: "refused: the CPU is not recorded"},
+			{short: 'C', long: "print-cpu", help: "the CPU column (BCC 0.36's layout)"},
 			{short: 'M', long: "print-pcomm", help: "the parent's command name column (BCC 0.36's layout)"},
 			{long: "max-args", arg: "N", help: "arguments shown: the file name and N-1 more (default 20)"},
 			{short: 'P', long: "ppid", arg: "PPID", help: "only execs whose parent is PPID"},
@@ -91,7 +89,12 @@ func execsnoopTool() *tool {
 			"since schema 17, before only the last). ARGS: the file name given to execve, then the",
 			"arguments, as execsnoop collects them: at most --max-args fields and each cut to 128 bytes;",
 			"when that many exist, execsnoop's \"...\" marker, which it fails to read: an empty argument.",
-			"RET is always 0: failed execs (-x) are not recorded. COMM is the name the exec set; PPID the",
+			"-x adds the execs that failed (recorded since schema 18): RET is the error (-2: no such file;",
+			"a command run through a PATH search fails once per directory before it runs), COMM and PID",
+			"the process that called execve; their arguments as execsnoop reads them, at most 20 (the",
+			"default --max-args: a larger one shows no more of them) of 127 bytes. -C: the CPU the exec",
+			"returned on (recorded since schema 18, \"?\" before; -C and -M are BCC 0.35's, printed in its",
+			"layout whatever the release). COMM is the name the exec set; PPID the",
 			"parent at the exec for a replaced exec, the parent last recorded otherwise. -n matches the",
 			"name only (as execsnoop does, whatever its help says), -l the arguments joined by spaces.",
 			"-q: the arguments' boundaries are recorded for replaced execs whose arguments hold spaces",
@@ -105,7 +108,7 @@ func execsnoopTool() *tool {
 				return nil, err
 			}
 			o := query.ExecsnoopOpts{Time: p.has("time"), Timestamp: p.has("timestamp"), PrintUID: p.has("print-uid"),
-				Quote: p.has("quote"), PrintPComm: p.has("print-pcomm"), MaxArgs: 20}
+				Quote: p.has("quote"), PrintPComm: p.has("print-pcomm"), Fails: p.has("fails"), PrintCPU: p.has("print-cpu"), MaxArgs: 20}
 			var err error
 			if v, ok := p.set["max-args"]; ok {
 				if o.MaxArgs, err = bccInt(name, "--max-args", v); err != nil || o.MaxArgs < 1 {
@@ -138,7 +141,7 @@ func execsnoopTool() *tool {
 					}
 					o.UID = uid
 				}
-				lines, err := query.Execs(c.db, c.w.From, c.w.To, o.PrintPComm)
+				lines, err := query.Execs(c.db, c.w.From, c.w.To, o.PrintPComm, o.Fails)
 				if err != nil {
 					return err
 				}
@@ -150,6 +153,17 @@ func execsnoopTool() *tool {
 				}
 				if v, _ := strconv.Atoi(schema); v < 17 {
 					c.header("execsnoop: recorded before schema 17: only each process's last exec (a process that exec'd again shows once)")
+				}
+				if v, _ := strconv.Atoi(schema); v < 18 && (o.Fails || o.PrintCPU) {
+					c.header("execsnoop: recorded before schema 18: no failed execs (-x) and no CPU (-C: \"?\")")
+				}
+				if o.MaxArgs > 20 && o.Fails {
+					for _, l := range lines {
+						if l.More {
+							c.header("execsnoop: --max-args %d: clifrd reads a failed exec's first 20 arguments only", o.MaxArgs)
+							break
+						}
+					}
 				}
 				if o.Quote {
 					for _, l := range lines {

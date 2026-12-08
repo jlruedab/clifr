@@ -47,6 +47,25 @@ func TestExecsnoopLayout(t *testing.T) {
 			[]ExecLine{{PID: 21357, PPID: 21151, Comm: "env", PComm: "bash", Args: []string{"/usr/bin/env", "FOO=1", "/bin/echo", "chained"}}},
 			"COMM             PID     PCOMM            PPID    RET ARGS\n" +
 				"env              21357   bash             21151     0 /usr/bin/env FOO=1 /bin/echo chained\n"},
+		// bench/results/bcc-captures-20261208: -x (0.18, 0.36), -C (0.36).
+		{"0.18 -x", "0.18", ExecsnoopOpts{Fails: true, MaxArgs: 20},
+			[]ExecLine{{PID: 1461, PPID: 1283, Comm: "sh", Ret: -2, Args: []string{"/usr/local/sbin/env", "FOO=1", "/bin/echo", "chained"}}},
+			"PCOMM            PID    PPID   RET ARGS\n" +
+				"sh               1461   1283    -2 /usr/local/sbin/env FOO=1 /bin/echo chained\n"},
+		{"0.36 -x", "", ExecsnoopOpts{Fails: true, MaxArgs: 20},
+			[]ExecLine{{PID: 1513, PPID: 1304, Comm: "env", Ret: -2, Args: []string{"/nonexistent/other"}}},
+			"COMM             PID     PPID    RET ARGS\n" +
+				"env              1513    1304     -2 /nonexistent/other\n"},
+		{"-C in 0.25's release: 0.36's layout; CPU unknown", "0.25", ExecsnoopOpts{PrintCPU: true, MaxArgs: 20},
+			[]ExecLine{{PID: 1511, PPID: 1304, Comm: "echo", CPU: ptrInt(2), Args: []string{"/bin/echo", "chained"}},
+				{PID: 1512, PPID: 1304, Comm: "echo", Args: []string{"/bin/echo"}}},
+			"COMM             PID     PPID    CPU  RET ARGS\n" +
+				"echo             1511    1304    2      0 /bin/echo chained\n" +
+				"echo             1512    1304    ?      0 /bin/echo\n"},
+		{"failed exec cut at 20 arguments, --max-args 30", "", ExecsnoopOpts{Fails: true, MaxArgs: 30},
+			[]ExecLine{{PID: 7, PPID: 1, Comm: "sh", Ret: -13, More: true, Args: seq[:20]}},
+			"COMM             PID     PPID    RET ARGS\n" +
+				"sh               7       1       -13 /bin/echo a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 \n"},
 		{"unknown parent, newline", "", ExecsnoopOpts{MaxArgs: 20},
 			[]ExecLine{{PID: 5, Comm: "x", Args: []string{"/x", "a\nb"}}},
 			"COMM             PID     PPID    RET ARGS\n" +
@@ -80,14 +99,14 @@ func TestExecArgv(t *testing.T) {
 	}
 	// execsnoop's MAXARG loop: the "..." it cannot read is an empty argument
 	// only when MAXARG-1 arguments exist.
-	if got := strings.Join(execsnoopArgv([]string{"/x", "a", "b"}, 3), "|"); got != "/x|a|b|" {
+	if got := strings.Join(execsnoopArgv([]string{"/x", "a", "b"}, false, 3), "|"); got != "/x|a|b|" {
 		t.Errorf("max 3 of 2 arguments: %q", got)
 	}
-	if got := strings.Join(execsnoopArgv([]string{"/x", "a"}, 3), "|"); got != "/x|a" {
+	if got := strings.Join(execsnoopArgv([]string{"/x", "a"}, false, 3), "|"); got != "/x|a" {
 		t.Errorf("max 3 of 1 argument: %q", got)
 	}
 	long := strings.Repeat("y", 200)
-	if got := execsnoopArgv([]string{"/x", long}, 20); len(got[1]) != 128 {
+	if got := execsnoopArgv([]string{"/x", long}, false, 20); len(got[1]) != 128 {
 		t.Errorf("argument not cut to 128 bytes: %d", len(got[1]))
 	}
 }
@@ -247,5 +266,49 @@ func TestTracerEvents(t *testing.T) {
 	}
 	if got := show(FilterTracer(lines, TracerOpts{IP: 6})); got != "2701 C 4007 99\n2800 X 4007 99" {
 		t.Errorf("-6:\n%s", got)
+	}
+}
+
+// Execs: failed execs only with fails, their "..." marker taken off, the CPU
+// of replaced and last execs (nil where not recorded).
+func TestExecsFailsCPU(t *testing.T) {
+	ts := int64(2000)
+	args21 := make([]string, 21)
+	for i := range 20 {
+		args21[i] = "a" + strconv.Itoa(i)
+	}
+	args21[20] = "..."
+	db := testrec.Open(t, nil, &store.Batch{Sample: store.Sample{TS: 3000},
+		ProcInserts: []store.ProcRow{{ID: 101, PID: 10, StartTime: 900, PPID: 1, Comm: "echo", Cmdline: "echo hi", Argv0Len: 4,
+			FirstSeen: 1000, Source: "ebpf", Exe: "/bin/echo", ExecTS: &ts, ExecCPU: 4}},
+		Execs: []store.ExecRow{
+			{TS: 1500, PID: 10, StartTime: 900, PPID: 1, Comm: "sh", Exe: "/bin/sh", Cmdline: "sh -c x", Argv0Len: 2, CPU: 1},
+			{TS: 1700, PID: 10, StartTime: 900, PPID: 1, Comm: "sh", Exe: "/nope/echo", Cmdline: "echo hi", Argv0Len: 4, CPU: 3, Ret: -2},
+			{TS: 1800, PID: 10, StartTime: 900, PPID: 1, Comm: "sh", Exe: "/nope/long", Cmdline: strings.Join(args21, " "), Argv0Len: 2, Ret: -13},
+		}})
+	cpu := func(l ExecLine) string {
+		if l.CPU == nil {
+			return "?"
+		}
+		return strconv.Itoa(*l.CPU)
+	}
+	for _, fails := range []bool{false, true} {
+		lines, err := Execs(db, 0, 5000, false, fails)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range lines {
+			got = append(got, fmt.Sprintf("%d %d cpu %s more %v %s", l.TS, l.Ret, cpu(l), l.More, strings.Join(l.Args, "|")))
+		}
+		want := []string{"1500 0 cpu 0 more false /bin/sh|-c|x"}
+		if fails {
+			want = append(want, "1700 -2 cpu 2 more false /nope/echo|hi",
+				"1800 -13 cpu ? more true /nope/long|a1|a2|a3|a4|a5|a6|a7|a8|a9|a10|a11|a12|a13|a14|a15|a16|a17|a18|a19")
+		}
+		want = append(want, "2000 0 cpu 3 more false /bin/echo|hi")
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("fails %v:\n%s\nwant:\n%s", fails, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
 	}
 }

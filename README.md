@@ -841,7 +841,7 @@ chooses one; a line on stderr says when a style other than current is used.
   columns): every header line laid out the same, 2,115 process lines with
   USER, PRI, NI, Command and the tree drawing the same, the other columns
   within a sample's drift; 3.0.5's header also at 6, 12, 24 and 40 CPUs.
-- `execsnoop [-T] [-t] [-U] [-q] [-M] [-u USER] [-n NAME] [-l LINE] [-P PPID]
+- `execsnoop [-T] [-t] [-x] [-U] [-C] [-q] [-M] [-u USER] [-n NAME] [-l LINE] [-P PPID]
   [--max-args N]`, `tcpconnect [-t] [-U] [-L] [-c] [-p PID] [-P PORT[,...]]
   [-4|-6] [-u UID]`, `tcpaccept [-T] [-t] [-p PID] [-P PORT[,...]] [-4|-6]`
   (`--since`/`--until` only): BCC's tools over a period, as the recorded host's
@@ -849,9 +849,11 @@ chooses one; a line on stderr says when a style other than current is used.
   22.04), from the recorded events. execsnoop: one line per exec, also each exec
   a later exec of the same process replaced (`sh -c 'exec env X=1 prog'` gives
   three lines; recorded since schema 17, before only the last); the file name
-  given to execve then the arguments, cut as execsnoop cuts them. Failed execs
-  (`-x`) and the CPU (`-C`) are recorded since schema 18 but not printed yet
-  (refused); `-q` knows the
+  given to execve then the arguments, cut as execsnoop cuts them. `-x` adds the
+  execs that failed, with their error (`-2`: no such file; a command run through
+  a `PATH` search fails once per directory first), and `-C` the CPU, both recorded
+  since schema 18 (`-C` and `-M` print in BCC 0.35's layout, the release that added
+  them); `-q` knows the
   arguments' boundaries only for replaced execs whose arguments hold spaces (a
   header says so), and a last exec's trailing empty arguments are lost.
   tcpconnect: each connection that sent a SYN, refused ones too, IPv4-mapped
@@ -868,7 +870,9 @@ chooses one; a line on stderr says when a style other than current is used.
   process (kernel sockets) are left out and counted in a header line. They
   follow BCC's Python code (Apache-2.0, packaging/notices/bcc.txt). Checked
   against BCC's own output in Rocky 8, Alma 9 and Ubuntu 22.04/24.04 VMs
-  (2026-12-07): every tcpconnect, tcpaccept and tcptracer line the same; execsnoop the
+  (2026-12-07): every tcpconnect, tcpaccept and tcptracer line the same; on 2026-12-08
+  every `-x` failed-exec line and every `-C` CPU (Alma 9's 0.36; the others lack
+  `-C`) the same; execsnoop the
   same apart from the replaced execs (those recordings were schema 16), the
   trailing empty arguments above and arguments BCC itself failed to read.
 - `pstree -p [-l] [-T] [-n] [-A|-U] [PID]`: psmisc's layout; threads are not

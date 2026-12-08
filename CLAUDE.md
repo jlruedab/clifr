@@ -487,7 +487,10 @@ wait for the user's go-ahead.
   both addresses set; an IPv6 socket to a mapped address has its C only with -6 (tcptracer's v4 kretprobe takes it);
   NETNS 0 = meta netns_host; lines in time order (BCC's per-CPU buffers are not). 27 of 27 captures the same
   (`compare-tracer.py`, Ubuntu 22.04's 0.18 does not compile).
-  Refused: -x, -C, -d, --cgroupmap, --mntnsmap. Compared with the captures (`compare.py` there): tcpconnect and
+  Refused: -d, --cgroupmap, --mntnsmap. -x/-C (schema 18, 2026-12-08): `Execs(.., fails)` adds execs rows with ret != 0
+  (`ExecLine.More`: a failed exec's "..." marker after 20 arguments, taken off; a larger --max-args shows no more, a
+  header says so); -C prints execs.cpu / processes.exec_cpu ("?": NULL), and -C, like -M, takes 0.35's layout in every
+  style. bench/results/bcc-captures-20261208 (schema-18 recordings): every failed-exec line and every CPU the same. Compared with the captures (`compare.py` there): tcpconnect and
   tcpaccept all the same; execsnoop differs only by the schema-16 chains, a last exec's trailing empty arguments
   (lost in the joined command line) and BCC's own failed argument reads.
 - Schema 18 (2026-12-08, for execsnoop -x/-C, tcpretrans, netstat -ie): `execs.ret` (0, or a failed exec's
@@ -725,6 +728,10 @@ v2:
    iotop/htop/sar/atop (2026-11-22, busy-, scaling-, report-20261122-2240, commit 0daec32): 2.17% of
    one core (2.03 on 11-19), 288 / 333 MiB, all 15 scaling points within budget, pgbench p99 +2 µs
    (1.4%); the process phase 76 against 53 ms p50 (main-thread schedstat, per-thread walk, ioprio).
+   Rerun after schema 18 (2026-12-08, busy-, scaling-, report-20261207-2330, commit fa61075): 2.20 / 2.21%
+   of one core in the runs without compaction (2.53% with 1.4 s of it: mean 2.29 ± 0.53), 295 / 337 MiB,
+   all 15 scaling points within budget, pgbench p99 +2 µs (1.4%); the load makes no retransmits and 48
+   failed execs a run, so the new hooks' cost there is only their presence (within noise).
 8. [x] System-wide counters: /proc/stat, loadavg, meminfo, vmstat, diskstats per sample
    (raw cumulative counters; system, per-CPU and per-disk tables); `clifr uptime|vmstat|
    mpstat|iostat`; `clifr verify` compares them (`uptime`'s user count since 2026-11-20). About 0.2 ms of
