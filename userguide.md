@@ -443,6 +443,14 @@ TIME     PID     IP LADDR:LPORT          T> RADDR:RPORT          STATE
 
 Retransmits are recorded from schema 18 on. For an older recording a header line says there are none, and `ss` over a range still counts them per connection.
 
+> **Important: retransmits and the size of the recording.** Each retransmit is stored as a row,
+> up to 1,000 a second (`event_budget.retransmits`). A lossy network can keep that up for hours:
+> in a test with 2% packet loss clifrd stored 900 a second, about 22 MB of disk an hour (0.5 GB a
+> day) on top of the usual data (about 22 MB a day on a desktop), and its CPU went from 0.40% to
+> 0.77% of one core. The 2 GB cap still holds, but a busy machine then keeps fewer hours. Lower the
+> budget to spend less (100: about 2.2 MB an hour at most); the per-connection retransmit counts in
+> `ss` and the kernel counters in `nstat` stay exact whatever its value.
+
 **tcptracer: a connection's whole life.** It is not in the book, but it comes from the same BCC project. It prints C when a connection the host opened was established, A when a process accepted one, and X when the application closed it:
 
 ```sh

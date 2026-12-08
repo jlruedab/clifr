@@ -496,6 +496,21 @@ second. Within a window:
 | New TCP connections | the first 5,000 a second (`connections`), with every state change | (no middle tier) | above 5,000 a second |
 | TCP retransmits and tail loss probes | the first 1,000 a second (`retransmits`; counted per second, in the kernel) | (no middle tier) | above 1,000 a second (the connection's own retransmit count stays exact) |
 
+> **Important: TCP retransmits and the size of the recording.** Since schema 18 clifrd stores
+> every TCP retransmit and tail loss probe as a row, up to `--event-budget-retransmits` (1,000)
+> a second. A healthy network makes few, but a lossy link, a failing switch port or an
+> overloaded peer can keep that rate up for hours. Measured on 2026-12-08 (desktop, 5 minutes,
+> 32 bulk TCP connections over a loopback with 2% packet loss, about 4,100 retransmits a
+> second): clifrd stored 900 a second, 6.9 bytes each on disk, about **22 MB an hour or 0.5 GB a
+> day** while it lasts, against about 22 MB a day for the whole recording of an idle desktop.
+> Connections to many different peers compress less and take more. The same run used 0.77% of
+> one core instead of 0.40%, and 109 MiB of memory on average (161 MiB at most) instead of 70.
+> The 2 GB cap still holds: a quiet machine keeps its 72 hours even at that rate, but a busy one
+> reaches the cap sooner and keeps fewer hours. To spend less, lower `--event-budget-retransmits`
+> (100: about 2.2 MB an hour at most). The counters stay exact whatever the budget: each
+> connection's retransmit count (`ss` over a range) and the kernel's (`nstat`); only the
+> per-retransmit lines of `clifr tcpretrans` are capped, and a header line says when.
+
 - **What "only counted" keeps.** Each sample with events above a budget
   writes one `events_shed` guard event. It holds the counts in each tier,
   the budget, and the five users and commands (processes) or processes,
