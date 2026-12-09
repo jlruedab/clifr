@@ -343,6 +343,8 @@ and has not been tested:
 
 Not tested yet: a recording on a production server checked with
 `clifr verify`. Reports from anyone running it are welcome (open an issue).
+clifr has no telemetry: if you have tried it, please say where and how in
+[Who uses clifr?](https://github.com/jlruedab/clifr/discussions/5).
 
 ## Build
 
