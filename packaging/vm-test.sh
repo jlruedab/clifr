@@ -147,7 +147,9 @@ if has tls; then
 	echo "$out" | grep -q "not known yet" && ok "tls: without --tls-ca (not a system CA): asks for a pin" || bad "tls: without --tls-ca: $(echo "$out" | tail -2)"
 	c=$(curl -s -o /dev/null -m 5 -w '%{http_code}' --cacert $d/ca.crt --tls-max 1.2 "https://$ip:18443/v1/info")
 	[ "$c" = 000 ] && ok "tls: --serve refuses TLS 1.2" || bad "tls: --serve answered $c to TLS 1.2"
-	[ "$(scrape -u prom:vmtest-pw)" = 200 ] && ok "tls: metrics still 200 with both drop-ins" || bad "tls: metrics with both drop-ins"
+	ready # the restart for --serve: 503 until the first sample (5-7 s on Alma 9; the checks above may take less)
+	c=$(scrape -u prom:vmtest-pw)
+	[ "$c" = 200 ] && ok "tls: metrics still 200 with both drop-ins" || bad "tls: metrics answered $c with both drop-ins"
 	if $rhel; then
 		n=$(grep -c 'avc: *denied.*clifrd' /var/log/audit/audit.log 2>/dev/null)
 		[ "${n:-0}" -eq 0 ] && ok "tls: no SELinux denials" || bad "tls: $n SELinux denials"

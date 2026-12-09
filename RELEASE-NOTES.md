@@ -1,12 +1,33 @@
 # Release notes
 
-## Not yet released (on master since 0.3.0)
+## clifr 0.4.0 (pre-release), 2026-12
 
 Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer` and `tcpretrans`, from what clifrd records. Smaller recordings, and `ss`, `lsof` and the verification closer to the real tools.
 
+### Downloads
+
+| File | What |
+|---|---|
+| [`clifrd_0.4.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.4.0/clifrd_0.4.0_amd64.deb), [`clifrd-0.4.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.4.0/clifrd-0.4.0-1.x86_64.rpm) | the recorder: a static Go binary, the systemd unit, the sos plugin |
+| [`clifr_0.4.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.4.0/clifr_0.4.0_amd64.deb), [`clifr-0.4.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.4.0/clifr-0.4.0-1.x86_64.rpm) | the query tool (needs glibc 2.28 or later) |
+| [`SHA256SUMS`](https://github.com/jlruedab/clifr/releases/download/v0.4.0/SHA256SUMS), [`SHA256SUMS.asc`](https://github.com/jlruedab/clifr/releases/download/v0.4.0/SHA256SUMS.asc) | checksums, and their signature |
+
+Check the download before installing, with the same release key as before ([`KEYS`](https://raw.githubusercontent.com/jlruedab/clifr/v0.4.0/KEYS), fingerprint `2AD0 6804 EA2D 2396 1971  79AC 6336 C307 D721 2C5F`):
+
+```sh
+gpg --import KEYS                       # once: the release key, from the repository
+gpg --verify SHA256SUMS.asc SHA256SUMS  # must say "Good signature"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
 ### Upgrading from 0.3.0
 
-- **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. The next release records schema 20 (0.3.0: schema 16), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
+```sh
+sudo apt install ./clifrd_0.4.0_amd64.deb ./clifr_0.4.0_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./clifrd-0.4.0-1.x86_64.rpm ./clifr-0.4.0-1.x86_64.rpm  # RHEL, Rocky, Alma
+```
+
+- **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. 0.4.0 records schema 20 (0.3.0: schema 16), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
 - **The existing recording stays readable.** The part recorded by 0.3.0 has no replaced execs (see `execsnoop` below): there `execsnoop` shows each process's last exec only, and a header line says so. It has no failed execs, exec CPUs or retransmits either (see "clifrd records more" below).
 - **clifrd attaches new eBPF programs** (see "clifrd records more"): fexit programs on the `execve` and `execveat` system calls (where fexit is not available, the `syscalls` tracepoints of both), and the `tcp_send_loss_probe` function (fentry, else a kprobe). Each is optional: where one cannot be attached, clifrd records without it. `clifrd doctor` lists them. If your security policy lists the kernel hooks a monitoring agent may use, add these.
 - **The recording grows with TCP retransmits**: about 15 bytes each, at most 1,000 a second (`--event-budget-retransmits`, `event_budget.retransmits` in clifrd.yml; above it they are only counted, in an `events_shed` guard event). A server that retransmits ten segments a second adds about 13 MB a day.
@@ -52,6 +73,31 @@ Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer
 - `lslocks` printed "(unknown)", the exited process's PID and only a mount point for a lock whose process had exited while a child kept the file open (`flock FILE COMMAND` once `flock` is gone); it now shows the process that holds it and the file, as util-linux 2.40 and later do. On Ubuntu 24.04 (util-linux 2.39.3) such a lock and an OFD lock are now printed as its lslocks prints them ("(unknown)", "(undefined)"), not with the holder it does not look for.
 - `clifr verify` counted a locked file whose size grew between clifrd's read and the real `lslocks` (atop's process accounting file, on Ubuntu) as one line missing and one extra, and every line once the size widened the column; the size is now compared apart, as a value that changed in the meantime.
 - `clifr verify` set aside differences it should not count: atop's kernel worker names, its missing process accounting, network cards atop cannot see in clifrd's sandbox, and atop's start times within a second.
+
+**Documentation:** the user guide has a fourteenth use case, a filesystem that suddenly becomes read-only (an ext4 error remount the mount table does not show), reproduced in a VM; the README says how generative AI is used in the project.
+
+### Tested on
+
+| Distribution | Kernel | How |
+|---|---|---|
+| Ubuntu 26.04 | 7.0 | the development desktop, bare metal: daily use, the benchmarks |
+| Ubuntu 24.04 | 6.8 | KVM virtual machine |
+| Ubuntu 22.04 | 5.15 | KVM virtual machine |
+| Rocky Linux 8.10 | 4.18 (cgroup v1) | KVM virtual machine, SELinux enforcing |
+| AlmaLinux 9.8 | 5.14 | KVM virtual machine, SELinux enforcing |
+
+In each virtual machine the packages (snapshots of the release commit's code, 2026-12-09) pass the installed-service checks, eBPF in all three program modes, the end-to-end test, the ground-truth test (43 of 43 checks), the network features (`--metrics`, `--serve`, TLS) and the sos plugin: 23 of 23 checks on Rocky 8 and Alma 9 (with SELinux), 21 of 21 on Ubuntu. On Alma 9 one TLS check first failed: the test asked for metrics before clifrd's first sample after a restart (5-7 s; 0.3.0 the same); the test now waits for it, and passed three times. The new tools were compared with the real ones as each section above says.
+
+### What it costs
+
+At the busy-server benchmark (80,000 PostgreSQL transactions a second; batch of 2026-12-07 with this release's recorder, schema 18): **2.2% of one core** (2.20 and 2.21% in the runs without compaction), about 295 MiB of memory on average, 337 MiB at most, every point of the scaling matrix within the 2% budget, PostgreSQL's p99 latency 2 µs higher (1.4%). Compaction now also runs at that load: about 3% of one core averaged over the hour in which it runs. The benchmark's load makes no retransmits and few failed execs, so their recording costs only what the new programs cost when attached. On the development desktop: 0.46% of one core, 87 MiB, about 23 MiB of disk a day (0.3.0: 28).
+
+### Known limitations
+
+As in 0.3.0 and before (below), and:
+- `tcpretrans` and `execsnoop -x`/`-C` need a recording made by this release's clifrd; older parts of a recording have none, and a header line says so.
+- DNS names (`tcpconnect -d`) are not recorded.
+- BCC's `tcpretrans` does not compile on the Ubuntu 22.04 and 24.04 test VMs, so `clifr tcpretrans` was compared with it on Rocky 8 and Alma 9 only.
 
 ## clifr 0.3.0 (pre-release), 2026-11
 
