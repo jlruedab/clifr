@@ -208,7 +208,7 @@ The details are in [Results](#results).
 ## About this project
 
 **Documentation:** [installation guide](install.md) (Debian/Ubuntu, RHEL/AlmaLinux/Rocky) ·
-[user guide](userguide.md) (usage, querying from an AI agent, 13 use cases, Prometheus, configuration, architecture).
+[user guide](userguide.md) (usage, querying from an AI agent, 14 use cases, Prometheus, configuration, architecture).
 This README is the project's technical record: build, design, tests, benchmark results and limitations.
 
 `clifrd` continuously records which processes existed, which TCP

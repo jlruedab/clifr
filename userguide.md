@@ -30,6 +30,7 @@ To install clifr, see the [installation guide](install.md).
    11. [The OOM killer killed nfsd: what was using the memory?](#use-case-11-the-oom-killer-killed-nfsd-what-was-using-the-memory)
    12. [High load average, but little CPU use and no disk wait](#use-case-12-high-load-average-but-little-cpu-use-and-no-disk-wait)
    13. [Did any of it go through the office VPN?](#use-case-13-did-any-of-it-go-through-the-office-vpn)
+   14. [Filesystem Suddenly Becomes Read-Only](#use-case-14-filesystem-suddenly-becomes-read-only)
 5. [Active monitoring with Prometheus](#5-active-monitoring-with-prometheus): [clifrd as a metrics source](#clifrd-as-a-metrics-source-metrics)
 6. [Configuration](#6-configuration): [clifrd's file](#clifrd-the-configuration-file), [clifrd's options](#clifrd-command-line-options), [the systemd unit](#the-systemd-unit), [clifr's options](#clifr-command-line-options)
 7. [Architecture](#7-architecture): [local](#local), [centralized analysis](#centralized-analysis), [data and security](#data-and-security)
@@ -1598,6 +1599,141 @@ This example comes from a real afternoon on the same desktop (13 November 2026);
 - Individual UDP packets. The BitTorrent client also had an IPv6 UDP socket (`[::]:51413`, for peer discovery); clifr records the socket, not each packet. Some small discovery packets probably went into the VPN and were refused like the TCP attempts; step 6 bounds them to a few MB at most.
 - What the VPN's servers logged. Only the VPN's administrators can say.
 - Before sharing such an analysis, remove what identifies people and places: the VPN portal in the browser's command line, the VPN server's address, the magnet link (it identifies the exact film).
+
+### Use case 14. Filesystem Suddenly Becomes Read-Only
+
+**Question.** It is 10:10, and a write to the data filesystem fails:
+
+```console
+$ touch /srv/data/test.txt
+touch: cannot touch '/srv/data/test.txt': Read-only file system
+```
+
+The application that writes to `/srv/data` died some time ago, and nobody noticed. The usual live checks do not explain it:
+
+```console
+$ findmnt /srv/data
+TARGET    SOURCE               FSTYPE OPTIONS
+/srv/data /dev/mapper/datadisk ext4   rw,relatime,seclabel,errors=remount-ro
+```
+
+The mount table says `rw`, yet every write fails. What happened, and when?
+
+**Background.** When ext4 "remounts read-only" after an error (the `errors=remount-ro` mount option), it does not go through `mount(2)`: the mount table never changes, so neither `findmnt`, `mount` nor clifr's mount views show it. The evidence is in the kernel log, and by the time someone looks the ring buffer may have wrapped, or the machine may have been rebooted "to fix it". clifrd stores each kernel log record as it is written. On kernels 6.6 and later the symptom differs (ext4 marks the filesystem shut down, and writes fail with `Input/output error`); the steps are the same.
+
+This example was reproduced in a VM (AlmaLinux 9, kernel 5.14) with clifrd running as the packaged service: a data disk (device-mapper over a loop file, ext4, `errors=remount-ro`), a service appending an order every second to a journal file, and, five minutes later, the disk switched to the device-mapper `error` target, so that every I/O fails. The steps below do not use that knowledge. All outputs are real; long lines and repeated kernel lines are cut (`...`).
+
+**Steps.**
+
+1. What the kernel was saying. Start with a wide window; `dmesg -x` shows the levels, so errors stand out:
+
+   ```console
+   $ clifr --since "09:00" --until "09:15" "dmesg -x"
+   ...
+   kern  :err   : [  323.597954] Buffer I/O error on dev dm-0, logical block 262128, async page read
+   kern  :err   : [  323.706349] Buffer I/O error on device dm-0, logical block 34304
+   kern  :err   : [  323.709012] Buffer I/O error on device dm-0, logical block 34577
+   ...
+   ```
+
+   I/O errors on `dm-0`. Narrow it down with wall-clock times (`-T`, computed as the host's dmesg does):
+
+   ```console
+   $ clifr --since "09:10" --until "09:12" "dmesg -T"
+   [Mon Nov 30 09:10:33 2026] Buffer I/O error on dev dm-0, logical block 262128, async page read
+   [Mon Nov 30 09:10:33 2026] EXT4-fs warning (device dm-0): ext4_end_bio:354: I/O error 10 writing to inode 13 starting block 34304)
+   [Mon Nov 30 09:10:33 2026] Buffer I/O error on device dm-0, logical block 34304
+   ...
+   [Mon Nov 30 09:10:37 2026] Aborting journal on device dm-0-8.
+   [Mon Nov 30 09:10:37 2026] Buffer I/O error on dev dm-0, logical block 131072, lost sync page write
+   [Mon Nov 30 09:10:37 2026] JBD2: I/O error when updating journal superblock for dm-0-8.
+   [Mon Nov 30 09:10:37 2026] EXT4-fs error (device dm-0): ext4_journal_check_start:83: comm order-writer: Detected aborted journal
+   [Mon Nov 30 09:10:37 2026] Buffer I/O error on dev dm-0, logical block 0, lost sync page write
+   [Mon Nov 30 09:10:37 2026] EXT4-fs (dm-0): I/O error while writing superblock
+   [Mon Nov 30 09:10:37 2026] EXT4-fs (dm-0): Remounting filesystem read-only
+   ...
+   [Mon Nov 30 09:10:48 2026] EXT4-fs error (device dm-0): ext4_journal_check_start:83: comm touch: Detected aborted journal
+   [Mon Nov 30 09:10:48 2026] EXT4-fs (dm-0): Remounting filesystem read-only
+   ```
+
+   The order tells the story. At 09:10:33 the **device** starts failing I/O (`Buffer I/O error`, `I/O error 10`): nothing went wrong in ext4 first, so this is not corruption but the layer below. At 09:10:37 the ext4 journal cannot write its superblock and aborts; ext4 sees the aborted journal (`comm order-writer`: the process that hit it) and, because of `errors=remount-ro`, stops all writes. From then on every writer gets `Read-only file system`.
+
+2. What `dm-0` is, and whether it was full:
+
+   ```console
+   $ clifr --at "09:12" "lsblk -f"
+   NAME     FSTYPE  FSVER            LABEL  UUID                                 FSAVAIL FSUSE% MOUNTPOINTS
+   ...
+   vda
+   ├─vda1
+   ├─vda2   vfat    FAT16                   EBD0-724E                             192.1M     4% /boot/efi
+   ├─vda3   xfs                             6da3398a-c81c-409c-8f29-22aac64c73dd  815.8M    15% /boot
+   └─vda4   xfs                             9f6cf8a5-e21d-43f1-b56f-9d7bbe3545e7   32.4G    16% /
+   datadisk                                                                       904.9M     0% /srv/data
+   ```
+
+   `datadisk` (dm-0) holds `/srv/data`, 0% used: a full disk is not the cause. (FSTYPE and UUID come from udev's database, which has no entry for this hand-made device; on a real disk they are filled in.)
+
+3. Who was hurt. The kernel log names the first victim (`comm order-writer`); the process timeline and systemd give the rest:
+
+   ```console
+   $ clifr --since "09:00" "events --type start,exit --name order-writer"
+   TIME                     EVENT       PID    PPID USER     STATUS       LIFE COMMAND / DETAIL
+   2026-11-30 09:05:31.168  start      1545       1 root                       /bin/bash /usr/local/bin/order-writer
+   2026-11-30 09:10:39.042  exit       1545       1 root     74           5m8s /bin/bash /usr/local/bin/order-writer
+   $ clifr --at "09:12" "systemctl list-units --failed"
+     UNIT                 LOAD   ACTIVE SUB    DESCRIPTION
+   ● order-writer.service loaded failed failed /usr/local/bin/order-writer
+   ```
+
+   The service exited with status 74 at 09:10:39, two seconds after the journal aborted. What it had open just before:
+
+   ```console
+   $ clifr --at "09:10:20" "lsof -p 1545"
+   # lsof at 2026-11-30 09:10:20: files from the full fd walk at 2026-11-30 09:09:30 (sampled); ...
+   COMMAND       PID USER    FD    TYPE  NODE NAME
+   ...
+   order-wri    1545 root    3w     REG    13 /srv/data/orders/journal.log
+   order-wri    1545 root  255r     REG  2179 /usr/local/bin/order-writer
+   ```
+
+   `journal.log` is inode 13, the inode of the kernel's `I/O error 10 writing to inode 13` lines: the orders written in the last seconds before the abort probably never reached the disk. That is the file to check after the repair.
+
+4. Whether anybody changed the mount (a remount by hand, something mounted over it):
+
+   ```console
+   $ clifr --since "09:00" "events --type mount,unmount,remount"
+   TIME                     EVENT       PID    PPID USER     STATUS       LIFE COMMAND / DETAIL
+   2026-11-30 09:05:31.160  mount         -       - -                          /srv/data type ext4 from /dev/mapper/datadisk (rw,relatime)
+   ...
+   $ clifr --at "09:12" "mount -t ext4"
+   /dev/mapper/datadisk on /srv/data type ext4 (rw,relatime,seclabel,errors=remount-ro)
+   ```
+
+   Mounted at 09:05:31, never touched by an administrator, still `rw` in the mount table, as the live `findmnt` showed. The read-only state lives in ext4's superblock and journal, not in the mount table.
+
+5. The disk's own numbers. One report per sample interval around the failure (here from the same case reproduced on Ubuntu 24.04, where the disk failed at 08:57:19):
+
+   ```console
+   $ clifr --since "08:55:30" --until "08:58:30" "iostat -d -x -N 30"
+   Device            r/s ...     w/s     wkB/s ... w_await ...  %util
+   # iostat: 5 intervals between samples, 2026-11-30 08:55:31 .. 2026-11-30 08:58:11
+   datadisk         0.00 ...    9.57     92.38 ...    1.63 ...   1.53
+   datadisk         0.00 ...    9.63     92.67 ...    1.70 ...   1.63
+   datadisk         0.00 ...    9.87     95.47 ...    1.59 ...   1.57
+   datadisk         0.00 ...    4.20     40.60 ...    1.60 ...   0.66
+   datadisk         0.00 ...    0.00      0.00 ...    0.00 ...   0.00
+   ```
+
+   The writes simply stop. The device-mapper `error` target fails every request at once, and failed requests are not counted in `/proc/diskstats`. A real dying disk or a lost SAN path usually shows first as `w_await` and `%util` climbing (timeouts, retries) in the minutes before the first `I/O error`: look at the samples before the first kernel error.
+
+**The answer.** A disk that went bad an hour ago. At 09:10:33 the block device under `/srv/data` started failing every I/O; four seconds later ext4's journal aborted and, as `errors=remount-ro` tells it to, ext4 stopped all writes. Nobody remounted anything, the disk was not full and the filesystem was not corrupt before the I/O errors. `order-writer.service` died at 09:10:39 (exit 74), and the last writes to `journal.log` are suspect. So the fix is the disk, not `fsck`: replace the device or restore its path (multipath, iSCSI, the hypervisor), then `fsck` the unmounted filesystem (the journal aborted with writes in flight), mount it again and check the application's last records. `mount -o remount,rw` on the bad disk would fail again at the next write.
+
+**What clifr cannot tell.**
+
+- The read-only state itself. An ext4 error remount does not change the mount table (checked on kernels 5.14 and 6.8): the kernel log is the record.
+- Why the device failed. clifr has what the kernel logged (SCSI sense data, NVMe resets and multipath messages appear in `dmesg` on real hardware), but no SMART data: `smartctl` and the controller's or storage array's logs.
+- Failed I/O in `iostat`. Requests that end in an error are not in `/proc/diskstats`; a failing device shows as slow I/O before it fails and as no I/O after.
 
 ## 5. Active monitoring with Prometheus
 
