@@ -1,0 +1,95 @@
+# The package versions clifr's output was compared with the real tools of
+# (go run ./bench/drift lists what distributions ship beyond them).
+#
+# PROJECT	REPO	VERSION	WHERE, separated by tabs: Repology's project and
+# repository names, the package's whole version as the distribution writes it
+# (epoch included). "-" as the version: not looked at; REPO "*": every release
+# without a line of its own.
+#
+# Change a line only after comparing that version's output with clifr's. A line
+# does not say that every option of every tool in the package was compared.
+# First written 2026-12-13 from the packages installed in the test VMs and on
+# the desktop where the checks of 2026-10-21 to 2026-12-09 ran.
+procps	rocky_8	3.3.15-14.el8	Rocky 8.10 VM
+procps	almalinux_9	3.3.17-14.el9	AlmaLinux 9.8 VM
+procps	ubuntu_22_04	2:3.3.17-6ubuntu2.1	Ubuntu 22.04.5 VM
+procps	ubuntu_24_04	2:4.0.4-4ubuntu3.3	Ubuntu 24.04.5 VM
+procps	ubuntu_26_04	2:4.0.4-9ubuntu1	Ubuntu 26.04 desktop
+util-linux	rocky_8	2.32.1-46.el8	Rocky 8.10 VM
+util-linux	almalinux_9	2.37.4-25.el9	AlmaLinux 9.8 VM
+util-linux	ubuntu_22_04	2.37.2-4ubuntu3.6	Ubuntu 22.04.5 VM
+util-linux	ubuntu_24_04	2.39.3-9ubuntu6.7	Ubuntu 24.04.5 VM
+util-linux	ubuntu_26_04	2.41.3-3ubuntu2.4	Ubuntu 26.04 desktop
+sysstat	rocky_8	11.7.3-13.el8_10	Rocky 8.10 VM
+sysstat	almalinux_9	12.5.4-11.el9	AlmaLinux 9.8 VM
+sysstat	ubuntu_22_04	12.5.2-2ubuntu0.2	Ubuntu 22.04.5 VM
+sysstat	ubuntu_24_04	12.6.1-2	Ubuntu 24.04.5 VM
+sysstat	ubuntu_26_04	12.7.7-0ubuntu2	Ubuntu 26.04 desktop
+coreutils	rocky_8	8.30-15.el8	Rocky 8.10 VM
+coreutils	almalinux_9	8.32-41.el9_8.1	AlmaLinux 9.8 VM
+coreutils	ubuntu_22_04	8.32-4.1ubuntu1.4	Ubuntu 22.04.5 VM
+coreutils	ubuntu_24_04	9.4-3ubuntu6.3	Ubuntu 24.04.5 VM
+coreutils	ubuntu_26_04	-	uutils is the default there
+uutils-coreutils	ubuntu_26_04	0.10.0-1ubuntu2~26.04.1	Ubuntu 26.04 desktop
+uutils-coreutils	*	-	the default coreutils only on Ubuntu 25.10 and later
+systemd	rocky_8	239-82.el8	Rocky 8.10 VM
+systemd	almalinux_9	252-67.el9_8.6.alma.1	AlmaLinux 9.8 VM
+systemd	ubuntu_22_04	249.11-0ubuntu3.23	Ubuntu 22.04.5 VM
+systemd	ubuntu_24_04	255.4-1ubuntu8.18	Ubuntu 24.04.5 VM
+systemd	ubuntu_26_04	259.9-0ubuntu0.1	Ubuntu 26.04 desktop
+iproute2	rocky_8	6.2.0-6.el8_10	Rocky 8.10 VM
+iproute2	almalinux_9	6.17.0-2.el9	AlmaLinux 9.8 VM
+iproute2	ubuntu_22_04	5.15.0-1ubuntu2.2	Ubuntu 22.04.5 VM
+iproute2	ubuntu_24_04	6.1.0-1ubuntu6.4	Ubuntu 24.04.5 VM
+iproute2	ubuntu_26_04	6.19.0-1ubuntu1.1	Ubuntu 26.04 desktop
+net-tools	rocky_8	2.0-0.52.20160912git.el8	Rocky 8.10 VM
+net-tools	almalinux_9	2.0-0.64.20160912git.el9	AlmaLinux 9.8 VM
+net-tools	ubuntu_22_04	1.60+git20181103.0eebece-1ubuntu5.4	Ubuntu 22.04.5 VM
+net-tools	ubuntu_24_04	2.10-0.1ubuntu4.4	Ubuntu 24.04.5 VM
+net-tools	ubuntu_26_04	2.10-2ubuntu1	Ubuntu 26.04 desktop
+lsof	rocky_8	4.93.2-1.el8	Rocky 8.10 VM
+lsof	almalinux_9	4.94.0-3.el9	AlmaLinux 9.8 VM
+lsof	ubuntu_22_04	4.93.2+dfsg-1.1build2	Ubuntu 22.04.5 VM
+lsof	ubuntu_24_04	4.95.0-1build3	Ubuntu 24.04.5 VM
+lsof	ubuntu_26_04	4.99.4+dfsg-2build2	Ubuntu 26.04 desktop
+atop	epel_8	2.7.1-1.el8	Rocky 8.10 VM
+atop	epel_9	2.7.1-1.el9	AlmaLinux 9.8 VM
+atop	ubuntu_22_04	2.7.1-1	Ubuntu 22.04.5 VM
+atop	ubuntu_24_04	2.10.0-2ubuntu2	Ubuntu 24.04.5 VM
+atop	ubuntu_26_04	2.12.1-1	Ubuntu 26.04 desktop
+htop	epel_8	3.2.1-1.el8	Rocky 8.10 VM
+htop	epel_9	3.3.0-1.el9	AlmaLinux 9.8 VM
+htop	ubuntu_22_04	3.0.5-7build2	Ubuntu 22.04.5 VM
+htop	ubuntu_24_04	3.3.0-4build1	Ubuntu 24.04.5 VM
+htop	ubuntu_26_04	3.4.1-5build2	Ubuntu 26.04 desktop
+iotop-python	rocky_8	0.6-18.el8	Rocky 8.10 VM
+iotop-python	almalinux_9	0.6-30.el9	AlmaLinux 9.8 VM
+iotop-python	ubuntu_22_04	0.6-24-g733f3f8-1.1ubuntu0.1	Ubuntu 22.04.5 VM
+iotop-python	ubuntu_24_04	0.6-42-ga14256a-0.2build1	Ubuntu 24.04.5 VM
+iotop-python	ubuntu_26_04	0.6-42-ga14256a-0.3build4	Ubuntu 26.04 desktop
+bcc-bpf	rocky_8	0.25.0-9.el8_10	Rocky 8.10 VM
+bcc-bpf	almalinux_9	0.36.1-1.el9	AlmaLinux 9.8 VM
+bcc-bpf	ubuntu_22_04	0.18.0+ds-2	Ubuntu 22.04.5 VM
+bcc-bpf	ubuntu_24_04	0.29.1+ds-1ubuntu7	Ubuntu 24.04.5 VM
+bcc-bpf	ubuntu_26_04	0.35.0+ds-1ubuntu2	Ubuntu 26.04 desktop
+kmod	rocky_8	25-20.el8	Rocky 8.10 VM
+kmod	almalinux_9	28-11.el9	AlmaLinux 9.8 VM
+kmod	ubuntu_22_04	29-1ubuntu1.1	Ubuntu 22.04.5 VM
+kmod	ubuntu_24_04	31+20240202-2ubuntu7.2	Ubuntu 24.04.5 VM
+kmod	ubuntu_26_04	34.2-2ubuntu2	Ubuntu 26.04 desktop
+psmisc	rocky_8	23.1-5.el8	Rocky 8.10 VM
+psmisc	almalinux_9	23.4-3.el9	AlmaLinux 9.8 VM
+psmisc	ubuntu_22_04	23.4-2build3	Ubuntu 22.04.5 VM
+psmisc	ubuntu_24_04	23.7-1build1	Ubuntu 24.04.5 VM
+psmisc	ubuntu_26_04	23.7-2ubuntu2	Ubuntu 26.04 desktop
+numactl	rocky_8	2.0.16-4.el8	Rocky 8.10 VM
+numactl	almalinux_9	2.0.19-3.el9	AlmaLinux 9.8 VM
+numactl	ubuntu_22_04	2.0.14-3ubuntu2	Ubuntu 22.04.5 VM
+numactl	ubuntu_24_04	2.0.18-1ubuntu0.24.04.1	Ubuntu 24.04.5 VM
+numactl	ubuntu_26_04	2.0.19-1build1	Ubuntu 26.04 desktop
+conntrack-tools	rocky_8	1.4.4-11.el8	Rocky 8.10 VM
+conntrack-tools	almalinux_9	1.4.7-4.el9_5	AlmaLinux 9.8 VM
+conntrack-tools	ubuntu_22_04	1:1.4.6-2build2	Ubuntu 22.04.5 VM
+nfs-utils	rocky_8	1:2.3.3-69.el8_10	Rocky 8.10 VM
+nfs-utils	almalinux_9	1:2.5.4-45.el9	AlmaLinux 9.8 VM
+nfs-utils	ubuntu_22_04	1:2.6.1-1ubuntu1.2	Ubuntu 22.04.5 VM
