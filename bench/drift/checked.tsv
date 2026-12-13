@@ -52,7 +52,7 @@ systemd	ubuntu_26_04	259.9-0ubuntu0.1	Ubuntu 26.04 desktop
 systemd	debian_13	257.13-1~deb13u1	Debian 13 VM
 iproute2	rocky_8	6.2.0-6.el8_10	Rocky 8.10 VM
 iproute2	almalinux_9	6.17.0-2.el9	AlmaLinux 9.8 VM
-iproute2	centos_stream_10	7.0.0-2.el10	AlmaLinux 10.3 VM
+iproute2	centos_stream_10	7.3.0-1.el10	CentOS Stream 10 VM, 2026-12-13 (7.0.0-2.el10: AlmaLinux 10.3 VM)
 iproute2	ubuntu_22_04	5.15.0-1ubuntu2.2	Ubuntu 22.04.5 VM
 iproute2	ubuntu_24_04	6.1.0-1ubuntu6.4	Ubuntu 24.04.5 VM
 iproute2	ubuntu_26_04	6.19.0-1ubuntu1.1	Ubuntu 26.04 desktop
