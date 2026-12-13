@@ -21,10 +21,44 @@ func TestCglsCommand(t *testing.T) {
 		// the text fits; -l strips the trailing space.
 		{"postgres: 18/main: walwriter ", 93, 60, "postgres: 18/main: walwriter..."},
 		{"postgres: 18/main: walwriter ", 93, -1, "postgres: 18/main: walwriter"},
-		{"bash -c a\tb\\c\nd", 1, -1, `bash -c a\x09b\c\x0ad`},
+		{"bash -c a\tb\\c\nd", 1, -1, `bash -c a\x09b\x5cc\x0ad`},
 	} {
 		if got := cglsCommand(CglsProc{Command: c.cmd, pad: c.pad}, c.room, true); got != c.want {
 			t.Errorf("%q pad %d room %d: %q, want %q", c.cmd, c.pad, c.room, got, c.want)
+		}
+	}
+}
+
+// TestCglsEscapes: what systemd-cgls 249, 252, 257 and 259 printed of the
+// same three processes in the C and the C.UTF-8 locale (2026-12-13).
+func TestCglsEscapes(t *testing.T) {
+	odd := "odd1 a\\b\tc\x7fd\xc3\xa9e\xffz 8"
+	x, bs := "odd2 "+strings.Repeat("x", 40), strings.Repeat(`\`, 16)
+	long := "odd3 " + strings.Repeat("y", 150) + " 8"
+	for _, c := range []struct {
+		cmd   string
+		room  int
+		ascii bool
+		want  string
+	}{
+		{odd, -1, true, "odd1 a\\x5cb\\x09c\x7fd\xc3\xa9e\xffz 8"},
+		{odd, -1, false, "odd1 a\\b\tc\\x7fd\xc3\xa9e\uFFFDz 8"},
+		{x + bs + " 8", -1, true, x + strings.Repeat(`\x5c`, 16) + " 8"},
+		// What an 80-column line left in Debian 13's tree (67) and in the
+		// desktop's (60).
+		{x + bs + " 8", 67, true, x + strings.Repeat(`\x5c`, 4) + "..."},
+		{x + bs + " 8", 60, true, x + strings.Repeat(`\x5c`, 3) + "..."},
+		{x + bs + " 8", 60, false, x + strings.Repeat(`\`, 14) + "…"},
+		{x + bs + " 8", 67, false, x + bs + " 8"},
+		{long, 60, true, long[:57] + "..."},
+		{long, 60, false, long[:59] + "…"},
+		{long, 67, true, long[:64] + "..."},
+		{long, 67, false, long[:66] + "…"},
+		{"日本語", 5, false, "日\uFFFD\uFFFD…"}, // the read ends inside the second character
+		{"a\x01b", -1, false, `a\x01b`},
+	} {
+		if got := cglsCommand(CglsProc{Command: c.cmd, pad: 1}, c.room, c.ascii); got != c.want {
+			t.Errorf("%q room %d ascii %v:\n got %q\nwant %q", c.cmd, c.room, c.ascii, got, c.want)
 		}
 	}
 }

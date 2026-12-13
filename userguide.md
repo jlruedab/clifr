@@ -817,7 +817,7 @@ Notes:
 
 ### Output styles
 
-clifr prints as the recorded host's tool versions do: RHEL 8's `free` computes "used" differently, RHEL 8's `top`, `df`, `vmstat`, `iostat` and `lsof` differ in details, and so on. That keeps clifr's output comparable with that host's sosreports and runbooks. `--style rhel-8|rhel-9|ubuntu-22.04|current` overrides it, and a line on stderr says when a non-current style is used.
+clifr prints as the recorded host's tool versions do: RHEL 8's `free` computes "used" differently, RHEL 8's `top`, `df`, `vmstat`, `iostat` and `lsof` differ in details, and so on. That keeps clifr's output comparable with that host's sosreports and runbooks. `--style rhel-8|rhel-9|ubuntu-22.04|ubuntu-24.04|debian-13|current` overrides it, and a line on stderr says when a non-current style is used.
 
 ### Environment variables
 

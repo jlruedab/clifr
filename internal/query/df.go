@@ -93,8 +93,8 @@ type DFRow struct {
 }
 
 // dfDummy are the file systems df leaves out as dummies (gnulib's ME_DUMMY),
-// and dfHidden those GNU coreutils 9.7 also leaves out on Linux although they
-// have blocks (checked on Ubuntu 26.04: devtmpfs, squashfs).
+// and dfHidden those Ubuntu's GNU coreutils also leaves out although they have
+// blocks (checked on Ubuntu 26.04 and 22.04: devtmpfs, squashfs).
 var (
 	dfDummy = map[string]bool{"autofs": true, "proc": true, "subfs": true, "debugfs": true, "devpts": true,
 		"fusectl": true, "fuse.portal": true, "mqueue": true, "rpc_pipefs": true, "sysfs": true, "devfs": true,
@@ -140,7 +140,7 @@ func DF(db *store.DB, t int64, sel DFSelect) ([]DFRow, error) {
 	}
 	var out []DFRow
 	seen := map[string]int{}            // dev -> index in out
-	listAll := StyleAt(db, t).DFListAll // coreutils before 9 lists devtmpfs and squashfs
+	listAll := StyleAt(db, t).DFListAll // upstream's df lists devtmpfs and squashfs
 	for _, m := range mounts {
 		if !sel.All && (dfDummy[m.FSType] || dfHidden[m.FSType] && !listAll) || slices.Contains(sel.Exclude, m.FSType) ||
 			len(sel.Only) > 0 && !slices.Contains(sel.Only, m.FSType) || sel.Local && dfRemote(m.Source, m.FSType) {

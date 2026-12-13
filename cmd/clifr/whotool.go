@@ -69,7 +69,7 @@ func whoTool() *tool {
 					Login: p.has("login"), Process: p.has("process"), Count: p.has("count"), RunLevel: p.has("runlevel"),
 					Short: p.has("short"), Time: p.has("time"), Users: p.has("users"),
 					Mesg: p.has("mesg") || p.has("writable") || p.has("message"),
-					ISO:  query.WhoISO(uutils), UID: uutils && query.StyleAt(c.db, t).UnameUnknown,
+					ISO:  query.WhoISO(uutils), UID: uutils && query.StyleAt(c.db, t).WhoUIDs,
 				}
 				c.header("logins: the recorded %s as of %s", map[bool]string{true: "logind sessions", false: "utmp"}[uutils], query.FormatMS(s.TS))
 				return c.emit(s.Entries, func(int) rowMeta { return rowMeta{TS: s.TS} },

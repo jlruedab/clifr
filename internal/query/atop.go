@@ -54,6 +54,7 @@ type AtopSys struct {
 	PIDMax         int64      // kernel.pid_max: atop's PID column is as wide as it
 	V271           bool       // atop 2.7.1's screen (ToolStyle.Atop271)
 	V210           bool       // atop 2.10.0's header (ToolStyle.Atop210)
+	CutNames       bool       // names cut to 8 characters (ToolStyle.AtopCutNames, and both above)
 	View           string     // process view: "" generic, m, d, s, v, c (atop's -m -d -s -v -c)
 }
 
@@ -92,7 +93,10 @@ type atopProc struct {
 
 // SetStyle takes atop's version from a tool style (StyleAt): 2.7.1's or
 // 2.10.0's screen, else 2.12.1's.
-func (a *AtopSys) SetStyle(st ToolStyle) { a.V271, a.V210 = st.Atop271, st.Atop210 }
+func (a *AtopSys) SetStyle(st ToolStyle) {
+	a.V271, a.V210 = st.Atop271, st.Atop210
+	a.CutNames = st.AtopCutNames || st.Atop271 || st.Atop210
+}
 
 // atopProcOf is a recorded process as atop reads it. Without schema 12's
 // sums over the threads, the main thread's values and the process's state.
@@ -979,9 +983,9 @@ func atopColumns(a *AtopSys, pidWidth, sortWidth int) map[string]atopCol {
 		return func(p *atopProc, _ float64) string { return f(p) }
 	}
 	// uid2str, gid2str: a name longer than 8 characters as the number
-	// (2.12.1) or cut to 8 (2.7.1 and 2.10.0).
+	// (2.12.1) or cut to 8 (2.7.1, 2.10.0 and 2.11.1).
 	id := func(n int, name string) string {
-		if name != "" && (len(name) <= 8 || a.V271 || a.V210) {
+		if name != "" && (len(name) <= 8 || a.CutNames) {
 			return fmt.Sprintf("%-8.8s", name)
 		}
 		return fmt.Sprintf("%-8d", n)

@@ -15,6 +15,8 @@ func TestStyle(t *testing.T) {
 		{"centos", "7", "rhel fedora", ""}, // not in the table: current
 		{"ubuntu", "22.04", "debian", "ubuntu-22.04"},
 		{"ubuntu", "26.04", "debian", ""},
+		{"debian", "13", "", "debian-13"},
+		{"debian", "12", "", ""},
 		{"", "", "", ""},
 	} {
 		if got := StyleName(c.id, c.version, c.like); got != c.want {
@@ -50,7 +52,8 @@ func TestStyle(t *testing.T) {
 }
 
 // TestUname: uutils (Ubuntu 25.10 and later) prints "unknown" for -p and -i
-// and leaves them out of -a; RHEL's and Debian's coreutils print the machine.
+// and leaves them out of -a, as upstream's GNU coreutils does (Debian's);
+// RHEL's and Ubuntu's GNU coreutils print the machine.
 func TestUname(t *testing.T) {
 	for _, c := range []struct {
 		id, version string
@@ -59,6 +62,11 @@ func TestUname(t *testing.T) {
 		{"debian", "13", false}, {"rhel", "9.6", false}, {"ubuntu", "", false}} {
 		if got := uutils(c.id, c.version); got != c.want {
 			t.Errorf("uutils(%q, %q) = %v", c.id, c.version, got)
+		}
+	}
+	for name, st := range Styles {
+		if want := name == "debian-13"; st.UnameUnknown != want || st.WhoUIDs {
+			t.Errorf("%s: UnameUnknown %v, WhoUIDs %v", name, st.UnameUnknown, st.WhoUIDs)
 		}
 	}
 	vals := map[string]string{"kernel-name": "Linux", "nodename": "h", "kernel-release": "7.0", "kernel-version": "#1 SMP",
@@ -72,5 +80,18 @@ func TestUname(t *testing.T) {
 	vals["processor"], vals["hardware-platform"] = "x86_64", "x86_64"
 	if got, want := UnameLine(vals, UnameKeys, true), "Linux h 7.0 #1 SMP x86_64 x86_64 x86_64 GNU/Linux"; got != want {
 		t.Errorf("-a = %q, want %q", got, want)
+	}
+}
+
+// TestAtopCutNames: atop replaces a name over 8 characters by the number
+// since 2.12; 2.7.1, 2.10.0 and 2.11.1 (Debian 13) cut it.
+func TestAtopCutNames(t *testing.T) {
+	for name, want := range map[string]bool{"current": false, "rhel-8": true, "rhel-9": true, "ubuntu-22.04": true,
+		"ubuntu-24.04": true, "debian-13": true} {
+		var a AtopSys
+		a.SetStyle(Styles[name])
+		if a.CutNames != want {
+			t.Errorf("%s: CutNames %v, want %v", name, a.CutNames, want)
+		}
 	}
 }

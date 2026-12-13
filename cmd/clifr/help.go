@@ -88,8 +88,9 @@ Sources:
                        (or CLIFR_TLS_CA; clifrd --serve-tls-config); without
                        it the system's CAs are trusted, else clifr pins
       --style STYLE    print free, top, df and lsof as these tools' versions do:
-                       rhel-8, rhel-9, ubuntu-22.04 or current (default: the
-                       recorded host's distribution; current if unknown)
+                       rhel-8, rhel-9, ubuntu-22.04, ubuntu-24.04, debian-13
+                       or current (default: the recorded host's distribution;
+                       current if unknown)
 
 Other:
   -v, --version        show version

@@ -176,12 +176,12 @@ func TrustedDerived(info map[string]CgroupInfo) bool {
 	return false
 }
 
-// cglsCommand is systemd's get_process_cmdline for a room of columns (-1:
-// no limit): it reads at most room bytes of /proc/<pid>/cmdline (NULs
-// become spaces, trailing whitespace is dropped), escapes control
-// characters as \xNN (not backslashes: systemd 239, 249, 252 and 259 all
-// print "a\b" as is, checked 2026-11-10), and ends in an ellipsis when the
-// file was longer than that or the escaped text does not fit.
+// cglsCommand is systemd's pid_get_cmdline for a room of columns (-1: no
+// limit): it reads at most room bytes of /proc/<pid>/cmdline (NULs become
+// spaces, trailing whitespace is dropped), escapes it for the locale, and
+// ends in an ellipsis when the file was longer than that or the escaped text
+// does not fit. ascii: the locale is not UTF-8. The escapes are the same in
+// systemd 249, 252, 257 and 259 (checked 2026-12-13).
 func cglsCommand(p CglsProc, room int, ascii bool) string {
 	raw := p.Command + strings.Repeat(" ", p.pad-1) // the NUL padding, as spaces (the final NUL ends it)
 	cut := false
@@ -189,34 +189,126 @@ func cglsCommand(p CglsProc, room int, ascii bool) string {
 		raw, cut = raw[:room], true
 	}
 	raw = strings.TrimRight(raw, " \t\n\r")
-	ell := "…"
 	if ascii {
-		ell = "..."
+		return xescape8Bit(raw, room, cut)
 	}
-	var units []string // one per input byte: itself or its escape
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		if c < 0x20 || c == 0x7f || ascii && c >= 0x80 {
-			units = append(units, fmt.Sprintf("\\x%02x", c))
-		} else {
-			units = append(units, string(c))
-		}
-	}
-	n := 0
-	for _, u := range units {
-		n += len(u)
-	}
-	if room < 0 || !cut && n <= room {
-		return strings.Join(units, "")
+	return utf8EscapeNonPrintable(raw, room, cut)
+}
+
+// xescape8Bit is systemd's xescape_full with XESCAPE_8_BIT: control
+// characters and backslashes as \xNN, every byte from 0x7f on as it is; cut
+// to width columns (-1: no limit) with "..." when it does not fit or force is
+// set, going back at most two characters (or into an escape) for the dots.
+func xescape8Bit(s string, width int, force bool) string {
+	dots := 0
+	if force {
+		dots = 3
 	}
 	var b strings.Builder
-	for _, u := range units {
-		if b.Len()+len(u)+utf8.RuneCountInString(ell) > room {
+	prev, prev2 := 0, 0
+	for i := 0; ; i++ {
+		at := b.Len()
+		if i == len(s) {
+			if !force {
+				return b.String()
+			}
+			break
+		}
+		u := s[i : i+1]
+		if s[i] < ' ' || s[i] == '\\' {
+			u = fmt.Sprintf("\\x%02x", s[i])
+		}
+		if width >= 0 && at+len(u)+dots > width {
 			break
 		}
 		b.WriteString(u)
+		prev, prev2 = at, prev
 	}
-	return b.String() + ell
+	out := b.String()
+	if width < 0 {
+		return out + "..."
+	}
+	c := min(width, 3)
+	off := width - c
+	for _, n := range []int{len(out), prev, prev2} {
+		if n <= off {
+			off = n
+			break
+		}
+	}
+	return out[:off] + "..."[:c]
+}
+
+// utf8EscapeNonPrintable is systemd's utf8_escape_non_printable_full: the
+// bytes of control characters as \xNN (tabs and newlines as they are), a
+// byte that is not UTF-8 as U+FFFD, the rest unchanged, backslashes too; cut
+// to width columns (-1: no limit) with "…".
+func utf8EscapeNonPrintable(s string, width int, force bool) string {
+	if width == 0 {
+		return ""
+	}
+	var b strings.Builder
+	n, prev := 0, 0 // columns so far; the length before the last character
+	fits := func(w int) bool { return width < 0 || n+w <= width }
+loop:
+	for i := 0; ; {
+		at := b.Len()
+		if i == len(s) {
+			if !force {
+				return b.String()
+			}
+			break
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			if !fits(1) {
+				break loop
+			}
+			b.WriteRune(utf8.RuneError)
+			n++
+		case r < ' ' && r != '\t' && r != '\n' || r >= 0x7f && r <= 0x9f:
+			for _, c := range []byte(s[i : i+size]) {
+				if !fits(4) {
+					break loop
+				}
+				fmt.Fprintf(&b, "\\x%02x", c)
+				n += 4
+			}
+		default:
+			w := 1
+			if r == '\t' {
+				w = 8
+			} else if wideRune(r) {
+				w = 2
+			}
+			if !fits(w) {
+				break loop
+			}
+			b.WriteString(s[i : i+size])
+			n += w
+		}
+		i += size
+		prev = at
+	}
+	out := b.String()
+	if !fits(1) {
+		out = out[:prev]
+	}
+	return out + "…"
+}
+
+// wideRune reports whether a character takes two columns (the main East
+// Asian wide and emoji blocks of Unicode's EastAsianWidth).
+func wideRune(r rune) bool {
+	for _, b := range [][2]rune{{0x1100, 0x115f}, {0x2e80, 0x303e}, {0x3041, 0x33ff}, {0x3400, 0x4dbf}, {0x4e00, 0xa4cf},
+		{0xa960, 0xa97f}, {0xac00, 0xd7a3}, {0xf900, 0xfaff}, {0xfe30, 0xfe6f}, {0xff00, 0xff60}, {0xffe0, 0xffe6},
+		{0x1f300, 0x1f64f}, {0x1f900, 0x1f9ff}, {0x20000, 0x3fffd}} {
+		if r >= b[0] && r <= b[1] {
+			return true
+		}
+	}
+	return false
 }
 
 // cglsCommand239 is systemd 239's get_process_cmdline: no escapes, control
