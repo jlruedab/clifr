@@ -24,6 +24,8 @@ func init() {
 	ignoredFields["findmnt"] = "none; the whole line (tree, source, type, options)"
 	ignoredFields["uname -a"] = "none"
 	ignoredFields["ip -s -d link"] = "each interface type's own parameters (bridge, bond, vlan, ...: not reconstructed); counters that moved within 1% or 100 count as churn-changed"
+	ignoredFields["netstat -i"] = "none; counters that moved within 1% or 100 count as churn-changed"
+	ignoredFields["netstat -ie"] = ignoredFields["netstat -i"]
 	ignoredFields["ip -d address"] = "each interface type's own parameters; numbers that moved within 1% or 100 count as churn-changed"
 	ignoredFields["ip -o addr"] = "none; lifetimes that counted down by up to 5 s count as churn-changed"
 	ignoredFields["ip route show table all"] = "none; an expiring route's time left within 5 s"
@@ -1348,6 +1350,136 @@ func compareIPLink(db *store.DB, snap snapshot) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// ---- netstat -i, netstat -ie ----
+
+// parseIfaces splits netstat -i's output (a line per interface, after the
+// title and the column heads) or -ie's (a block each) into the lines of each
+// interface, and the interfaces' order. "" holds the lines before the first.
+func parseIfaces(out string, long bool) (map[string][]string, map[string]int) {
+	m, rank := map[string][]string{}, map[string]int{}
+	cur := ""
+	for i, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+		switch {
+		case long && i > 0 && l != "" && l[0] != ' ':
+			cur, _, _ = strings.Cut(l, ": ")
+		case !long && i > 1:
+			cur, _, _ = strings.Cut(l, " ")
+		}
+		if cur != "" {
+			if _, ok := rank[cur]; !ok {
+				rank[cur] = len(rank)
+			}
+		}
+		m[cur] = append(m[cur], l)
+	}
+	return m, rank
+}
+
+var (
+	ifaceCounters = regexp.MustCompile(`^ +[RT]X (packets|errors|compressed)`)
+	ifaceUnits    = regexp.MustCompile(`(bytes \d+) \([^)]*\)`)
+)
+
+// ifaceMoved: the two lines differ only in counters that moved a little.
+// The other numbers (MTU, flags, addresses) must be the same, and the
+// amount in units, "(26.0 MB)", where its byte count is.
+func ifaceMoved(r, x string, long bool) bool {
+	if r == x {
+		return true
+	}
+	if !long {
+		rf, xf := strings.Fields(r), strings.Fields(x)
+		if len(rf) != 11 || len(xf) != 11 || rf[0] != xf[0] || rf[1] != xf[1] || rf[10] != xf[10] {
+			return false
+		}
+		moved := false
+		for i := 2; i < 10; i++ {
+			if !near(rf[i], xf[i], 0.01, 100) {
+				return false
+			}
+			moved = moved || rf[i] != xf[i]
+		}
+		return moved // else only the spacing differs
+	}
+	if !ifaceCounters.MatchString(r) {
+		return false
+	}
+	r, x = ifaceUnits.ReplaceAllString(r, "$1"), ifaceUnits.ReplaceAllString(x, "$1")
+	if r == x || numRe.ReplaceAllString(r, "N") != numRe.ReplaceAllString(x, "N") {
+		return false
+	}
+	rn, xn := numRe.FindAllString(r, -1), numRe.FindAllString(x, -1)
+	for i := range rn {
+		if !near(rn[i], xn[i], 0.01, 100) {
+			return false
+		}
+	}
+	return true
+}
+
+// compareNetstatIface compares netstat -i or -ie interface by interface.
+func compareNetstatIface(db *store.DB, snap snapshot) (Result, error) {
+	res := newResult(snap.cmd)
+	long := snap.cmd == "netstat -ie"
+	lines, _, err := query.NetstatIface(db, snap.ts, false)
+	st := query.StyleAt(db, snap.ts)
+	if err == nil && long {
+		_, _, err = query.IfaceExtend(db, snap.ts, lines, st.Ifconfig != "")
+	}
+	if err != nil {
+		res.example("%s: %v", snap.cmd, err)
+		return res, nil
+	}
+	rec, recRank := parseIfaces(render(func(sb *strings.Builder) {
+		if long {
+			query.PrintNetstatIfaceLong(sb, lines, st.Ifconfig)
+		} else {
+			query.PrintNetstatIface(sb, lines, st.NetstatIfaceOld)
+		}
+	}), long)
+	compareIfaces(&res, snap.output, rec, recRank, long)
+	return res, nil
+}
+
+func compareIfaces(res *Result, output string, rec map[string][]string, recRank map[string]int, long bool) {
+	real, realRank := parseIfaces(output, long)
+	res.Real, res.Recon = len(real), len(rec)
+	for name, rl := range real {
+		xl, ok := rec[name]
+		if !ok {
+			res.Missing++
+			res.example("%s missing %s", res.Cmd, name)
+			continue
+		}
+		res.Matched++
+		var fields []fieldPair
+		moved := true
+		for i := 0; i < len(rl) || i < len(xl); i++ {
+			var r, x string
+			if i < len(rl) {
+				r = rl[i]
+			}
+			if i < len(xl) {
+				x = xl[i]
+			}
+			fields = append(fields, fieldPair{fmt.Sprintf("line %d", i+1), r, x})
+			moved = moved && ifaceMoved(r, x, long)
+		}
+		label := name
+		if name == "" {
+			label = "heading"
+		}
+		res.compare(res.Cmd+" "+label, fields, func() bool { return moved })
+	}
+	for name := range rec {
+		if _, ok := real[name]; !ok {
+			res.Extra++
+			res.example("%s extra %s", res.Cmd, name)
+		}
+	}
+	res.compareOrder(res.Cmd, realRank, recRank)
 }
 
 // compareIPAddrOneLine compares ip -o addr line by line, keyed by interface,

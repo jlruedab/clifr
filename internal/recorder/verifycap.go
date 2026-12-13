@@ -28,6 +28,8 @@ var verifyCommands = [][]string{
 	{"netstat", "-s"}, // net-tools; skipped where it is not installed
 	{"netstat", "-s", "-6"},
 	{"ip", "-s", "-d", "link"},
+	{"netstat", "-i"},
+	{"netstat", "-ie"},
 	{"ip", "-o", "addr"},
 	{"ip", "-d", "address"},
 	{"ip", "route", "show", "table", "all"},
@@ -157,6 +159,10 @@ func (r *Recorder) captureVerify(sampleTS int64) {
 			r.verifySkip(cmdline, why)
 			continue
 		}
+		if noInetSocket(argv, stderr.String()) {
+			r.verifySkip(cmdline, "clifrd may not open IPv4 sockets (the service's sandbox), so the tool would leave out addresses and alias names")
+			continue
+		}
 		output := r.redact.Text(out.String()) // the real tools show the command lines as they are
 		if argv[0] == "sysctl" {
 			output = dropSysctlSecrets(output)
@@ -167,6 +173,13 @@ func (r *Recorder) captureVerify(sampleTS int64) {
 			Output: output,
 		})
 	}
+}
+
+// noInetSocket: netstat -i and -ie ask for the IPv4 addresses and the alias
+// labels (eth0:1) through an AF_INET socket. Under the shipped unit
+// (RestrictAddressFamilies) they get none, warn, print the rest and exit 0.
+func noInetSocket(argv []string, stderr string) bool {
+	return argv[0] == "netstat" && len(argv) == 2 && strings.HasPrefix(argv[1], "-i") && strings.Contains(stderr, "no inet socket available")
 }
 
 // verifySkip logs a verify command skipped, once per run and command.

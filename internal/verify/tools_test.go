@@ -30,3 +30,66 @@ func TestCompareLslocks(t *testing.T) {
 		t.Errorf("another command: matched %d missing %d extra %d", res.Matched, res.Missing, res.Extra)
 	}
 }
+
+// TestCompareIfaces: netstat -i and -ie; counters may move a little, the
+// layout, MTU, flags, addresses, units and the order may not differ.
+func TestCompareIfaces(t *testing.T) {
+	const short = "Kernel Interface table\n" +
+		"Iface             MTU    RX-OK RX-ERR RX-DRP RX-OVR    TX-OK TX-ERR TX-DRP TX-OVR Flg\n" +
+		"eth0             1500   489267      0      0 0        729254      0    304      0 BMRU\n" +
+		"lo              65536   112290      0      0 0        112290      0      0      0 LRU\n"
+	const long = "Kernel Interface table\n" +
+		"eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500\n" +
+		"        inet 10.0.0.1  netmask 255.255.255.0  broadcast 10.0.0.255\n" +
+		"        ether 02:00:00:00:00:01  txqueuelen 1000  (Ethernet)\n" +
+		"        RX packets 489267  bytes 26003391 (26.0 MB)\n" +
+		"        RX errors 0  dropped 0  overruns 0  frame 0\n\n" +
+		"lo: flags=73<UP,LOOPBACK,RUNNING>  mtu 65536\n" +
+		"        loop  txqueuelen 1000  (Local Loopback)\n" +
+		"        RX packets 5  bytes 500 (500.0 B)\n\n"
+	for _, c := range []struct {
+		name, base, old, new                        string
+		exact, churn, missing, extra, diffs, orders int
+	}{
+		{"same", short, "", "", 3, 0, 0, 0, 0, 0},
+		{"counter", short, "489267", "489301", 2, 1, 0, 0, 0, 0},
+		{"far", short, "489267", "589301", 2, 0, 0, 0, 1, 0},
+		{"mtu", short, " 1500", " 1501", 2, 0, 0, 0, 1, 0},
+		{"spacing", short, "0    304", "0     304", 2, 0, 0, 0, 1, 0},
+		{"heading", short, "Flg", "Flags", 2, 0, 0, 0, 1, 0},
+		{"gone", short, "lo      ", "lo1     ", 2, 0, 1, 1, 0, 0},
+		{"long same", long, "", "", 3, 0, 0, 0, 0, 0},
+		{"long counter", long, "489267  bytes 26003391 (26.0 MB)", "489300  bytes 26083391 (26.1 MB)", 2, 1, 0, 0, 0, 0},
+		{"long units", long, "26.0 MB", "24.7 MiB", 2, 0, 0, 0, 1, 0},
+		{"long no address", long, "        inet 10.0.0.1  netmask 255.255.255.0  broadcast 10.0.0.255\n", "", 2, 0, 0, 0, 4, 0},
+		{"long mtu", long, "mtu 1500", "mtu 1501", 2, 0, 0, 0, 1, 0},
+	} {
+		isLong := strings.HasPrefix(c.name, "long")
+		out := c.base
+		if c.old != "" {
+			if out = strings.Replace(c.base, c.old, c.new, 1); out == c.base {
+				t.Fatalf("%s: nothing replaced", c.name)
+			}
+		}
+		rec, rank := parseIfaces(c.base, isLong)
+		res := newResult("netstat")
+		compareIfaces(&res, out, rec, rank, isLong)
+		diffs := 0
+		for k, n := range res.FieldDiffs {
+			if k != "order" {
+				diffs += n
+			}
+		}
+		if res.Exact != c.exact || res.ChurnChanged != c.churn || res.Missing != c.missing || res.Extra != c.extra || diffs != c.diffs || res.FieldDiffs["order"] != c.orders {
+			t.Errorf("%s: %+v", c.name, res)
+		}
+	}
+	// The same interfaces in another order.
+	l := strings.SplitAfter(short, "\n")
+	rec, rank := parseIfaces(short, false)
+	res := newResult("netstat")
+	compareIfaces(&res, l[0]+l[1]+l[3]+l[2], rec, rank, false)
+	if res.Exact != 3 || res.FieldDiffs["order"] != 2 {
+		t.Errorf("order: %+v", res)
+	}
+}

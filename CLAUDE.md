@@ -534,7 +534,9 @@ wait for the user's go-ahead.
   of the address as SIOCGIFHWADDR gives if_fetch), /proc/net/dev's frame and carrier sums, IFLA_MAP; units by
   `ToolStyle.Ifconfig` (Ubuntu's SI patch: 22.04's up to PB, 24.04+ up to EB, also for an Ubuntu release without
   a style; else KiB). Captures bench/results/netstat-ie-captures-20261208: every line the same but counters and
-  Alma 9's leftover bytes in a short hardware address (net-tools' uninitialized ifreq). `LinksAt` and `blockDevsAt`
+  Alma 9's leftover bytes in a short hardware address (net-tools' uninitialized ifreq). `clifr verify` compares
+  `netstat -i` and `-ie` since 2026-12-13 (`compareNetstatIface`); clifrd skips both where it may not open AF_INET sockets (the unit): netstat
+  then exits 0 without the inet lines and alias labels (`noInetSocket`). `LinksAt` and `blockDevsAt`
   leave out rows older than the run that wrote the newest (`runStartMS`): a device removed while clifrd was
   stopped has no gone row, and showed for 6 minutes after the restart.
 - Memory balloons (schema 16, 2026-11-25): `sys_samples.balloon_pages` (/proc/vmstat nr_balloon_pages,

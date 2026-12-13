@@ -2127,7 +2127,7 @@ Options on the command line override the file. `CLIFR_DATA_DIR` in the environme
 | `--event-budget-retransmits N` | `event_budget.retransmits` | `1000` | TCP retransmits (and tail loss probes) a second recorded; the rest only counted. |
 | `--redact REGEX` | `redact` | none | Mask in command lines; repeatable. |
 | `--log-level LEVEL` | `log_level` | `info` | `error`, `warn`, `info`, `debug`. |
-| `--verify-every DUR` | `verify_every` | off | Also save the real tools' output this often, for `clifr verify` (testing accuracy; costs CPU: turn it off afterwards). Under the service the tools see its own mount namespace, so `df`, `mount`, `findmnt` and `lsblk` are not compared there. |
+| `--verify-every DUR` | `verify_every` | off | Also save the real tools' output this often, for `clifr verify` (testing accuracy; costs CPU: turn it off afterwards). Under the service the tools see its own mount namespace, so `df`, `mount`, `findmnt` and `lsblk` are not compared there, nor are `netstat -i` and `-ie`, which need an IPv4 socket the service may not open. |
 | `--bpf-stats` | | off | Measure the eBPF programs' own run time (shown by `clifr info`). |
 | `--duration DUR` | | until stopped | Stop after this long (tests). |
 | `-v`, `--version` | | | Print the version. |

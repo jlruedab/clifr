@@ -72,3 +72,16 @@ func TestMountViews(t *testing.T) {
 		}
 	}
 }
+
+// TestNoInetSocket: netstat -i under the unit (no AF_INET) is not compared.
+func TestNoInetSocket(t *testing.T) {
+	const w = "warning: no inet socket available: No such file or directory\n"
+	for _, c := range []struct {
+		cmd, stderr string
+		want        bool
+	}{{"netstat -i", w, true}, {"netstat -ie", w, true}, {"netstat -ie", "", false}, {"netstat -s", w, false}, {"netstat -s -6", w, false}} {
+		if got := noInetSocket(strings.Fields(c.cmd), c.stderr); got != c.want {
+			t.Errorf("%s %q: %v", c.cmd, c.stderr, got)
+		}
+	}
+}
