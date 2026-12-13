@@ -42,7 +42,7 @@ iostat -t
 iostat -s
 iostat -xs
 L
-"$CLIFRD" --config /dev/null --data-dir "$OUT/rec" --interval 5s --sys-interval 5s --flush-interval 30s --duration 90s >"$OUT/clifrd.log" 2>&1 &
+"$CLIFRD" --config /dev/null --protect-files=false --data-dir "$OUT/rec" --interval 5s --sys-interval 5s --flush-interval 30s --duration 90s >"$OUT/clifrd.log" 2>&1 &
 CPID=$!
 sleep 45
 # A partition with I/O for -p: the first one in diskstats with reads.

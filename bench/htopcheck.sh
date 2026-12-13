@@ -16,7 +16,7 @@ CLIFRD=${1:?clifrd binary}
 OUT=${2:?outdir}
 mkdir -p "$OUT"
 H=$(mktemp -d)
-"$CLIFRD" --config /dev/null --data-dir "$OUT/rec" --interval 5s --flush-interval 30s >"$OUT/clifrd.log" 2>&1 &
+"$CLIFRD" --config /dev/null --protect-files=false --data-dir "$OUT/rec" --interval 5s --flush-interval 30s >"$OUT/clifrd.log" 2>&1 &
 CPID=$!
 run() { # COLS ROWS htop-args...
 	local cols=$1 rows=$2; shift 2

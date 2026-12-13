@@ -305,6 +305,7 @@ run_one() {
         wait $rec_pid || true
     fi
     if [[ -d $RUN/data ]]; then
+        "$BIN/clifrd" unprotect --data-dir "$RUN/data" >/dev/null 2>&1 || true # immutable while recording, the default
         collect_db "$RUN"
         ((KEEP_DB)) || rm -rf "$RUN/data"
     fi

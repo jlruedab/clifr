@@ -4,6 +4,8 @@ if [ "$1" = remove ]; then
 	if [ -d /run/systemd/system ]; then
 		systemctl disable --now clifrd.service || true
 	fi
+	# Nothing expires protected files without clifrd: leave them deletable.
+	/usr/sbin/clifrd unprotect >/dev/null 2>&1 || true
 	# The sos plugin's link (postinst); only ours.
 	l=/usr/lib/python3/dist-packages/sos/report/plugins/clifr.py
 	if [ "$(readlink "$l" 2>/dev/null)" = /usr/share/clifr/sos/clifr.py ]; then

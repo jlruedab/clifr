@@ -34,7 +34,9 @@ type integrityLog struct {
 	f     *os.File
 	day   string
 	dirty bool
-	logf  func(string, ...any)
+	// protect marks the logs append-only and seal.state immutable.
+	protect *protector
+	logf    func(string, ...any)
 
 	// Sealing (seal.go).
 	run       int64
@@ -114,6 +116,7 @@ func (l *integrityLog) openLocked(day string) error {
 		return err
 	}
 	l.f, l.day = f, day
+	l.protectLog(day)
 	return nil
 }
 

@@ -429,6 +429,7 @@ Every setting, the configuration file and the unit's limits are explained in the
 | `--event-budget-cmdline` | 1M | command-line bytes a second recorded in full; above it cut to 256 bytes; `0` = no limit |
 | `--event-budget-connections` | 5000 | new TCP connections a second recorded; above it only counted, by process and address, in an `events_shed` guard event; `0` = no limit |
 | `--event-budget-retransmits` | 1000 | TCP retransmits (and tail loss probes) a second recorded; above it only counted, in the kernel, in an `events_shed` guard event; `0` = no limit |
+| `--protect-files` | on | make finished files immutable (`chattr +i`; the integrity log append-only), so an accidental `rm -rf` leaves them, root's too; clifrd clears the flag before it compacts or expires a file. Checked with `rm -rf --no-preserve-root /` on ext4 and XFS (2026-12-13). Against accidents, not an intruder with root; `clifrd unprotect` undoes it, `--protect-files=false` turns it off; `clifrd unprotect` before going back to a version older than 0.5.0 |
 | `--redact` | none | regular expression masked (as `***`) in command lines before they are stored; repeatable; with capture groups only the groups are masked |
 | `--metrics` | off | serve Prometheus metrics at `ADDR/metrics` (e.g. `127.0.0.1:9100`; other addresses need TLS from `--metrics-tls-config`): Node Exporter's names for CPU, memory, load, disks, network interfaces, file systems and pressure, and `clifr_*` for the recorder itself; from the last sample (no file read per scrape). Under the systemd unit it also needs the drop-in `/usr/share/clifr/clifrd-metrics.conf`; if the port cannot be opened clifrd logs it and records without metrics |
 | `--metrics-tls-config` | none | TLS and basic authentication for `--metrics`, in Node Exporter's web configuration format (its `--web.config.file`: `tls_server_config`, `basic_auth_users`, `http_server_config.headers`); reloaded when the file or its certificates change |
@@ -442,7 +443,7 @@ Every setting, the configuration file and the unit's limits are explained in the
 
 Settings can also be given in the configuration file; `deploy/clifrd.yml`
 lists them with their defaults (`data_dir`, `retention`, `max_size`,
-`log_level`, `intervals: process, system, files, keyframe, flush`,
+`protect_files`, `log_level`, `intervals: process, system, files, keyframe, flush`,
 `collectors: process_events, tcp, files, process_io`, `cpu_budget`,
 `gc_heap_target`, `max_cmdline`, `max_files_per_process`, `memory_guard`,
 `event_budget: processes, processes_max, cmdline_bytes, connections, retransmits`, `redact`: a list of patterns; the example masks password

@@ -17,7 +17,7 @@ MIN=${3:-12}
 mkdir -p "$OUT"
 SADC=$(ls /usr/lib64/sa/sadc /usr/lib/sysstat/sadc /usr/lib/*/sysstat/sadc /usr/libexec/sysstat/sadc 2>/dev/null | head -1)
 [ -n "$SADC" ] || { echo "no sadc" >&2; exit 1; }
-"$CLIFRD" --config /dev/null --data-dir "$OUT/rec" --interval 5s --sys-interval 5s --flush-interval 30s >"$OUT/clifrd.log" 2>&1 &
+"$CLIFRD" --config /dev/null --protect-files=false --data-dir "$OUT/rec" --interval 5s --sys-interval 5s --flush-interval 30s >"$OUT/clifrd.log" 2>&1 &
 CPID=$!
 sleep $((60 - $(date +%-S)))
 date '+%Y-%m-%d %H:%M:%S' >"$OUT/window"

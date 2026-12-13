@@ -5,5 +5,9 @@ if [ -d /run/systemd/system ]; then
 fi
 if [ "$1" = purge ]; then
 	# The recording goes with the package's settings.
+	# (prerm has cleared protect_files' flags; chattr for a removal it missed)
+	if [ -d /var/lib/clifr ] && command -v chattr >/dev/null; then
+		chattr -R -f -i -a /var/lib/clifr || true
+	fi
 	rm -rf /var/lib/clifr /var/lib/private/clifr
 fi

@@ -37,15 +37,22 @@ cp -a %{stage}/clifrd/. %{buildroot}/
 %post -n clifrd
 systemd-sysusers /usr/lib/sysusers.d/clifr.conf || :
 %systemd_post clifrd.service
+# An upgrade: the old package's postun restarts the service before systemd's
+# file trigger reads the new unit, so the new clifrd ran with the old
+# unit's capabilities.
+[ $1 -lt 2 ] || systemctl daemon-reload >/dev/null 2>&1 || :
 
 %preun -n clifrd
 %systemd_preun clifrd.service
 if [ $1 -eq 0 ]; then
+	# Nothing expires protected files without clifrd: leave them deletable.
+	/usr/sbin/clifrd unprotect >/dev/null 2>&1 || :
 	d=$(rpm -ql sos 2>/dev/null | sed -n 's|/__init__.py$||p' | grep 'sos/report/plugins$' | head -1)
 	[ -n "$d" ] && [ -L "$d/clifr.py" ] && rm -f "$d/clifr.py" || :
 fi
 
 %postun -n clifrd
+systemctl daemon-reload >/dev/null 2>&1 || : # a downgrade to 0.4.0 or older, without the above
 %systemd_postun_with_restart clifrd.service
 
 # The sos plugin lives in sos's own directory, whose path depends on the

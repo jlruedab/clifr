@@ -105,6 +105,11 @@ wait for the user's go-ahead.
   written and read back (`go test ./internal/duck -run RoundTrip -update` rewrites it).
 - `internal/pqstore/` — Parquet backend: flush windows, open-entity files, compaction, retention;
   renames made durable (`durable.go`), early flush (`early.go`), the previous run's end (`prevrun.go`),
+  file protection (`protect.go`, `--protect-files`, on by default (the user, 2026-12-13; `pqstore.Options.Protect` itself is off): FS_IOC_SETFLAGS +i on each finished file, open files and
+  seal.state included, +a on integrity logs, against an accidental rm -rf; every delete or replacement of a store file goes
+  through `removeFile`/`replaceDurable`, which clear the flag on EPERM, whatever the option; CAP_LINUX_IMMUTABLE is always in the
+  unit so that turning it off can clear them; without the option `Open` clears leftovers; `clifrd unprotect`, run by the packages'
+  removal; VM check bench/results/protect-20261213),
   the integrity log of every file written (`integrity.go`, `integrity/DAY.log`; `clifr verify --integrity`).
 - `internal/duck/` — loads a Parquet data directory into in-memory DuckDB with the v1 table names.
 - `internal/recorder/` — sampling loop, interval trackers, self-metrics, guard rails.
@@ -722,7 +727,7 @@ wait for the user's go-ahead.
   `sudo env PATH=$PATH HOME=$HOME go test -tags truth -count=1 -timeout 40m -v ./test/truth -scale small|full`
 - clifrd reads `/etc/clifr/clifrd.yml` (example: `deploy/clifrd.yml`; flags override it). The bench
   scripts and tests pass `--config /dev/null` so a machine's file cannot change results.
-- Quick manual run: `sudo ./clifrd --data-dir /tmp/d --interval 2s --flush-interval 30s --duration 1m`,
+- Quick manual run: `sudo ./clifrd --data-dir /tmp/d --protect-files=false --interval 2s --flush-interval 30s --duration 1m`,
   then `./clifr --data-dir /tmp/d --at "..." "ps aux"`
 - Machine notes: v2 milestones 6–9 ran on the current machine (bare metal,
   Intel Core Ultra 7 155H): 22 logical CPUs, 61 GB RAM,

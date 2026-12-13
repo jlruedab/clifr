@@ -4,6 +4,9 @@
 data_dir: /var/lib/clifr
 retention: 72h         # delete data older than this (0 = keep)
 max_size: 2G           # the oldest hours are deleted above this (0 = no cap)
+protect_files: true    # finished files are immutable, so an accidental rm -rf
+                       # leaves them (ext4, XFS, Btrfs); clifrd still expires
+                       # them itself; to delete them: clifrd unprotect
 log_level: info        # error, warn, info, debug
 
 intervals:

@@ -178,7 +178,11 @@ func readSealState(dir string) (sealState, int, error) {
 func writeSealState(dir string, s sealState, cur int) error {
 	p := sealStatePath(dir)
 	_, statErr := os.Stat(p)
-	f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE, 0o600)
+	var f *os.File
+	err := afterUnprotect(func() (err error) {
+		f, err = os.OpenFile(p, os.O_RDWR|os.O_CREATE, 0o600)
+		return err
+	}, p)
 	if err != nil {
 		return err
 	}
@@ -302,6 +306,7 @@ func (l *integrityLog) sealOpen(run int64) {
 		if err := writeSealState(l.dir, st, cur); err != nil {
 			l.logf("pqstore: seal: %v", err)
 		}
+		l.protect.set(sealStatePath(l.dir), flagImmutable)
 	}
 }
 
@@ -397,6 +402,7 @@ func (l *integrityLog) sealLocked(flag string) bool {
 	if err := writeSealState(l.dir, st, cur); err != nil {
 		l.logf("pqstore: seal: %v", err)
 	}
+	l.protect.set(sealStatePath(l.dir), flagImmutable)
 	if time.Since(l.anchorAt) >= anchorEvery {
 		l.anchorAt = time.Now()
 		l.infof("seal anchor %s (where the journal is copied to another machine, clifr verify --seal-anchor checks that the recording still reaches it)", r.anchor())

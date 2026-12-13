@@ -56,11 +56,13 @@ IOSchedulingClass=idle
 #   CAP_BPF CAP_PERFMON  load and attach the eBPF programs (kernel 5.8+)
 #   CAP_SYS_RESOURCE     raise RLIMIT_MEMLOCK for BPF maps (kernels before 5.11)
 #   CAP_SYSLOG           read the kernel log, /dev/kmsg (with kernel.dmesg_restrict=1)
+#   CAP_LINUX_IMMUTABLE  protect_files: make its own finished files immutable, and
+#                        delete those again (needed also after turning it off)
 # Kernels before 5.8 (e.g. RHEL 8) have no CAP_BPF/CAP_PERFMON and need
 # CAP_SYS_ADMIN for eBPF; add it there, or the recorder falls back to the
 # proc connector. sock_diag needs no capability. Keep the host network
 # namespace: the recorder must see the host's sockets.
-CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYSLOG
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYSLOG CAP_LINUX_IMMUTABLE
 AmbientCapabilities=
 NoNewPrivileges=yes
 

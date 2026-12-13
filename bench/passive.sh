@@ -117,7 +117,7 @@ start() {
     systemd-run --quiet --unit=$REC --description="clifr recorder (passive benchmark)" \
         "${props[@]}" -p "ReadWritePaths=$OUT" \
         -p StandardOutput=append:"$OUT/recorder.log" -p StandardError=append:"$OUT/recorder.log" \
-        "$BIN/clifrd" --config /dev/null --data-dir "$OUT/data" --interval "$INTERVAL" --fd-interval "$FD_INTERVAL" \
+        "$BIN/clifrd" --config /dev/null --protect-files=false --data-dir "$OUT/data" --interval "$INTERVAL" --fd-interval "$FD_INTERVAL" \
         --duration "$DURATION"
     local reccg
     reccg=$(systemctl show -p ControlGroup --value $REC)

@@ -703,6 +703,18 @@ Damaged:      none
 
 clifrd logs the SHA-256 of every data file it writes (`/var/lib/clifr/integrity/DAY.log`, removed by retention with the data). `verify --integrity` compares each file with it, and reads files without a logged checksum (older ones, bundles) page by page instead. It names each damaged file, its table and the times it covers, and exits with status 1. A file that still reads but whose checksum changed may give wrong values: move it out of the data directory.
 
+### Protecting the recording from an accidental `rm`
+
+An accidental `rm -rf` (a cleanup script with an empty variable, a wrong path) normally takes the recording with everything else, just when you want to know what happened. Since 0.5.0 it stays: clifrd marks each finished file immutable (as `chattr +i` does) and the integrity log append-only. The kernel refuses to delete, rename or change such a file, even for root: `rm` prints `Operation not permitted` and goes on. clifrd itself still merges and expires its files: it clears the mark just before.
+
+Tested by running `sudo rm -rf --no-preserve-root /` on Debian 13 (ext4) and AlmaLinux 10 (XFS): the root file systems, read from another machine afterwards, held no files but the recording's. Every one passed `clifr verify --integrity`, and `clifr execsnoop` showed the `rm`, its `sudo` and the user. clifrd went on recording after the programs on disk were gone. To read such a recording, boot a rescue system or attach the disk to another machine, and give clifr the directory: `clifr --data-dir /mnt/var/lib/clifr info`.
+
+- **What it does not cover:** what clifrd has not written yet (at most `flush`, 5 minutes), if the machine stops before the next write. It is against accidents, not against an intruder: root can clear the marks. Nor does it help when the disk fails or is formatted.
+- **File systems:** it needs one with immutable files: ext4, XFS and Btrfs have them, NFS does not. `sudo clifrd doctor` says whether it is possible; if it is not, clifrd logs it and records without it.
+- **Deleting files yourself:** stop clifrd and run `sudo clifrd unprotect` (`sudo chattr -i FILE` for one file). Removing the clifrd package clears the marks too.
+- **Turning it off:** set `protect_files: false` in `/etc/clifr/clifrd.yml` and restart clifrd; it clears the marks at start.
+- **Going back to a clifrd older than 0.5.0:** it cannot delete marked files, so the recording would grow past its limits, and it refuses a `clifrd.yml` with the `protect_files` setting. First run `sudo systemctl stop clifrd && sudo clifrd unprotect`, then install the older version, delete the `protect_files` line if your `clifrd.yml` still has it, and start clifrd (`sudo systemctl start clifrd`).
+
 ### Sealing: showing that a recording was not altered
 
 The checksums above catch damage, not tampering: anyone with root can change a data file and its logged checksum. *Sealing* (off until you set it up) closes that gap for everything written before an intruder got in. After every flush (5 minutes) clifrd seals the integrity log with a key that it then replaces by the next one and overwrites; nobody can work back from a later key to an earlier one. Someone who becomes root at 14:00 can therefore change, delete or reorder nothing written before about 13:55 without `clifr verify --integrity --seal-key KEY` saying so. They can still stop clifrd, change what it records from then on, or delete the whole recording: sealing proves the recording was not changed after it was written, not that the host was clean when it was written.
@@ -1992,11 +2004,13 @@ Sizes take K, M or G (powers of 1024), durations s, m or h. Unknown settings are
 data_dir: /var/lib/clifr
 retention: 72h         # delete data older than this (0 = keep)
 max_size: 2G           # the oldest hours are deleted above this (0 = no cap)
+protect_files: true    # an accidental rm -rf leaves the finished files
 log_level: info        # error, warn, info, debug
 ```
 
 - **`data_dir`**: where the recording is kept. The service's sandbox allows writing only to `/var/lib/clifr` (`StateDirectory=clifr`, `ProtectSystem=strict`). To put the recording elsewhere, mount a file system on `/var/lib/clifr`, or also add `ReadWritePaths=` in a drop-in (below).
 - **`retention`** and **`max_size`**: whichever is reached first applies. Data is deleted in whole hours, oldest first. At about 20 MB per day on a desktop the 72 h limit applies; on a busy server (about 180 MB per hour) the 2 GB cap does, after about 11 hours. `clifr info` prints the data kept per day; choose `max_size` as that figure times the days you want to keep.
+- **`protect_files`**: makes finished files immutable, so an accidental `rm -rf` leaves them; `false` turns it off ([Protecting the recording](#protecting-the-recording-from-an-accidental-rm)).
 - **`log_level`**: what goes to the journal. `debug` is verbose, for a short investigation.
 
 ```yaml
@@ -2070,7 +2084,7 @@ redact:
 Test a pattern before deploying it, by running a short recording in a scratch directory:
 
 ```sh
-sudo clifrd --data-dir /tmp/rtest --redact '(?i)--token[= ](\S+)' --flush-interval 1m --duration 2m &
+sudo clifrd --data-dir /tmp/rtest --protect-files=false --redact '(?i)--token[= ](\S+)' --flush-interval 1m --duration 2m &
 sleep 5; sh -c 'sleep 30' --token=s3cret &
 # after clifrd stops:
 sudo clifr --data-dir /tmp/rtest --since "-3m" "life --name sleep"     # shows --token=***
@@ -2086,6 +2100,7 @@ Options on the command line override the file. `CLIFR_DATA_DIR` in the environme
 | `-D`, `--data-dir DIR` | `data_dir` | `/var/lib/clifr` | Where the recording is kept. |
 | `--retention DUR` | `retention` | `72h` | Delete data older than this (`0` = keep). |
 | `--max-size SIZE` | `max_size` | `2G` | Size cap; the oldest hours go first (`0` = none). |
+| `--protect-files` | `protect_files` | `true` | Make finished files immutable: an accidental `rm -rf` leaves them (`--protect-files=false`: off). |
 | `--interval DUR` | `intervals.process` | `30s` | Process samples. |
 | `--sys-interval DUR` | `intervals.system` | `10s` | System counters. |
 | `--fd-interval DUR` | `intervals.files` | `2m` | Open-file walks. |
@@ -2127,6 +2142,7 @@ Subcommands:
 | `clifrd --test-ebpf` | Loads the eBPF programs, triggers every event type, and reports which were seen (root; for testing a new kernel). |
 | `clifrd bundle [--last DUR \| --since T [--until T]] -o FILE` | Writes the recording, or a window of it, as one tar file for another machine (`-o -` for standard output). Safe while clifrd is recording. |
 | `clifrd seal-setup [--new]` | Starts [sealing](#sealing-showing-that-a-recording-was-not-altered) the recording: prints the verification key once (keep it off the host). `--new` starts a new chain when the key or its state file was lost. No restart needed. |
+| `clifrd unprotect` | Makes the files that `protect_files` protects deletable again. Deletes nothing. |
 
 ### The systemd unit
 
@@ -2137,7 +2153,7 @@ Subcommands:
 | `CPUWeight=10`, `Nice=10`, `IOSchedulingClass=idle` | | The workload gets the CPU and disk first whenever both want it. |
 | `CPUQuota=50%` | | Only stops a runaway recorder; its own budget keeps it near 2%. |
 | `MemoryMax=768M` | | Hard limit, about 1.5 times the most measured (502 MB with 100,000 connections). |
-| `CapabilityBoundingSet=` | `CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYSLOG` | Only what it needs: read other processes' fds, the proc connector, eBPF, the kernel log. |
+| `CapabilityBoundingSet=` | `CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYSLOG CAP_LINUX_IMMUTABLE` | Only what it needs: read other processes' fds, the proc connector, eBPF, the kernel log, `protect_files`. |
 | `ProtectSystem=strict`, `ProtectHome=read-only` | | Read-only everywhere except `/var/lib/clifr`. |
 | `RestrictAddressFamilies=AF_NETLINK AF_UNIX` | | No IP sockets: the recorder cannot send anything over the network. |
 | `SystemCallFilter=` | `@system-service bpf perf_event_open` | Only the system calls a service needs, plus the two for eBPF; anything else fails with `EPERM` (`SystemCallErrorNumber=EPERM`). |

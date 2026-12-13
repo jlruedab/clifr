@@ -64,7 +64,9 @@ type Options struct {
 	EarlyFlush time.Duration
 	Retention  time.Duration // 0 = keep everything
 	MaxBytes   int64         // 0 = no size cap
-	Logf       func(format string, args ...any)
+	// Protect makes finished files immutable (protect.go).
+	Protect bool
+	Logf    func(format string, args ...any)
 	// Infof logs at info level: the hourly seal anchor (seal.go). Nil: Logf.
 	Infof func(format string, args ...any)
 }
@@ -259,8 +261,9 @@ type Store struct {
 	noSpaceUntil    time.Time              // the disk was full: next flush try (diskfull.go)
 	diskFull        bool                   // the last flush failed for space
 	ilog            *integrityLog          // checksums of the files written (integrity.go)
-	textBytes       int64                  // command lines and paths written since the last flush (FlushBytes)
-	unknown         int                    // updates/closes for ids this run does not hold
+	protect         *protector
+	textBytes       int64 // command lines and paths written since the last flush (FlushBytes)
+	unknown         int   // updates/closes for ids this run does not hold
 
 	bytes atomic.Int64
 	busy  atomic.Bool // maintenance running
@@ -309,6 +312,9 @@ func Open(dir string, opt Options) (*Store, error) {
 	if opt.Infof != nil {
 		s.ilog.infof = opt.Infof
 	}
+	s.protect = &protector{logf: opt.Logf}
+	s.ilog.protect = s.protect
+	s.startProtect()
 	s.ilog.sealOpen(s.run)
 	s.ilog.sealLate() // before recover: what it logs is this run's
 	if err := s.recover(); err != nil {
@@ -752,7 +758,7 @@ func retentionReason(r time.Duration) string { return fmt.Sprintf("retention:%d"
 // removeData removes a data file (or a day's integrity log) the store wrote
 // and records the removal in the integrity log ("del REASON PATH").
 func (s *Store) removeData(p, reason string) error {
-	err := os.Remove(p)
+	err := removeFile(p)
 	if err == nil {
 		if lerr := s.ilog.removed(p, reason); lerr != nil {
 			s.opt.Logf("pqstore: integrity log: %v", lerr)
@@ -761,12 +767,13 @@ func (s *Store) removeData(p, reason string) error {
 	return err
 }
 
-// logFile records a file just written in the integrity log; a failure is
-// logged, not returned (the data is written).
+// logFile records a file just written in the integrity log (a failure is
+// logged, not returned: the data is written) and protects it.
 func (s *Store) logFile(p string) {
 	if err := s.ilog.record(p); err != nil {
 		s.opt.Logf("pqstore: integrity log: %v", err)
 	}
+	s.protect.set(p, flagImmutable)
 }
 
 // writeOpenConv rewrites the run's open file of a valBuf table; conv
@@ -890,7 +897,7 @@ func writeRows[T any](path string, fill func(*parquet.GenericWriter[T]) error, o
 		os.Remove(tmp)
 		return err
 	}
-	return RenameDurable(tmp, path)
+	return replaceDurable(tmp, path)
 }
 
 // freePath is dir/name.parquet, or dir/name-2.parquet, ... if taken.
@@ -976,7 +983,7 @@ func (s *Store) recover() error {
 		switch {
 		case err != nil || d.IsDir():
 		case strings.HasSuffix(p, ".tmp"):
-			os.Remove(p)
+			removeFile(p)
 		case strings.HasSuffix(p, stageSuffix):
 			final := strings.TrimSuffix(p, stageSuffix)
 			if _, err := os.Stat(final); err == nil {
@@ -1128,7 +1135,7 @@ func mergeKeep[T any](parts []string, out string, keep func(*T) bool) error {
 		os.Remove(tmp)
 		return err
 	}
-	return RenameDurable(tmp, out) // durable before compact deletes the parts
+	return replaceDurable(tmp, out) // durable before compact deletes the parts
 }
 
 func copyRows[T any](path string, w *groupWriter[T], buf []T) error {

@@ -114,6 +114,7 @@ point() {
         --interval "$INTERVAL" --fd-interval "$FD_INTERVAL" --cpu-budget 100% \
         --duration "${RECORD}s" >"$DIR/recorder.log" 2>&1 || status=recorder_failed
     rec_end=$(now_ms)
+    "$BIN/clifrd" unprotect --data-dir "$DIR/data" >/dev/null 2>&1 || true # immutable while recording, the default
     collect_db "$DIR"
     rm -rf "$DIR/data"
     sed -n '/^Sample duration/,/^  total/p' "$DIR/sosv-stats.txt" | sed 's/^/    /'

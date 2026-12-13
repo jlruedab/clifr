@@ -163,7 +163,7 @@ func TestGroundTruth(t *testing.T) {
 
 	// CLIFR_TEST_RECORDER_ARGS (space-separated) runs the recorder in another
 	// mode, e.g. "--events proc_connector".
-	recArgs := append([]string{"--config", "/dev/null", "--data-dir", e.data}, sc.recorder...)
+	recArgs := append([]string{"--config", "/dev/null", "--protect-files=false", "--data-dir", e.data}, sc.recorder...)
 	recArgs = append(recArgs, strings.Fields(os.Getenv("CLIFR_TEST_RECORDER_ARGS"))...)
 	rec := exec.Command(filepath.Join(dir, "clifrd"), recArgs...)
 	recLog, _ := os.Create(filepath.Join(dir, "recorder.log"))

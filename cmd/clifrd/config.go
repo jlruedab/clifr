@@ -47,6 +47,7 @@ type fileConfig struct {
 		Files         scalar `yaml:"files"`
 		ProcessIO     scalar `yaml:"process_io"`
 	} `yaml:"collectors"`
+	ProtectFiles scalar `yaml:"protect_files"`
 	CPUBudget    scalar `yaml:"cpu_budget"`
 	GCHeapTarget scalar `yaml:"gc_heap_target"`
 	MaxCmdline   scalar `yaml:"max_cmdline"`
@@ -107,7 +108,7 @@ func applyConfig(fset *flag.FlagSet, path string, named bool) error {
 		flag string
 		v    scalar
 	}{
-		{"data-dir", c.DataDir}, {"retention", c.Retention}, {"max-size", c.MaxSize}, {"log-level", c.LogLevel},
+		{"data-dir", c.DataDir}, {"retention", c.Retention}, {"max-size", c.MaxSize}, {"log-level", c.LogLevel}, {"protect-files", c.ProtectFiles},
 		{"interval", c.Intervals.Process}, {"sys-interval", c.Intervals.System}, {"fd-interval", c.Intervals.Files},
 		{"keyframe-interval", c.Intervals.Keyframe}, {"flush-interval", c.Intervals.Flush}, {"early-flush", c.Intervals.Early},
 		{"events", c.Collectors.ProcessEvents}, {"tcp", c.Collectors.TCP}, {"fd-mode", c.Collectors.Files}, {"proc-io", c.Collectors.ProcessIO},

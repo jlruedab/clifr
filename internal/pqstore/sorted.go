@@ -158,7 +158,7 @@ func kmergeFile(parts []string, out string, durable bool) (err error) {
 	if !durable {
 		return nil
 	}
-	return RenameDurable(tmp, out) // durable before compact deletes the parts
+	return replaceDurable(tmp, out) // durable before compact deletes the parts
 }
 
 // mergeSrc is one part being merged: its reader and the rows read ahead.

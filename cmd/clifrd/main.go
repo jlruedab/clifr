@@ -54,6 +54,9 @@ func run(args []string) error {
 	if len(args) > 0 && args[0] == "seal-setup" {
 		return sealSetupCmd(args[1:])
 	}
+	if len(args) > 0 && args[0] == "unprotect" {
+		return unprotectCmd(args[1:])
+	}
 	doDoctor := len(args) > 0 && args[0] == "doctor"
 	if doDoctor {
 		args = args[1:]
@@ -66,7 +69,8 @@ func run(args []string) error {
 			"  clifrd bundle [OPTIONS]   write the recording, or a window of it, as one file (clifrd bundle --help)\n"+
 			"  clifrd token new|list|revoke   access tokens for --serve (clifrd token --help)\n"+
 			"  clifrd seal-setup [--new]   seal the integrity log; prints the verification key once\n"+
-			"                            (clifrd seal-setup --help)\n\nOptions:\n")
+			"                            (clifrd seal-setup --help)\n"+
+			"  clifrd unprotect          make the files --protect-files protects deletable again\n\nOptions:\n")
 		fs.PrintDefaults()
 	}
 	c := recorder.Config{Version: version()}
@@ -98,6 +102,7 @@ func run(args []string) error {
 	fs.IntVar(&c.Budget.Connections, "event-budget-connections", d.Connections, "event budget: new TCP connections a second recorded; above it only counted, in an events_shed guard event (0 = no limit)")
 	fs.IntVar(&c.Budget.Retransmits, "event-budget-retransmits", d.Retransmits, "event budget: TCP retransmits (and tail loss probes) a second recorded, for tcpretrans; above it only counted, in an events_shed guard event (0 = no limit)")
 	fs.DurationVar(&c.Parquet.Retention, "retention", 72*time.Hour, "delete Parquet data older than this (0 = keep)")
+	fs.BoolVar(&c.Parquet.Protect, "protect-files", true, "make the recording's finished files immutable (chattr +i), so an accidental rm -rf leaves them; clifrd itself still compacts and expires them; clifrd unprotect undoes it (ext4, XFS, Btrfs)")
 	fs.StringVar(&c.Events, "events", "auto", "process events: auto (eBPF, else the proc connector), ebpf, proc_connector or none")
 	fs.StringVar(&c.FDMode, "fd-mode", "held", "open files: held (fds held across two walks, and deleted files) or all (v1: every fd)")
 	fs.IntVar(&c.MaxFilesPerProcess, "max-files-per-process", 131072, "open files tracked per process: a process holding more is not tracked (a guard event names it; TCP connections and owners come from events and stay; 0 = no limit)")

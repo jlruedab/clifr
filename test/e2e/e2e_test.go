@@ -138,7 +138,7 @@ func TestIncident(t *testing.T) {
 	// Background load and the recorder.
 	load := start(t, exec.Command(filepath.Join(dir, "load"), "--profile", "light"), "READY")
 	defer stop(load)
-	rec := exec.Command(filepath.Join(dir, "clifrd"), recorderArgs("--config", "/dev/null", "--data-dir", data, "--interval", "2s", "--fd-interval", "10s",
+	rec := exec.Command(filepath.Join(dir, "clifrd"), recorderArgs("--config", "/dev/null", "--protect-files=false", "--data-dir", data, "--interval", "2s", "--fd-interval", "10s",
 		"--redact", `e2e-secret=(\S+)`)...)
 	recLog, _ := os.Create(filepath.Join(dir, "recorder.log"))
 	rec.Stdout, rec.Stderr = recLog, recLog
@@ -371,7 +371,7 @@ func TestRestart(t *testing.T) {
 
 	var mids []time.Time
 	for run := 1; run <= 2; run++ {
-		rec := exec.Command(filepath.Join(dir, "clifrd"), recorderArgs("--config", "/dev/null", "--data-dir", data,
+		rec := exec.Command(filepath.Join(dir, "clifrd"), recorderArgs("--config", "/dev/null", "--protect-files=false", "--data-dir", data,
 			"--interval", "2s", "--fd-interval", "4s")...)
 		recLog, _ := os.Create(filepath.Join(dir, fmt.Sprintf("recorder-%d.log", run)))
 		rec.Stdout, rec.Stderr = recLog, recLog

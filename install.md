@@ -155,7 +155,7 @@ Notes for these distributions:
 
   ```ini
   [Service]
-  CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYSLOG
+  CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYSLOG CAP_LINUX_IMMUTABLE
   ```
 
   then `sudo systemctl restart clifrd`.
@@ -190,7 +190,7 @@ To try the recorder for a few minutes without installing anything:
 
 ```sh
 D=$(sudo mktemp -d)   # a directory only root can write
-sudo ./clifrd --data-dir "$D" --interval 5s --flush-interval 1m --duration 10m
+sudo ./clifrd --data-dir "$D" --protect-files=false --interval 5s --flush-interval 1m --duration 10m
 # in another terminal (D=... the same directory), after the first flush (1 minute here):
 sudo ./clifr --data-dir "$D" info
 sudo ./clifr --data-dir "$D" --at "-90s" "ps aux"
@@ -304,6 +304,8 @@ A restart starts a new *run*. Nothing is lost except what was not flushed yet; c
 ## 7. Upgrading
 
 Install the newer packages the same way (`apt install ./...deb` or `dnf upgrade ./...rpm`). The service is restarted by the package. Recordings made by older versions stay readable by the newer `clifr`; a recording made by a *newer* clifrd than the `clifr` reading it is refused with a message to upgrade clifr. `/etc/clifr/clifrd.yml` is kept if you changed it (on Debian, dpkg asks when the packaged default changed too; on RPM, the new default is saved as `clifrd.yml.rpmnew`).
+
+**From 0.4.0 or older to 0.5.0:** clifrd now makes its finished files immutable, so an accidental `rm -rf` leaves the recording ([user guide](userguide.md#protecting-the-recording-from-an-accidental-rm)). This is on without any change to `clifrd.yml`; `protect_files: false` turns it off. To delete files in `/var/lib/clifr` yourself, or to go back to an older version, stop clifrd and run `sudo clifrd unprotect` first.
 
 ## 8. Uninstalling
 

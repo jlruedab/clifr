@@ -17,7 +17,7 @@ mkdir -p "$OUT"
 QID=$(ipcmk -Q | awk '{print $NF}')
 MID=$(ipcmk -M 65536 | awk '{print $NF}')
 SID=$(ipcmk -S 3 | awk '{print $NF}')
-"$CLIFRD" --config /dev/null --data-dir "$OUT/rec" --interval 5s --sys-interval 5s --flush-interval 30s --duration 90s >"$OUT/clifrd.log" 2>&1 &
+"$CLIFRD" --config /dev/null --protect-files=false --data-dir "$OUT/rec" --interval 5s --sys-interval 5s --flush-interval 30s --duration 90s >"$OUT/clifrd.log" 2>&1 &
 CPID=$!
 sleep 75 # the sysctl limits are read once a minute
 sed "s/QID/$QID/; s/MID/$MID/; s/SID/$SID/" "$CMDS" >"$OUT/cmds"

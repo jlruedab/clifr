@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"clifr/internal/bpfproc"
 	"clifr/internal/bpftcp"
 	"clifr/internal/cnproc"
+	"clifr/internal/pqstore"
 	"clifr/internal/procfs"
 	"clifr/internal/sockdiag"
 )
@@ -21,7 +23,7 @@ import (
 var caps = []struct {
 	bit  uint
 	name string
-}{{2, "CAP_DAC_READ_SEARCH"}, {12, "CAP_NET_ADMIN"}, {19, "CAP_SYS_PTRACE"}, {21, "CAP_SYS_ADMIN"},
+}{{2, "CAP_DAC_READ_SEARCH"}, {9, "CAP_LINUX_IMMUTABLE"}, {12, "CAP_NET_ADMIN"}, {19, "CAP_SYS_PTRACE"}, {21, "CAP_SYS_ADMIN"},
 	{24, "CAP_SYS_RESOURCE"}, {38, "CAP_PERFMON"}, {39, "CAP_BPF"}}
 
 // doctor checks what this system supports without recording anything: the
@@ -48,7 +50,7 @@ func doctor(dataDir, configPath string) error {
 	for _, c := range caps {
 		if eff&(1<<c.bit) != 0 {
 			have = append(have, c.name)
-		} else if c.name != "CAP_SYS_ADMIN" {
+		} else if c.name != "CAP_SYS_ADMIN" && c.name != "CAP_LINUX_IMMUTABLE" { // protect-files has its own line
 			missing = append(missing, c.name)
 		}
 	}
@@ -116,6 +118,11 @@ func doctor(dataDir, configPath string) error {
 	}
 	d, ok := dataDirState(dataDir)
 	line("data directory", d, ok)
+	if err := protectState(dataDir); err != nil {
+		line("protect-files", "not possible: "+err.Error(), false)
+	} else {
+		line("protect-files", "possible: an accidental rm -rf leaves the recording (protect_files)", true)
+	}
 
 	level := "full: process and TCP events from eBPF, samples, fd walks, keyframes"
 	switch {
@@ -131,6 +138,15 @@ func doctor(dataDir, configPath string) error {
 		return fmt.Errorf("cannot read /proc: %w", err)
 	}
 	return nil
+}
+
+// protectState tries --protect-files on the data directory, or on its
+// parent when it does not exist yet.
+func protectState(dir string) error {
+	if _, err := os.Stat(dir); err != nil {
+		dir = filepath.Dir(dir)
+	}
+	return pqstore.CanProtect(dir)
 }
 
 func dataDirState(dir string) (string, bool) {
