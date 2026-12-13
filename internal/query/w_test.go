@@ -55,6 +55,11 @@ func readWCapture(t *testing.T, path string) wCapture {
 				mi, _ := strconv.ParseInt(f[4], 16, 64)
 				c.s.TTY[f[0]] = TTYInfo{AtimeMS: at * 1000, Mode: int(mode), TTYNr: int(mi&0xff | maj<<8 | (mi&^0xff)<<12)}
 			}
+		case "TTYLINES":
+			for _, l := range strings.Split(strings.TrimRight(body, "\n"), "\n") {
+				name, ti := parseTTYLine(l)
+				c.s.TTY[name] = ti
+			}
 		case "LOGIND":
 			c.s.HaveLogind, c.s.HaveUtmp, c.s.Source = true, false, "logind"
 			for _, l := range strings.Split(strings.TrimRight(body, "\n"), "\n") {
@@ -188,5 +193,43 @@ func TestW404(t *testing.T) {
 	}
 	if n := c.s.UserCount(false); n != 2 {
 		t.Errorf("users %d, want 2 (uptime's)", n)
+	}
+}
+
+// TestW404RHEL10: AlmaLinux 10's procps 4.0.4 (no Debian patches): ssh
+// sessions have no terminal; their IDLE is /dev's, WHAT their leader.
+func TestW404RHEL10(t *testing.T) {
+	saved, savedUsers := time.Local, recordedUsers
+	defer func() { time.Local, recordedUsers = saved, savedUsers }()
+	time.Local = time.UTC
+	recordedUsers = map[int]string{0: "root", 1000: "tester"}
+	st := Styles["rhel-10"]
+	c := readWCapture(t, "testdata/who/w-4.0.4-rhel10.txt")
+	if len(c.cases) != 12 || len(c.s.Logind) != 5 {
+		t.Fatalf("%d cases, %d sessions", len(c.cases), len(c.s.Logind))
+	}
+	for _, cs := range c.cases {
+		o := wOptsOf(cs[0])
+		o.NoFromDefault, o.LogindTTY = st.WNoFrom, st.WLogindTTY
+		rep := &WReport{Now: c.now * 1000, Lines: wLines(c.s, c.procs, c.now*1000, st.Procps3, o)}
+		var b bytes.Buffer
+		PrintW(&b, rep, o)
+		got, want := b.String(), cs[1]
+		if !o.NoHeader {
+			_, got, _ = strings.Cut(got, "\n")
+			_, want, _ = strings.Cut(want, "\n")
+		}
+		if got != want {
+			t.Errorf("w %s:\n got:\n%s\nwant:\n%s", cs[0], got, want)
+		}
+	}
+	if n := c.s.UserCount(st.Procps3); n != 4 {
+		t.Errorf("users %d, want 4 (uptime's)", n)
+	}
+	delete(c.s.TTY, devItself) // an older recording: no IDLE, not a wrong one
+	for _, l := range wLines(c.s, c.procs, c.now*1000, false, WOptions{LogindTTY: true}) {
+		if l.TTY == "" && l.IdleS != -1 {
+			t.Errorf("without /dev's atime: IDLE %d", l.IdleS)
+		}
 	}
 }

@@ -208,3 +208,27 @@ func TestGuessedPtys(t *testing.T) {
 		}
 	}
 }
+
+// TestDevAtime: /dev's own access time is recorded as "." while a user's
+// session has no terminal.
+func TestDevAtime(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		want bool
+	}{
+		{"ID=1\tCLASS=user\tSERVICE=sshd", true},
+		{"ID=1\tCLASS=user\tTTY=pts/0", false},
+		{"ID=1\tCLASS=manager\tSERVICE=systemd-user", false},
+	} {
+		if got := noTTYSession(map[string]string{"1": c.line}); got != c.want {
+			t.Errorf("%q: %v", c.line, got)
+		}
+	}
+	old := devDir
+	devDir = t.TempDir()
+	defer func() { devDir = old }()
+	os.WriteFile(filepath.Join(devDir, "file"), nil, 0o600)
+	if got := readTTYAtimes([]string{"file", devItself}); len(got) != 1 || got[0].Key != "." {
+		t.Errorf("%v: want only /dev itself", got)
+	}
+}

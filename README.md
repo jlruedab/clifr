@@ -993,8 +993,11 @@ chooses one; a line on stderr says when a style other than current is used.
   from the terminal at T; a user record whose process was gone at T is left
   out, as who does. `w [-hsfoiup] [USER]`: procps 3.3 (RHEL 8/9, Ubuntu
   22.04: utmp, processes in pid order; RHEL 9's build has no FROM column
-  unless `-f`) or Debian/Ubuntu's patched 4.0.4 (logind's user sessions,
-  processes in start order); JCPU, PCPU and WHAT from the processes alive
+  unless `-f`), Debian/Ubuntu's patched 4.0.4 (logind's user sessions,
+  processes in start order) or RHEL 10's 4.0.4 (logind's too, no FROM
+  column unless `-f`; an ssh session has no terminal there, and its IDLE is
+  the time since the last access to /dev, which clifrd records since
+  2026-12-13: blank in older recordings, a header says so); JCPU, PCPU and WHAT from the processes alive
   at T with their CPU time at the last process sample. `last [-FRaiw] [-n
   N] [USER|TTY|reboot...]`: util-linux's last, which reads wtmp; clifr has
   no wtmp and writes its records from the utmp history (a login when a user

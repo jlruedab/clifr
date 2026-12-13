@@ -18,7 +18,7 @@ func wTool() *tool {
 			{short: 'h', long: "no-header", help: "no uptime line and no column headings"},
 			{short: 'u', long: "no-current", help: "ignore the user when choosing the process shown (WHAT)"},
 			{short: 's', long: "short", help: "short format: no LOGIN@, JCPU and PCPU"},
-			{short: 'f', long: "from", help: "toggle the FROM column (shown by default, except RHEL 9's w)"},
+			{short: 'f', long: "from", help: "toggle the FROM column (shown by default, except RHEL 9's and 10's w)"},
 			{short: 'o', long: "old-style", help: "old style output (blank for under a minute)"},
 			{short: 'i', long: "ip-addr", help: "the recorded IP address instead of the host name"},
 			{short: 'p', long: "pids", help: "the login and shown processes' PIDs (procps 4)"},
@@ -27,7 +27,9 @@ func wTool() *tool {
 		notes: []string{
 			"The login sessions at T (recorded since 2026-11-20) as the recorded host's procps w lists them:",
 			"3.3 (RHEL 8/9, Ubuntu 22.04) reads utmp; Debian/Ubuntu's 4.0.4 reads logind's user sessions,",
-			"else utmp. The uptime line as clifr uptime prints it, with the users counted the same way.",
+			"else utmp; RHEL 10's 4.0.4 does too, but knows only the terminals logind knows: an ssh session has",
+			"none, its IDLE is then the time since the last access to /dev, and WHAT its login process.",
+			"The uptime line as clifr uptime prints it, with the users counted the same way.",
 			"IDLE is the time since the terminal's last access (read at system samples, 10 s). JCPU (all",
 			"processes on the terminal), PCPU and WHAT (the user's newest foreground process there, else the",
 			"login process) come from the processes alive at T with their CPU time at the last process",
@@ -55,7 +57,8 @@ func wTool() *tool {
 			return func() error {
 				t := c.w.At
 				procps3 := query.Procps3(c.db, t)
-				o.NoFromDefault = query.StyleAt(c.db, t).WNoFrom
+				st := query.StyleAt(c.db, t)
+				o.NoFromDefault, o.LogindTTY = st.WNoFrom, st.WLogindTTY
 				if procps3 && o.PIDs {
 					return errors.New("w: -p is procps 4's (the recorded host has procps 3.3)")
 				}
@@ -64,6 +67,9 @@ func wTool() *tool {
 					return fmt.Errorf("w: %w", err)
 				}
 				c.header("w at %s: sessions as recorded, processes at the sample of %s", query.FormatMS(t), query.FormatMS(rep.Uptime.TS))
+				if rep.NoDevAtime {
+					c.header("w: IDLE of sessions without a terminal is not recorded here (clifrd before 0.5.0)")
+				}
 				return c.emit(rep.Lines, func(int) rowMeta { return rowMeta{TS: t, Sampled: []string{"jcpu_ticks", "pcpu_ticks", "idle_s"}} },
 					func(w io.Writer) { query.PrintW(w, rep, o) })
 			}, nil

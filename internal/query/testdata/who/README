@@ -26,6 +26,11 @@ machinectl login (pts/2) and the GNOME session (tty2), then the process, termina
 session state it read (w4cap: the same dump as wrun.sh plus /run/systemd/sessions as clifrd's
 "logind" lines), trimmed to the sessions' processes and leaders, the user renamed testusr.
 
+w-4.0.4-rhel10.txt: AlmaLinux 10.3's w (procps-ng 4.0.4-13.el10, without Debian's patches) in a VM,
+2026-12-13: a login on tty3, an ssh session with a pty and two without; then the processes and the
+"ttyatime" and "logind" lines clifrd had recorded ("." is /dev itself: the IDLE of the sessions
+logind knows no terminal for).
+
 last-2.32.1.txt, last-2.37.4.txt, last-2.37.2.txt: util-linux last in rockylinux:8, rockylinux:9 and
 ubuntu:22.04 containers, from lastrun.sh: a wtmp written by wtmpgen.go.txt (three boots: the first
 crashed, the second shut down, the third running; logins ended by a logout, a crash, a shutdown,

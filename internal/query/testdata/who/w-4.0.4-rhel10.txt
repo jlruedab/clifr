@@ -1,0 +1,104 @@
+NOW 1797151550
+w from procps-ng 4.0.4
+=== 
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY        LOGIN@   IDLE   JCPU   PCPU WHAT
+tester   tty3      08:45    1:01   0.54s   ?    sleep 300
+tester             08:45   60.00s  0.00s  0.01s sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+=== -f
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT
+tester   tty3     -                08:45    1:01   0.54s   ?    sleep 300
+tester            192.168.122.1    08:45   60.00s  0.00s  0.01s sshd-session: tester [priv]
+tester            192.168.122.1    08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+tester            192.168.122.1    08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+=== -h
+tester   tty3      08:45    1:01   0.54s   ?    sleep 300
+tester             08:45   60.00s  0.00s  0.01s sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+=== -s
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY         IDLE WHAT
+tester   tty3       1:01  sleep 300
+tester             60.00s sshd-session: tester [priv]
+tester             60.00s sshd-session: tester [priv]
+tester             60.00s sshd-session: tester [priv]
+=== -i
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT
+tester   tty3     -                08:45    1:01   0.54s   ?    sleep 300
+tester            192.168.122.1    08:45   60.00s  0.00s  0.01s sshd-session: tester [priv]
+tester            192.168.122.1    08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+tester            192.168.122.1    08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+=== -o
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY        LOGIN@   IDLE   JCPU   PCPU WHAT
+tester   tty3      08:45    1:01m          ?    sleep 300
+tester             08:45                        sshd-session: tester [priv]
+tester             08:45                   ?    sshd-session: tester [priv]
+tester             08:45                   ?    sshd-session: tester [priv]
+=== -p
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY        LOGIN@   IDLE   JCPU   PCPU WHAT
+tester   tty3      08:45    1:01   0.54s   ?    1434/1454 sleep 300
+tester             08:45   60.00s  0.00s  0.01s 1400/1400 sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    1343/1343 sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    1344/1344 sshd-session: tester [priv]
+=== -u
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY        LOGIN@   IDLE   JCPU   PCPU WHAT
+tester   tty3      08:45    1:01   0.54s   ?    sleep 300
+tester             08:45   60.00s  0.00s  0.01s sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+=== -us
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY         IDLE WHAT
+tester   tty3       1:01  sleep 300
+tester             60.00s sshd-session: tester [priv]
+tester             60.00s sshd-session: tester [priv]
+tester             60.00s sshd-session: tester [priv]
+=== tester
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY        LOGIN@   IDLE   JCPU   PCPU WHAT
+tester   tty3      08:45    1:01   0.54s   ?    sleep 300
+tester             08:45   60.00s  0.00s  0.01s sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+tester             08:45   60.00s  0.00s   ?    sshd-session: tester [priv]
+=== root
+ 08:45:50 up 1 min,  4 users,  load average: 0.06, 0.03, 0.01
+USER     TTY        LOGIN@   IDLE   JCPU   PCPU WHAT
+=== -hop
+tester   tty3      08:45    1:01m          ?    1434/1454 sleep 300
+tester             08:45                        1400/1400 sshd-session: tester [priv]
+tester             08:45                   ?    1343/1343 sshd-session: tester [priv]
+tester             08:45                   ?    1344/1344 sshd-session: tester [priv]
+=== PROCS
+1	0	0	1	-1	0	0	1797151485739	112	S	systemd|/usr/lib/systemd/systemd --switched-root --system --deserialize=51
+1168	1	1025	1168	1168	0	0	1797151491529	0	S	agetty|/sbin/agetty -o -- \u --noreset --noclear - linux
+1169	1	1088	1169	1169	0	0	1797151491529	0	S	agetty|/sbin/agetty -o -- \u --noreset --noclear --keep-baud 115200,57600,38400,9600 - vt220
+1273	1	0	1273	-1	1000	1000	1797151508079	4	S	systemd|/usr/lib/systemd/systemd --user
+1275	1273	0	1273	-1	1000	1000	1797151508099	0	S	(sd-pam)|(sd-pam)
+1343	1163	0	1343	-1	0	0	1797151508689	0	S	sshd-session|sshd-session: tester [priv]
+1344	1163	0	1344	-1	0	0	1797151508689	0	S	sshd-session|sshd-session: tester [priv]
+1349	1344	0	1344	-1	1000	1000	1797151508849	0	S	sshd-session|sshd-session: tester@pts/0
+1350	1343	0	1343	-1	1000	1000	1797151508849	0	S	sshd-session|sshd-session: tester@notty
+1352	1349	34816	1352	1352	1000	1000	1797151508889	0	S	sleep|sleep 130
+1400	1163	0	1400	-1	0	0	1797151510689	1	S	sshd-session|sshd-session: tester [priv]
+1403	1400	0	1400	-1	1000	1000	1797151510859	0	S	sshd-session|sshd-session: tester@notty
+1434	1	1027	1434	1434	1000	1000	1797151516409	54	S	bash|/bin/bash -c i=0; while [ $i -lt 300000 ]; do i=$((i+1)); done; sleep 300; :
+1442	1434	1027	1434	1434	1000	1000	1797151516419	0	S	(sd-pam)|(sd-pam)
+1454	1434	1027	1434	1434	1000	1000	1797151516969	0	S	sleep|sleep 300
+=== TTYLINES
+pts/0	1797151508895	620	34816	1000	1797151508895404
+tty3	1797151489091	620	1027	1000	1797151516423467
+.	1797151490482	755	0	0	1797151490115000
+=== LOGIND
+ID=10	UID=1000	USER=tester	ACTIVE=0	IS_DISPLAY=0	STATE=online	REMOTE=0	TYPE=tty	CLASS=user	SCOPE=session-10.scope	SEAT=seat0	TTY=tty3	SERVICE=login	VTNR=3	LEADER=1434	REALTIME=1797151516427017	MONOTONIC=30717647
+ID=9	UID=1000	USER=tester	ACTIVE=1	IS_DISPLAY=0	STATE=active	REMOTE=1	TYPE=tty	CLASS=user	SCOPE=session-9.scope	REMOTE_HOST=192.168.122.1	SERVICE=sshd	LEADER=1400	REALTIME=1797151510858200	MONOTONIC=25148830
+ID=8	UID=1000	USER=tester	ACTIVE=1	IS_DISPLAY=0	STATE=active	REMOTE=1	TYPE=tty	CLASS=user	SCOPE=session-8.scope	REMOTE_HOST=192.168.122.1	SERVICE=sshd	LEADER=1343	REALTIME=1797151508851588	MONOTONIC=23142218
+ID=7	UID=1000	USER=tester	ACTIVE=1	IS_DISPLAY=1	STATE=active	REMOTE=1	TYPE=tty	CLASS=user	SCOPE=session-7.scope	REMOTE_HOST=192.168.122.1	SERVICE=sshd	LEADER=1344	REALTIME=1797151508841906	MONOTONIC=23132537
+ID=5	UID=1000	USER=tester	ACTIVE=1	IS_DISPLAY=0	STATE=active	REMOTE=0	TYPE=unspecified	CLASS=manager	SERVICE=systemd-user	LEADER=1273	REALTIME=1797151508100408	MONOTONIC=22391038

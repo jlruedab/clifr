@@ -37,7 +37,8 @@ import (
 //     (w). Where there is no utmp and logind knows no terminal for a tty
 //     session (ssh), GNU who (Debian 13) guesses it from the owner and ctime
 //     of the devices in /dev/pts: those it can choose are recorded too, with
-//     "pts/ptmx" to say that they were looked for.
+//     "pts/ptmx" to say that they were looked for. "." is /dev itself, whose
+//     age is the IDLE RHEL 10's w prints for a session without a terminal.
 //
 // All are read at every system sample and, through inotify, 200 ms after a
 // change of utmp or logind's sessions, so a login or logout is recorded
@@ -262,13 +263,26 @@ func guessedPtys(logind map[string]string) []string {
 	return out
 }
 
+// devItself names /dev in the "ttyatime" lines (no terminal has this name).
+const devItself = "."
+
+// noTTYSession is whether logind has a user's session without a terminal.
+func noTTYSession(logind map[string]string) bool {
+	for _, l := range logind {
+		if strings.Contains(l, "\tCLASS=user") && !strings.Contains(l, "\tTTY=") {
+			return true
+		}
+	}
+	return false
+}
+
 // readTTYAtimes stats each terminal device: its last access (IDLE) and
-// mode. Terminals that are not devices (":0", gone) are left out.
+// mode; devItself: /dev. Terminals that are not devices (":0", gone) are left out.
 func readTTYAtimes(ttys []string) []procfs.SnapLine {
 	out := make([]procfs.SnapLine, 0, len(ttys))
 	for _, t := range ttys {
 		var st unix.Stat_t
-		if err := unix.Stat(filepath.Join(devDir, t), &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFCHR {
+		if err := unix.Stat(filepath.Join(devDir, t), &st); err != nil || t != devItself && st.Mode&unix.S_IFMT != unix.S_IFCHR {
 			continue
 		}
 		atime := st.Atim.Sec*1000 + st.Atim.Nsec/1e6
@@ -308,6 +322,9 @@ func readSessions() sessRead {
 				ttys = append(ttys, t)
 			}
 		}
+	}
+	if noTTYSession(logind) {
+		ttys = append(ttys, devItself)
 	}
 	rd.ttys = readTTYAtimes(ttys)
 	return rd

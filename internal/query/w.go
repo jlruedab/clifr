@@ -22,7 +22,8 @@ import (
 // processes in pid order; Debian/Ubuntu's 4.0.4 (with their patches: user
 // sessions only, the session's terminal found through its processes,
 // processes in start-time order) reads logind's sessions where there are
-// any, else utmp. The processes are those alive at T with their values at
+// any, else utmp; RHEL 10's 4.0.4, without those patches, does so with
+// logind's terminal only (o.LogindTTY). The processes are those alive at T with their values at
 // the last sample (CPU, foreground group), as ps shows them.
 
 // WOptions are w's options.
@@ -30,7 +31,8 @@ type WOptions struct {
 	NoHeader, NoCurrent, Short, ToggleFrom, OldStyle, IPAddr, PIDs bool
 	User                                                           string
 	Columns                                                        int  // $COLUMNS, 0: unset (w into a pipe: 512)
-	NoFromDefault                                                  bool // built without W_SHOWFROM (RHEL 9)
+	NoFromDefault                                                  bool // built without W_SHOWFROM (RHEL 9 and 10)
+	LogindTTY                                                      bool // ToolStyle.WLogindTTY
 }
 
 // WLine is one line of w.
@@ -58,6 +60,9 @@ type WReport struct {
 	Lines   []WLine   `json:"sessions"`
 	Procps3 bool      `json:"-"`
 	Now     int64     `json:"-"`
+	// NoDevAtime: a session without a terminal, whose IDLE (/dev's) this
+	// recording does not have (clifrd before 0.5.0); left blank.
+	NoDevAtime bool `json:"-"`
 }
 
 // wProc is a process as w reads it.
@@ -88,6 +93,10 @@ func ttyNrOf(name string) int {
 	}
 	return -1
 }
+
+// devItself is the "ttyatime" name of /dev itself: what w stats for a
+// session without a terminal.
+const devItself = "."
 
 // cleanTTY is w's clean-up of a terminal name: up to the first character
 // that is neither alphanumeric nor '/'.
@@ -171,6 +180,9 @@ func WAt(db *store.DB, t int64, procps3 bool, o WOptions) (*WReport, error) {
 		procs = append(procs, wp)
 	}
 	rep.Lines = wLines(s, procs, t, procps3, o)
+	if _, ok := s.TTY[devItself]; !ok && o.LogindTTY && !procps3 {
+		rep.NoDevAtime = slices.ContainsFunc(rep.Lines, func(l WLine) bool { return l.TTY == "" })
+	}
 	return rep, nil
 }
 
@@ -178,7 +190,7 @@ func WAt(db *store.DB, t int64, procps3 bool, o WOptions) (*WReport, error) {
 // order).
 func wLines(s *Sessions, procs []wProc, t int64, procps3 bool, o WOptions) []WLine {
 	var out []WLine
-	if !procps3 { // the patched 4.0.4 sorts them by start time
+	if !procps3 && !o.LogindTTY { // the patched 4.0.4 sorts them by start time
 		slices.SortStableFunc(procs, func(a, b wProc) int {
 			if a.start != b.start {
 				return int(a.start - b.start)
@@ -222,7 +234,7 @@ func wLines(s *Sessions, procs []wProc, t int64, procps3 bool, o WOptions) []WLi
 		tty, line := cleanTTY(se.TTY), -1
 		if se.TTY != "" {
 			line = lineOf(tty)
-		} else {
+		} else if !o.LogindTTY {
 			tty, line = ttyOfLeader(se.Leader, procs)
 		}
 		l := WLine{User: se.User, TTY: tty, LoginMS: se.TimeMS, LoginPID: se.Leader, WhatPID: -1, IdleS: -1,
@@ -237,6 +249,8 @@ func wLines(s *Sessions, procs []wProc, t int64, procps3 bool, o WOptions) []WLi
 		}
 		if tty != "" {
 			l.IdleS = idle(tty)
+		} else if _, ok := s.TTY[devItself]; ok && o.LogindTTY {
+			l.IdleS = idle(devItself) // w stats "/dev/" + ""
 		}
 		l.From = se.Host
 		out = append(out, l)
@@ -548,7 +562,7 @@ func PrintW(w io.Writer, r *WReport, o WOptions) {
 	if !o.NoHeader {
 		PrintUptime(w, []UptimeRow{r.Uptime})
 		fmt.Fprintf(w, "%-*s TTY      ", userlen, "USER")
-		if r.Procps3 {
+		if r.Procps3 || o.LogindTTY { // Debian's patch moved the headings
 			if from {
 				fmt.Fprintf(w, "%-*s", fromlen-1, "FROM")
 			}

@@ -124,9 +124,13 @@ type ToolStyle struct {
 	WhoGNULogind bool
 	// Procps3: procps-ng 3.3's w and uptime, which read utmp (procps 4 reads
 	// logind's sessions first). WNoFrom: w without the FROM column unless -f
-	// (RHEL 9's procps-ng 3.3.17 is built without W_SHOWFROM; RHEL 8's and
-	// Ubuntu's with it). Both checked in containers, 2026-11-20.
+	// (RHEL 9's 3.3.17 and 10's 4.0.4 are built without W_SHOWFROM; RHEL 8's
+	// and Ubuntu's with it). Checked in containers, 2026-11-20, and a VM.
 	Procps3, WNoFrom bool
+	// WLogindTTY: procps-ng 4.0.4's w without Debian's patches (RHEL 10): a
+	// session's terminal is logind's only, so an ssh session has none: its
+	// IDLE is then /dev's own, its WHAT the session's leader.
+	WLogindTTY bool
 	// Ifconfig: Ubuntu's net-tools (netstat -ie, ifconfig): "" upstream's
 	// (RHEL, Debian: KiB, InfiniBand known), UnitsUbuntu (24.04 and later:
 	// KB, a build without InfiniBand), UnitsUbuntu2204. Set by StyleAt for an
@@ -156,7 +160,8 @@ var Styles = map[string]ToolStyle{
 	// AlmaLinux 10.3 (2026-12-13, clifr verify and the capture scripts in a VM):
 	// the current tools but for util-linux 2.40, htop 3.3.0 and atop 2.11.1 (both
 	// EPEL's) and coreutils 9.5, whose uname and df are upstream's.
-	"rhel-10": {Name: "rhel-10", Lsipc: "2.40", Htop: "3.3", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true},
+	"rhel-10": {Name: "rhel-10", Lsipc: "2.40", Htop: "3.3", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true,
+		WNoFrom: true, WLogindTTY: true},
 	"ubuntu-22.04": {Name: "ubuntu-22.04", Bcc: "0.18", Lscpu: "2.37", Lsipc: "2.37", Iotop: "0.6-24", Htop: "3.0", Sar: "12.5", Atop271: true, OldUsed: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.17",
 		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, NetstatIfaceOld: true, LslocksOld: true, Slabtop3: true,
 		NumastatOld: true, ConntrackOld: true, Procps3: true, Ifconfig: UnitsUbuntu2204},

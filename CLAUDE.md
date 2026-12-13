@@ -672,7 +672,10 @@ wait for the user's go-ahead.
   "pts/ptmx" as the sign that they were looked for, only where there is no utmp).
   `w`/`uptime` by style: `Procps3` (rhel-8/9, ubuntu-22.04: utmp, pid order) or Debian/Ubuntu's
   patched procps 4.0.4 (logind's class user* sessions, start-time order, the tty via the leader's
-  children); `WNoFrom`: RHEL 9's w has no FROM unless -f. `last`: util-linux 2.32/2.37 ported
+  children); `WNoFrom`: RHEL 9's and 10's w have no FROM unless -f. `WLogindTTY`
+  (rhel-10, 2026-12-13): procps 4.0.4 without Debian's patches: the terminal is logind's only, so an ssh session has none, its WHAT
+  is the leader and its IDLE /dev's own age (w stats "/dev/" + ""), recorded as "." in "ttyatime" while a user's session has no
+  terminal (a blank IDLE and a header in older recordings). `last`: util-linux 2.32/2.37 ported
   (`LastAt` = process_wtmp_file + list) over records derived from the utmp/logind history
   (`LoginRecords`: login on a new user record, logout at its DEAD record or when seen gone, none
   across a reboot; `BootRecords`: boot + a shutdown at each clean boot's last sample). One deviation,
@@ -696,7 +699,7 @@ wait for the user's go-ahead.
   df, lsof, vmstat, iostat, systemd-cgls, swapon --summary and lsblk as the recorded distribution's tool versions do (rhel-8, rhel-9,
   ubuntu-22.04; current otherwise; `--style` overrides); each flag was confirmed in a VM. `UnameUnknown` (uutils coreutils, Ubuntu 25.10+:
   `uname -p`/`-i` print "unknown", left out of `-a`) is set by `StyleAt` from the distribution, not a style; "debian-13"
-  and "rhel-10" (2026-12-13, AlmaLinux 10.3; its procps 4.0.4 `w`, without Debian's patches, is not matched yet) have it
+  and "rhel-10" (2026-12-13, AlmaLinux 10.3) have it
   too, with `DFListAll` and `AtopCutNames`; debian-13 also `WhoGNULogind`, rhel-10 util-linux 2.40's `Lsipc` and htop 3.3. Per-run values (hostname, uname,
   boots for `last`) are read from the meta files by `query.MetaAt` / `query.Boots`, not the
   latest-wins table. `sys_samples` also holds /proc/net/sockstat and sockstat6 (schema 3; NULL

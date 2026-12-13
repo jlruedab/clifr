@@ -37,10 +37,11 @@ import (
 //go:embed checked.tsv
 var builtinChecked string
 
-// watched are the releases looked at although clifr was never checked on
-// them: the next enterprise release, Debian, and the distributions that get
-// new versions first. Repology has no AlmaLinux, Rocky Linux or RHEL 10:
-// CentOS Stream 10 stands for them, somewhat ahead.
+// watched are the releases always looked at, besides those in checked.tsv:
+// the newest enterprise release, Debian, and the distributions that get new
+// versions first. Repology has no AlmaLinux, Rocky Linux or RHEL 10:
+// CentOS Stream 10 stands for them, somewhat ahead (checked.tsv has
+// AlmaLinux 10.3's versions there).
 var watched = []string{"centos_stream_10", "epel_10", "debian_13", "fedora_44", "fedora_rawhide", "debian_unstable"}
 
 // notTheTool are source packages Repology files under a tool's project that
