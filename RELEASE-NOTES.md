@@ -1,5 +1,87 @@
 # Release notes
 
+## clifr 0.5.0 (pre-release), 2026-12
+
+An accidental `rm -rf` no longer takes the recording with it, and clifr prints as the tools of Debian 13 and RHEL 10 do.
+
+### Downloads
+
+| File | What |
+|---|---|
+| [`clifrd_0.5.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.5.0/clifrd_0.5.0_amd64.deb), [`clifrd-0.5.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.5.0/clifrd-0.5.0-1.x86_64.rpm) | the recorder: a static Go binary, the systemd unit, the sos plugin |
+| [`clifr_0.5.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.5.0/clifr_0.5.0_amd64.deb), [`clifr-0.5.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.5.0/clifr-0.5.0-1.x86_64.rpm) | the query tool (needs glibc 2.28 or later) |
+| [`SHA256SUMS`](https://github.com/jlruedab/clifr/releases/download/v0.5.0/SHA256SUMS), [`SHA256SUMS.asc`](https://github.com/jlruedab/clifr/releases/download/v0.5.0/SHA256SUMS.asc) | checksums, and their signature |
+
+Check the download before installing, with the same release key as before ([`KEYS`](https://raw.githubusercontent.com/jlruedab/clifr/v0.5.0/KEYS), fingerprint `2AD0 6804 EA2D 2396 1971  79AC 6336 C307 D721 2C5F`):
+
+```sh
+gpg --import KEYS                       # once: the release key, from the repository
+gpg --verify SHA256SUMS.asc SHA256SUMS  # must say "Good signature"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+### Upgrading from 0.4.0
+
+```sh
+sudo apt install ./clifrd_0.5.0_amd64.deb ./clifr_0.5.0_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL, Rocky, Alma
+```
+
+- **You can no longer simply delete the files in `/var/lib/clifr`**, not even as root: `rm` says `Operation not permitted` (see "The recording survives" below). This is on after the upgrade without any change to `clifrd.yml`. To delete files yourself, stop clifrd and run `sudo clifrd unprotect`; `protect_files: false` turns the protection off. Removing the package does what it did before.
+- **The service has one more capability**, `CAP_LINUX_IMMUTABLE`, which the protection needs. If you replaced the unit's `CapabilityBoundingSet=` in a drop-in (as for eBPF on RHEL 8), add it there; without it clifrd logs a warning and records unprotected.
+- **Going back to 0.4.0**: first `sudo systemctl stop clifrd && sudo clifrd unprotect`, then install 0.4.0, delete the `protect_files` line if your `clifrd.yml` still has it (0.4.0 refuses settings it does not know), and start clifrd. Without `unprotect`, 0.4.0 cannot delete the protected files and the recording grows past its limits.
+- **Recordings have the same format** (schema 20): clifr 0.4.0 reads those of 0.5.0, and the other way round.
+
+### What's new
+
+**The recording survives an accidental `rm -rf`.** clifrd marks each file it has finished immutable, as `chattr +i` does, and its integrity log append-only; the kernel then refuses to delete or change it. clifrd clears the mark itself just before it merges or expires a file.
+- Tested by running `sudo rm -rf --no-preserve-root /` on Debian 13 (ext4) and AlmaLinux 10 (XFS, SELinux enforcing): the recording's files were the only ones left on the root file system, every one passed `clifr verify --integrity`, and `clifr execsnoop` showed the `rm`, the `sudo` before it and the user.
+- It protects against accidents, not against an intruder: root can clear the marks. What clifrd has not written yet (at most 5 minutes by default) is lost if the machine stops before the next write.
+- It needs a file system with immutable files: ext4, XFS and Btrfs have them (Btrfs not tested), NFS does not. `sudo clifrd doctor` says whether it is possible; where it is not, clifrd logs it and records without it.
+- The user guide has [the details](https://github.com/jlruedab/clifr/blob/v0.5.0/userguide.md#protecting-the-recording-from-an-accidental-rm).
+
+**Debian 13 and RHEL 10**: clifr prints as their versions of the tools do (`--style debian-13`, `rhel-10`; chosen by itself for a recording made there), checked against the real tools on Debian 13 and AlmaLinux 10.3:
+- `uname -a`, `-p` and `-i`, `df` (lists `udev` or `devtmpfs`), and user names in `atop -v`, on both. atop's on RHEL 10 follows from its version, not from a comparison.
+- `who` on Debian 13, which has no `utmp`: from systemd-logind, with the terminal of an ssh session found as its `who` finds it. 225 of 225 outputs the same.
+- `w` and `uptime` on RHEL 10: 39 of 39 outputs the same.
+- `lsipc`, `lsmem -b` and `htop` on RHEL 10.
+- For `who` and `w`, clifrd records a little more about session terminals; for older recordings clifr leaves the value out and a header line says so.
+
+**`clifr verify` also compares `netstat -i` and `netstat -ie`.** Not under the packaged service, whose sandbox would make the real `netstat` leave out the addresses; run clifrd by hand with `--verify-every` for them.
+
+**Fixed:**
+- **`ip route` left out a route** when two differed only in their source address (two addresses with the same network address, or `ip route append … src …`). Both were recorded: older recordings show them too.
+- **An upgrade of the .rpm restarted clifrd with the old unit**: changes to the unit took effect only at the next restart. This upgrade already does it right.
+- `ip -d link` and `ip address` of Ubuntu 24.04 are printed as its iproute2 6.1 does (spacing; no `proto`, no IPv4 GSO and GRO sizes). Ubuntu 22.04's 5.15 on a newer kernel likewise, from its source code, not compared on such a host.
+- `systemd-cgls` escapes control characters and backslashes in command lines as systemd does, in UTF-8 and other locales.
+
+### Tested on
+
+| Distribution | Kernel | How |
+|---|---|---|
+| Ubuntu 26.04 | 7.0 | the development desktop, bare metal: daily use, the benchmarks |
+| Ubuntu 24.04 | 6.8 | KVM virtual machine |
+| Ubuntu 22.04 | 5.15 | KVM virtual machine |
+| Debian 13 | 6.12 | KVM virtual machine (new) |
+| Rocky Linux 8.10 | 4.18 (cgroup v1) | KVM virtual machine, SELinux enforcing |
+| AlmaLinux 9.8 | 5.14 | KVM virtual machine, SELinux enforcing |
+| AlmaLinux 10.3 | 6.12 | KVM virtual machine, SELinux enforcing (new) |
+
+TODO(release): the VM round with the release commit's packages (service checks, eBPF modes, end-to-end, ground truth, network features, sos) on all six virtual machines. So far: Debian 13 (21 of 21) and AlmaLinux 10 (23 of 23), ground truth 43 of 43 on both, with 0.4.0's packages.
+
+The upgrade from 0.4.0, an `rm -rf` of the recording, `clifrd unprotect` and the way back to 0.4.0 were run with the packages on Debian 13, AlmaLinux 10 and Rocky 8.
+
+TODO(release): the multi-day run with protection on (Debian 13: retention 2 h; AlmaLinux 10: size cap 20 MB, sealed; from 2026-12-13): days, merges and expiries, hourly `rm -rf`, restarts and `kill -9`, result.
+
+### What it costs
+
+TODO(release): the busy-server benchmark with protection on. 0.4.0: 2.2% of one core, about 295 MiB of memory on average, 337 MiB at most.
+
+### Known limitations
+
+As in 0.4.0 and before (below), and:
+- Protected files lose their mark when copied or restored from a backup; clifrd sets it again at its next start.
+
 ## clifr 0.4.0 (pre-release), 2026-12
 
 Five BCC tools over a period: `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer` and `tcpretrans`, from what clifrd records. Smaller recordings, and `ss`, `lsof` and the verification closer to the real tools.
