@@ -665,7 +665,11 @@ wait for the user's go-ahead.
   mode, tty_nr as /proc/PID/stat has it). Read at every system sample and 200 ms after an inotify
   event (`sessWatch`; reads under one mutex so their times stay in order). `who`: utmp when recorded
   (GNU coreutils 8.30/8.32), else logind as uutils 0.10.0 builds records (seat and tty lines, PID 0,
-  uids: Ubuntu 26.04's AppArmor profile denies its who /etc/passwd, `StyleAt(..).UnameUnknown`).
+  uids: Ubuntu 26.04's AppArmor profile denies its who /etc/passwd, `StyleAt(..).WhoUIDs`), or as Debian 13's GNU
+  coreutils 9.7 does (`WhoGNULogind`, 2026-12-13, `gnuRecords` after gnulib's readutmp.c: names, PID = leader, left out when
+  it is gone; an ssh session's line = service + " " + the guessed pty: the user's /dev/pts device with the first ctime within
+  5 s of the session's start; `guessedPtys` records those in "ttyatime" (tty, atime, mode, tty_nr, uid, ctime in µs), with
+  "pts/ptmx" as the sign that they were looked for, only where there is no utmp).
   `w`/`uptime` by style: `Procps3` (rhel-8/9, ubuntu-22.04: utmp, pid order) or Debian/Ubuntu's
   patched procps 4.0.4 (logind's class user* sessions, start-time order, the tty via the leader's
   children); `WNoFrom`: RHEL 9's w has no FROM unless -f. `last`: util-linux 2.32/2.37 ported
@@ -691,7 +695,8 @@ wait for the user's go-ahead.
   plus boot time, intervals and modes. Tool styles (`query/style.go`): clifr prints free, top,
   df, lsof, vmstat, iostat, systemd-cgls, swapon --summary and lsblk as the recorded distribution's tool versions do (rhel-8, rhel-9,
   ubuntu-22.04; current otherwise; `--style` overrides); each flag was confirmed in a VM. `UnameUnknown` (uutils coreutils, Ubuntu 25.10+:
-  `uname -p`/`-i` print "unknown", left out of `-a`) is set by `StyleAt` from the distribution, not a style. Per-run values (hostname, uname,
+  `uname -p`/`-i` print "unknown", left out of `-a`) is set by `StyleAt` from the distribution, not a style; "debian-13"
+  (2026-12-13) has it too, with `DFListAll`, `AtopCutNames` and `WhoGNULogind`. Per-run values (hostname, uname,
   boots for `last`) are read from the meta files by `query.MetaAt` / `query.Boots`, not the
   latest-wins table. `sys_samples` also holds /proc/net/sockstat and sockstat6 (schema 3; NULL
   before) for `ss -s`. `processes.argv0_len`: length of argv[0] in `cmdline` (0/NULL unknown; netstat names).

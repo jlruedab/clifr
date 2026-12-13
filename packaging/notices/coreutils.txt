@@ -3,12 +3,18 @@ GNU coreutils: parts of clifr's who and df
 - internal/query/who.go: who's settings and output (print_line,
   idle_string), from GNU coreutils 8.32's src/who.c
   (https://github.com/coreutils/coreutils, tag v8.32), written anew in Go.
+- internal/query/who.go: the login records GNU who builds from systemd-logind
+  (gnuRecords, guessPty) and the terminals recorded for it
+  (internal/recorder/sessions.go, guessedPtys), from gnulib's
+  lib/readutmp.c in GNU coreutils 9.7 (GPL-3.0-or-later), written anew in Go.
 - internal/query/df.go: df's minimum column widths (field_data), from
   src/df.c.
 
 Their notices:
 
   src/who.c: Copyright (C) 1992-2020 Free Software Foundation, Inc.
+  lib/readutmp.c: Copyright (C) 1992-2001, 2003-2006, 2009-2025 Free Software
+              Foundation, Inc.
   src/df.c:  Copyright (C) 1991-2020 Free Software Foundation, Inc.
   GNU General Public License, version 3 or (at your option) any later version.
 

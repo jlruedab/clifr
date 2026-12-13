@@ -30,13 +30,18 @@ import (
 //     there is no utmp, Ubuntu 25.10+, who and w ask logind), keyed by the
 //     session id in directory order, "ID=id" and the "KEY=value" fields of logindKeys only,
 //     tab-separated (no device list, controller or file descriptors).
-//   - "ttyatime": each session's terminal device, "tty\tatime_ms\tmode\ttty_nr"
-//     (mode octal): IDLE is the time since the terminal's last access, who -T
-//     its group write bit; tty_nr the device as /proc/PID/stat has it (w).
+//   - "ttyatime": each session's terminal device,
+//     "tty\tatime_ms\tmode\ttty_nr\tuid\tctime_us" (mode octal; uid and ctime
+//     since 2026-12-13): IDLE is the time since the terminal's last access,
+//     who -T its group write bit; tty_nr the device as /proc/PID/stat has it
+//     (w). Where there is no utmp and logind knows no terminal for a tty
+//     session (ssh), GNU who (Debian 13) guesses it from the owner and ctime
+//     of the devices in /dev/pts: those it can choose are recorded too, with
+//     "pts/ptmx" to say that they were looked for.
 //
-// utmp and logind are read at every system sample and, through inotify,
-// 200 ms after a change, so a login or logout is recorded within a second;
-// ttyatime at system samples.
+// All are read at every system sample and, through inotify, 200 ms after a
+// change of utmp or logind's sessions, so a login or logout is recorded
+// within a second.
 
 var (
 	utmpPath  = "/run/utmp"
@@ -212,6 +217,51 @@ func sessionTTYs(utmp, logind map[string]string) []string {
 	return out
 }
 
+// ptyGuessUS: GNU who takes a pty made at most this long after the session.
+const ptyGuessUS = 5_000_000
+
+// guessedPtys are the terminals GNU who can take for logind's tty sessions
+// without one (gnulib's guess_pty_name): the session user's ptys whose ctime
+// is at most 5 s after the session's start. "pts/ptmx" first when there is
+// such a session.
+func guessedPtys(logind map[string]string) []string {
+	type session struct {
+		uid     uint64
+		startUS int64
+	}
+	var want []session
+	for _, l := range logind {
+		f := map[string]string{}
+		for _, kv := range strings.Split(l, "\t") {
+			k, v, _ := strings.Cut(kv, "=")
+			f[k] = v
+		}
+		uid, err := strconv.ParseUint(f["UID"], 10, 32)
+		start, err2 := strconv.ParseInt(f["REALTIME"], 10, 64)
+		if f["TYPE"] == "tty" && f["TTY"] == "" && err == nil && err2 == nil {
+			want = append(want, session{uid, start})
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	out := []string{"pts/ptmx"}
+	ents, _ := os.ReadDir(filepath.Join(devDir, "pts"))
+	for _, e := range ents {
+		var st unix.Stat_t
+		if e.Name() == "ptmx" || unix.Stat(filepath.Join(devDir, "pts", e.Name()), &st) != nil {
+			continue
+		}
+		c := st.Ctim.Sec*1e6 + st.Ctim.Nsec/1e3
+		if slices.ContainsFunc(want, func(s session) bool {
+			return uint64(st.Uid) == s.uid && c >= s.startUS && c <= s.startUS+ptyGuessUS
+		}) {
+			out = append(out, "pts/"+e.Name())
+		}
+	}
+	return out
+}
+
 // readTTYAtimes stats each terminal device: its last access (IDLE) and
 // mode. Terminals that are not devices (":0", gone) are left out.
 func readTTYAtimes(ttys []string) []procfs.SnapLine {
@@ -225,15 +275,16 @@ func readTTYAtimes(ttys []string) []procfs.SnapLine {
 		maj, min := unix.Major(st.Rdev), unix.Minor(st.Rdev)
 		ttyNr := min&0xff | maj<<8 | (min&^0xff)<<12 // as /proc/PID/stat's tty_nr: w matches processes by it
 		out = append(out, procfs.SnapLine{Key: t, Line: t + "\t" + strconv.FormatInt(atime, 10) + "\t" +
-			strconv.FormatUint(uint64(st.Mode&0o7777), 8) + "\t" + strconv.FormatUint(uint64(ttyNr), 10)})
+			strconv.FormatUint(uint64(st.Mode&0o7777), 8) + "\t" + strconv.FormatUint(uint64(ttyNr), 10) + "\t" +
+			strconv.FormatUint(uint64(st.Uid), 10) + "\t" + strconv.FormatInt(st.Ctim.Sec*1e6+st.Ctim.Nsec/1e3, 10)})
 	}
 	return out
 }
 
-// sessRead is one read of utmp and logind.
+// sessRead is one read of utmp, logind and the sessions' terminals.
 type sessRead struct {
 	ts                   int64
-	utmp, logind         []procfs.SnapLine
+	utmp, logind, ttys   []procfs.SnapLine
 	haveUtmp, haveLogind bool
 	errUtmp, errLogind   error
 }
@@ -242,6 +293,23 @@ func readSessions() sessRead {
 	rd := sessRead{ts: time.Now().UnixMilli()}
 	rd.utmp, rd.haveUtmp, rd.errUtmp = readUtmp()
 	rd.logind, rd.haveLogind, rd.errLogind = readLogind()
+	byKey := func(ls []procfs.SnapLine) map[string]string {
+		m := make(map[string]string, len(ls))
+		for _, l := range ls {
+			m[l.Key] = l.Line
+		}
+		return m
+	}
+	logind := byKey(rd.logind)
+	ttys := sessionTTYs(byKey(rd.utmp), logind)
+	if !rd.haveUtmp {
+		for _, t := range guessedPtys(logind) {
+			if !slices.Contains(ttys, t) {
+				ttys = append(ttys, t)
+			}
+		}
+	}
+	rd.ttys = readTTYAtimes(ttys)
 	return rd
 }
 
@@ -269,8 +337,7 @@ func (w *sessWatch) read() {
 }
 
 // sampleSessions adds the sessions' rows at a system sample: the watcher's
-// reads since the last sample, each at its time, then a read made now and
-// the terminals' access times.
+// reads since the last sample, each at its time, then a read made now.
 func (r *Recorder) sampleSessions(b *store.Batch, fail func(string, error) bool) {
 	var reads []sessRead
 	if r.sessions != nil {
@@ -285,17 +352,9 @@ func (r *Recorder) sampleSessions(b *store.Batch, fail func(string, error) bool)
 		if !fail("logind sessions", rd.errLogind) && (rd.haveLogind || r.sys.snaps["logind"] != nil) {
 			r.snapRows(rd.ts, b, "logind", rd.logind)
 		}
-	}
-	var utmp, logind map[string]string
-	if st := r.sys.snaps["utmp"]; st != nil {
-		utmp = st.lines
-	}
-	if st := r.sys.snaps["logind"]; st != nil {
-		logind = st.lines
-	}
-	ttys := sessionTTYs(utmp, logind)
-	if len(ttys) > 0 || r.sys.snaps["ttyatime"] != nil {
-		r.snapRows(reads[len(reads)-1].ts, b, "ttyatime", readTTYAtimes(ttys))
+		if rd.errUtmp == nil && rd.errLogind == nil && (len(rd.ttys) > 0 || r.sys.snaps["ttyatime"] != nil) {
+			r.snapRows(rd.ts, b, "ttyatime", rd.ttys)
+		}
 	}
 }
 

@@ -1,0 +1,126 @@
+NOW 1797140081
+who (GNU coreutils) 9.7, Debian 13
+=== C|
+tester   sshd pts/4   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/3   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/0   Dec 13 05:34 (192.168.122.1)
+=== C.UTF-8|
+tester   sshd pts/4   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/3   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/0   2026-12-13 05:34 (192.168.122.1)
+=== C|-a
+           system boot  Dec 13 05:31
+tester   + sshd pts/4   Dec 13 05:34   .          1384 (192.168.122.1)
+tester   + sshd pts/3   Dec 13 05:34   .          1383 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34   .          1310 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34   .          1309 (192.168.122.1)
+tester   + sshd pts/0   Dec 13 05:34   .          1298 (192.168.122.1)
+=== C.UTF-8|-a
+           system boot  2026-12-13 05:31
+tester   + sshd pts/4   2026-12-13 05:34   .          1384 (192.168.122.1)
+tester   + sshd pts/3   2026-12-13 05:34   .          1383 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34   .          1310 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34   .          1309 (192.168.122.1)
+tester   + sshd pts/0   2026-12-13 05:34   .          1298 (192.168.122.1)
+=== C|-H
+NAME     LINE         TIME         COMMENT
+tester   sshd pts/4   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/3   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/0   Dec 13 05:34 (192.168.122.1)
+=== C.UTF-8|-H
+NAME     LINE         TIME             COMMENT
+tester   sshd pts/4   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/3   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/0   2026-12-13 05:34 (192.168.122.1)
+=== C|-u
+tester   sshd pts/4   Dec 13 05:34   .          1384 (192.168.122.1)
+tester   sshd pts/3   Dec 13 05:34   .          1383 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34   .          1310 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34   .          1309 (192.168.122.1)
+tester   sshd pts/0   Dec 13 05:34   .          1298 (192.168.122.1)
+=== C.UTF-8|-u
+tester   sshd pts/4   2026-12-13 05:34   .          1384 (192.168.122.1)
+tester   sshd pts/3   2026-12-13 05:34   .          1383 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34   .          1310 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34   .          1309 (192.168.122.1)
+tester   sshd pts/0   2026-12-13 05:34   .          1298 (192.168.122.1)
+=== C|-T
+tester   + sshd pts/4   Dec 13 05:34 (192.168.122.1)
+tester   + sshd pts/3   Dec 13 05:34 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   + sshd pts/0   Dec 13 05:34 (192.168.122.1)
+=== C.UTF-8|-T
+tester   + sshd pts/4   2026-12-13 05:34 (192.168.122.1)
+tester   + sshd pts/3   2026-12-13 05:34 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   + sshd pts/0   2026-12-13 05:34 (192.168.122.1)
+=== C|-q
+tester tester tester tester tester
+# users=5
+=== C.UTF-8|-q
+tester tester tester tester tester
+# users=5
+=== C|-l
+=== C.UTF-8|-l
+=== C|-b
+         system boot  Dec 13 05:31
+=== C.UTF-8|-b
+         system boot  2026-12-13 05:31
+=== C|-s
+tester   sshd pts/4   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/3   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/1   Dec 13 05:34 (192.168.122.1)
+tester   sshd pts/0   Dec 13 05:34 (192.168.122.1)
+=== C.UTF-8|-s
+tester   sshd pts/4   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/3   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/1   2026-12-13 05:34 (192.168.122.1)
+tester   sshd pts/0   2026-12-13 05:34 (192.168.122.1)
+=== C|-d
+=== C.UTF-8|-d
+=== C|-p
+=== C.UTF-8|-p
+=== C|-r
+=== C.UTF-8|-r
+=== C|-t
+=== C.UTF-8|-t
+=== C|-T -u
+tester   + sshd pts/4   Dec 13 05:34   .          1384 (192.168.122.1)
+tester   + sshd pts/3   Dec 13 05:34   .          1383 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34   .          1310 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34   .          1309 (192.168.122.1)
+tester   + sshd pts/0   Dec 13 05:34   .          1298 (192.168.122.1)
+=== C.UTF-8|-T -u
+tester   + sshd pts/4   2026-12-13 05:34   .          1384 (192.168.122.1)
+tester   + sshd pts/3   2026-12-13 05:34   .          1383 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34   .          1310 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34   .          1309 (192.168.122.1)
+tester   + sshd pts/0   2026-12-13 05:34   .          1298 (192.168.122.1)
+=== C|-aH
+NAME       LINE         TIME         IDLE          PID COMMENT  EXIT
+           system boot  Dec 13 05:31
+tester   + sshd pts/4   Dec 13 05:34   .          1384 (192.168.122.1)
+tester   + sshd pts/3   Dec 13 05:34   .          1383 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34   .          1310 (192.168.122.1)
+tester   + sshd pts/1   Dec 13 05:34   .          1309 (192.168.122.1)
+tester   + sshd pts/0   Dec 13 05:34   .          1298 (192.168.122.1)
+=== C.UTF-8|-aH
+NAME       LINE         TIME             IDLE          PID COMMENT  EXIT
+           system boot  2026-12-13 05:31
+tester   + sshd pts/4   2026-12-13 05:34   .          1384 (192.168.122.1)
+tester   + sshd pts/3   2026-12-13 05:34   .          1383 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34   .          1310 (192.168.122.1)
+tester   + sshd pts/1   2026-12-13 05:34   .          1309 (192.168.122.1)
+tester   + sshd pts/0   2026-12-13 05:34   .          1298 (192.168.122.1)

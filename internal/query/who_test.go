@@ -159,3 +159,87 @@ func TestWhoISO(t *testing.T) {
 		}
 	}
 }
+
+// gnuLogind reads gnu-9.7-logind-state.txt: the recorded state at each NOW.
+func gnuLogind(t *testing.T, at int64) (s *Sessions, boot int64) {
+	data, err := os.ReadFile("testdata/who/gnu-9.7-logind-state.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = &Sessions{Source: "logind", GNU: true, TTY: map[string]TTYInfo{}}
+	in := false
+	for _, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		switch {
+		case strings.HasPrefix(l, "AT "):
+			in = l[3:] == strconv.FormatInt(at, 10)
+		case !in:
+		case strings.HasPrefix(l, "BOOT "):
+			boot, _ = strconv.ParseInt(l[5:], 10, 64)
+		case strings.HasPrefix(l, "ID="):
+			s.Logind = append(s.Logind, parseLogindLine(l))
+		case strings.HasPrefix(l, "TTY "):
+			name, ti := parseTTYLine(l[4:])
+			s.TTY[name] = ti
+		}
+	}
+	if len(s.Logind) == 0 {
+		t.Fatalf("no state at %d", at)
+	}
+	return s, boot
+}
+
+// TestWhoGNULogind: Debian 13's who (coreutils 9.7), which reads logind and
+// guesses ssh sessions' terminals; in the second capture two sessions'
+// leaders are gone and who leaves them out.
+func TestWhoGNULogind(t *testing.T) {
+	saved := time.Local
+	defer func() { time.Local = saved }()
+	time.Local = time.UTC
+	for _, f := range []struct {
+		path string
+		gone map[int]bool
+	}{{"testdata/who/gnu-9.7-logind-2.txt", nil}, {"testdata/who/gnu-9.7-logind-4.txt", map[int]bool{1310: true, 1383: true}}} {
+		now, cases := whoGolden(t, f.path)
+		s, boot := gnuLogind(t, now)
+		s.gnuRecords(boot)
+		s.setTTYs()
+		if s.NoPtys || len(cases) != 30 {
+			t.Errorf("%s: NoPtys %v, %d cases", f.path, s.NoPtys, len(cases))
+		}
+		for _, c := range cases {
+			var b bytes.Buffer
+			PrintWho(&b, s, whoOpts(c[0], c[1], false), now*1000, func(pid int) bool { return !f.gone[pid] })
+			if b.String() != c[2] {
+				t.Errorf("%s: LC_ALL=%s who %s:\n got:\n%s\nwant:\n%s", f.path, c[0], c[1], b.String(), c[2])
+			}
+		}
+	}
+}
+
+// TestGNURecords: the cases the captures do not have, from gnulib's
+// read_utmp_from_systemd: a seat with a terminal, x11, web, a remote user,
+// and a recording without the ptys.
+func TestGNURecords(t *testing.T) {
+	s := &Sessions{GNU: true, TTY: map[string]TTYInfo{}}
+	for _, l := range []string{
+		"ID=2\tUID=1000\tUSER=al\tTYPE=x11\tCLASS=user\tSEAT=seat0\tTTY=tty2\tDISPLAY=:0\tSERVICE=gdm\tLEADER=5\tREALTIME=1000000",
+		"ID=c1\tUID=110\tUSER=gdm\tTYPE=wayland\tCLASS=greeter\tSEAT=seat0\tSERVICE=gdm\tLEADER=4\tREALTIME=1000000",
+		"ID=7\tUID=1000\tUSER=al\tTYPE=web\tCLASS=user\tSERVICE=cockpit\tREMOTE_HOST=h\tREMOTE_USER=bo\tLEADER=6\tREALTIME=1000000",
+		"ID=8\tUID=1000\tUSER=al\tTYPE=tty\tCLASS=user\tSERVICE=sshd\tLEADER=7\tREALTIME=1000000",
+		"ID=9\tUID=1000\tUSER=al\tTYPE=unspecified\tCLASS=manager\tSERVICE=systemd-user\tLEADER=8\tREALTIME=1000000",
+	} {
+		s.Logind = append(s.Logind, parseLogindLine(l))
+	}
+	s.gnuRecords(0)
+	var got []string
+	for _, e := range s.Entries {
+		got = append(got, strings.Join([]string{e.User, e.Line, e.Host, strconv.Itoa(e.PID)}, "|"))
+	}
+	want := "al|seat0|:0|5 al|tty2|:0|5 gdm|seat0||4 al|cockpit|bo@h|6 al|sshd||7"
+	if strings.Join(got, " ") != want {
+		t.Errorf("got  %s\nwant %s", strings.Join(got, " "), want)
+	}
+	if !s.NoPtys {
+		t.Error("NoPtys not set for a recording without the ptys")
+	}
+}

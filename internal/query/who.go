@@ -63,6 +63,10 @@ type UtmpEntry struct {
 	Display string `json:"display,omitempty"`
 	TTY     string `json:"tty,omitempty"`
 	Remote  bool   `json:"remote,omitempty"`
+	Service string `json:"service,omitempty"`
+	// The remote user (GNU who shows it before the host) and the start in µs.
+	remoteUser string
+	startUS    int64
 }
 
 // Sessions is the login records at T.
@@ -73,6 +77,10 @@ type Sessions struct {
 	// Both sources as recorded (w and uptime of procps 4 read logind first).
 	Utmp, Logind         []UtmpEntry // Logind in directory order (sd_get_sessions)
 	HaveUtmp, HaveLogind bool
+	// GNU: Entries built from logind as GNU who does (coreutils 9 with
+	// systemd: Debian 13), not as uutils. NoPtys: it would guess terminals
+	// from /dev/pts, which this recording does not have (before 2026-12-13).
+	GNU, NoPtys bool
 	// TTY: each session terminal's last access, mode and tty_nr (0: not
 	// recorded, before 2026-11-20 19:00), by name without /dev/.
 	TTY map[string]TTYInfo
@@ -83,6 +91,9 @@ type TTYInfo struct {
 	AtimeMS int64
 	Mode    int
 	TTYNr   int
+	// The device's owner and ctime (since 2026-12-13; CtimeUS 0: not recorded).
+	UID     int
+	CtimeUS int64
 }
 
 // unescField undoes the recorder's \xNN escapes.
@@ -141,6 +152,10 @@ func parseLogindLine(l string) UtmpEntry {
 			e.Display = v
 		case "REMOTE_HOST":
 			e.Host = v
+		case "REMOTE_USER":
+			e.remoteUser = v
+		case "SERVICE":
+			e.Service = v
 		case "REMOTE":
 			e.Remote = v == "1"
 		case "CLASS":
@@ -153,7 +168,7 @@ func parseLogindLine(l string) UtmpEntry {
 			e.Leader, _ = strconv.Atoi(v)
 		case "REALTIME":
 			if us, err := strconv.ParseInt(v, 10, 64); err == nil {
-				e.TimeMS = us / 1000
+				e.TimeMS, e.startUS = us/1000, us
 			}
 		}
 	}
@@ -162,7 +177,9 @@ func parseLogindLine(l string) UtmpEntry {
 
 // SessionsAt reads the login records at t: utmp and logind's sessions as
 // recorded at t; who's records from utmp where the recording has it, else
-// from logind. bootMS is the boot covering t (the boot record uutils builds).
+// from logind, as the recorded host's who builds them (uutils, or GNU's by
+// ToolStyle.WhoGNULogind). bootMS is the boot covering t (the boot record
+// both add).
 func SessionsAt(db *store.DB, t, bootMS int64) (*Sessions, error) {
 	s := &Sessions{TTY: map[string]TTYInfo{}}
 	lines, uts, ok, err := FileAt(db, "utmp", t)
@@ -185,12 +202,7 @@ func SessionsAt(db *store.DB, t, bootMS int64) (*Sessions, error) {
 			s.Logind = append(s.Logind, parseLogindLine(l))
 		}
 	}
-	switch {
-	case s.HaveUtmp:
-		s.Source, s.TS, s.Entries = "utmp", uts, slices.Clone(s.Utmp)
-	case s.HaveLogind:
-		s.Source, s.TS, s.Entries = "logind", lts, uutilsRecords(s.Logind, bootMS)
-	default:
+	if !s.HaveUtmp && !s.HaveLogind {
 		return nil, fmt.Errorf("logins not recorded at %s (recorded since 2026-11-20)", FormatMS(t))
 	}
 	atimes, _, _, err := FileAt(db, "ttyatime", t)
@@ -198,20 +210,29 @@ func SessionsAt(db *store.DB, t, bootMS int64) (*Sessions, error) {
 		return nil, err
 	}
 	for _, l := range atimes {
-		f := strings.Split(l, "\t")
-		if len(f) < 3 {
-			continue
+		if name, ti := parseTTYLine(l); name != "" {
+			s.TTY[name] = ti
 		}
-		var ti TTYInfo
-		ti.AtimeMS, _ = strconv.ParseInt(f[1], 10, 64)
-		mode, _ := strconv.ParseInt(f[2], 8, 64)
-		ti.Mode = int(mode)
-		if len(f) > 3 {
-			ti.TTYNr, _ = strconv.Atoi(f[3])
-		}
-		s.TTY[f[0]] = ti
 	}
+	switch {
+	case s.HaveUtmp:
+		s.Source, s.TS, s.Entries = "utmp", uts, slices.Clone(s.Utmp)
+	case StyleAt(db, t).WhoGNULogind:
+		s.Source, s.TS, s.GNU = "logind", lts, true
+		s.gnuRecords(bootMS)
+	default:
+		s.Source, s.TS, s.Entries = "logind", lts, uutilsRecords(s.Logind, bootMS)
+	}
+	s.setTTYs()
+	return s, nil
+}
+
+// setTTYs gives the records their terminals' last access and mode.
+func (s *Sessions) setTTYs() {
 	set := func(e *UtmpEntry, line string) {
+		if _, dev, ok := strings.Cut(line, " "); ok && s.GNU { // "sshd pts/0": the device after the space
+			line = dev
+		}
 		if v, ok := s.TTY[strings.TrimPrefix(line, "/dev/")]; ok {
 			e.TTYAtimeMS, e.TTYMode = v.AtimeMS, v.Mode
 		}
@@ -224,7 +245,26 @@ func SessionsAt(db *store.DB, t, bootMS int64) (*Sessions, error) {
 	for i := range s.Logind {
 		set(&s.Logind[i], s.Logind[i].TTY)
 	}
-	return s, nil
+}
+
+// parseTTYLine parses a "ttyatime" line; "" for a short one.
+func parseTTYLine(l string) (string, TTYInfo) {
+	var ti TTYInfo
+	f := strings.Split(l, "\t")
+	if len(f) < 3 {
+		return "", ti
+	}
+	ti.AtimeMS, _ = strconv.ParseInt(f[1], 10, 64)
+	mode, _ := strconv.ParseInt(f[2], 8, 64)
+	ti.Mode = int(mode)
+	if len(f) > 3 {
+		ti.TTYNr, _ = strconv.Atoi(f[3])
+	}
+	if len(f) > 5 {
+		ti.UID, _ = strconv.Atoi(f[4])
+		ti.CtimeUS, _ = strconv.ParseInt(f[5], 10, 64)
+	}
+	return f[0], ti
 }
 
 // uutilsRecords builds the login records uutils' who reads from logind
@@ -266,6 +306,65 @@ func uutilsRecords(sessions []UtmpEntry, bootMS int64) []UtmpEntry {
 		}
 	}
 	return out
+}
+
+// gnuRecords builds Entries as GNU who's gnulib does from logind
+// (readutmp.c's read_utmp_from_systemd, coreutils 9.7): a boot record, then
+// the sessions in sd_get_sessions' order, one record for the seat and one
+// for the terminal, with the leader as the pid; a session with neither is
+// left out. A tty session without a terminal (sshd opens it after the
+// session) is the service's name and, if one fits, the pty it guesses.
+func (s *Sessions) gnuRecords(bootMS int64) {
+	if bootMS > 0 {
+		s.Entries = append(s.Entries, UtmpEntry{Type: UtBootTime, User: "reboot", Line: "~", TimeMS: bootMS, UID: -1, TTYMode: -1})
+	}
+	for _, l := range s.Logind {
+		line := l.TTY
+		if line == "" {
+			switch l.SType {
+			case "tty":
+				line = strings.TrimSpace(l.Service + " " + s.guessPty(l))
+				if _, ok := s.TTY["pts/ptmx"]; !ok {
+					s.NoPtys = true
+				}
+			case "web":
+				line = l.Service
+			}
+		}
+		e := l
+		e.PID = l.Leader
+		if strings.HasPrefix(l.Class, "manager") {
+			e.Type = UtLoginProcess
+		}
+		switch {
+		case l.Host != "" && l.remoteUser != "":
+			e.Host = l.remoteUser + "@" + l.Host
+		case l.Host == "" && l.SType == "x11":
+			e.Host = l.Display
+		}
+		for _, v := range []string{l.Seat, line} {
+			if v != "" {
+				e.Line = v
+				s.Entries = append(s.Entries, e)
+			}
+		}
+	}
+}
+
+// guessPty is gnulib's guess_pty_name: the session user's pty with the first
+// ctime from the session's start on, at most 5 s after it; "" for none.
+func (s *Sessions) guessPty(l UtmpEntry) string {
+	var best string
+	var at int64
+	for name, ti := range s.TTY {
+		if !strings.HasPrefix(name, "pts/") || ti.UID != l.UID || ti.CtimeUS < l.startUS || ti.CtimeUS > l.startUS+5_000_000 {
+			continue
+		}
+		if best == "" || ti.CtimeUS < at || ti.CtimeUS == at && name < best {
+			best, at = name, ti.CtimeUS
+		}
+	}
+	return best
 }
 
 // WhoOptions are who's options.
@@ -406,10 +505,10 @@ func (p *whoPrinter) idleStr(when, boot, now int64) string {
 
 // PrintWho prints the records as who does at t. alive reports whether a
 // user process's pid was running at t (GNU who leaves out a user record
-// whose process is gone: read_utmp's READ_UTMP_CHECK_PIDS); uutils and
-// logind records have pid 0. uutils: logind's records, uutils' layout.
+// whose process is gone: read_utmp's READ_UTMP_CHECK_PIDS); uutils' records
+// have pid 0. uutils: logind's records, uutils' layout, unless s.GNU.
 func PrintWho(w io.Writer, s *Sessions, o WhoOptions, t int64, alive func(pid int) bool) {
-	uutils := s.Source == "logind"
+	uutils := s.Source == "logind" && !s.GNU
 	p := &whoPrinter{w: w, f: whoSettings(o, uutils), uutils: uutils, iso: o.ISO}
 	user := func(e UtmpEntry) string {
 		if uutils && (o.UID || e.User == "") {

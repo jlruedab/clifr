@@ -975,16 +975,21 @@ chooses one; a line on stderr says when a style other than current is used.
   schema 9; before, when the clifrd run started; `-f` is not recorded).
   `uname [-asnrvmpio]`:
   the kernel the run covering the moment recorded (since schema 3; `-p` and
-  `-i` print the machine, as RHEL's and Debian's coreutils do).
+  `-i` print the machine, as RHEL's and Ubuntu 22.04/24.04's coreutils do,
+  or "unknown", as Debian 13's and Ubuntu 25.10+'s).
 - Logins (recorded since 2026-11-20): clifrd keeps every record of
-  `/run/utmp` and, where there is none (Ubuntu 25.10+), systemd-logind's
+  `/run/utmp` and, where there is none (Ubuntu 25.10+, Debian 13), systemd-logind's
   sessions (`/run/systemd/sessions`: id, user, terminal, seat, remote host,
   leader, start time; not the device list or the environment), read at
   each system sample and within a second of a change (inotify), and each
   session terminal's last access, mode and device. About 20 µs a read.
   `who [-abdHlpqrstTu]`: GNU coreutils' who from utmp, uutils' from logind
   (one line per seat and terminal, PID 0, user ids as Ubuntu 26.04's who
-  prints them: its AppArmor profile denies it /etc/passwd); IDLE and `-T`
+  prints them: its AppArmor profile denies it /etc/passwd); Debian 13's GNU
+  who reads logind itself, which does not know an ssh session's terminal:
+  it guesses it (`sshd pts/0`, or `sshd` without one) from the owner and
+  ctime of the devices in /dev/pts, which clifrd records since 2026-12-13
+  (older recordings show `sshd`, a header says so); IDLE and `-T`
   from the terminal at T; a user record whose process was gone at T is left
   out, as who does. `w [-hsfoiup] [USER]`: procps 3.3 (RHEL 8/9, Ubuntu
   22.04: utmp, processes in pid order; RHEL 9's build has no FROM column
@@ -1006,8 +1011,8 @@ chooses one; a line on stderr says when a style other than current is used.
   say logins were not recorded. Checked against the real tools in
   containers (who 8.30/8.32, w 3.3.15/3.3.17, last 2.32/2.37, with crafted
   utmp and wtmp and real pty sessions), on Ubuntu 26.04 (uutils who 0.10.0,
-  procps 4.0.4) and with ssh logins in the Rocky 8, Alma 9 and Ubuntu 22.04
-  VMs (identical but for the load averages, which are the sample's).
+  procps 4.0.4) and with ssh logins in the Rocky 8, Alma 9, Ubuntu 22.04
+  and Debian 13 (who 9.7) VMs (identical but for the load averages, which are the sample's).
 - `findmnt [-l]`: util-linux's tree (C locale: ASCII), TARGET SOURCE
   FSTYPE OPTIONS. The parent mount is not recorded: the tree uses the mount
   on the longest prefix of each path, which differs from findmnt only for a

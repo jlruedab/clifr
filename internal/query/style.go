@@ -117,6 +117,9 @@ type ToolStyle struct {
 	// AppArmor profile denies it /etc/passwd). Set by StyleAt, as UnameUnknown
 	// is there, for an Ubuntu release without a style of its own.
 	WhoUIDs bool
+	// WhoGNULogind: GNU who built with systemd (coreutils 9 on Debian 13): it
+	// reads logind's sessions itself where there is no utmp.
+	WhoGNULogind bool
 	// Procps3: procps-ng 3.3's w and uptime, which read utmp (procps 4 reads
 	// logind's sessions first). WNoFrom: w without the FROM column unless -f
 	// (RHEL 9's procps-ng 3.3.17 is built without W_SHOWFROM; RHEL 8's and
@@ -153,7 +156,7 @@ var Styles = map[string]ToolStyle{
 	// Debian 13.7's tools (2026-12-13, clifr verify and the capture scripts in a
 	// VM): the current ones but for atop 2.11.1 and coreutils without Ubuntu's
 	// patches.
-	"debian-13": {Name: "debian-13", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true},
+	"debian-13": {Name: "debian-13", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true, WhoGNULogind: true},
 }
 
 // StyleOverride, if set (clifr --style), is used instead of the recorded

@@ -4,8 +4,10 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"clifr/internal/store"
 )
@@ -96,7 +98,7 @@ func TestSessionTTYs(t *testing.T) {
 	devDir = "/dev"
 	defer func() { devDir = old }()
 	got := readTTYAtimes([]string{"null", "nonexistent-tty", "shm"}) // shm: a directory
-	if len(got) != 1 || got[0].Key != "null" || !strings.HasPrefix(got[0].Line, "null\t") || !strings.HasSuffix(got[0].Line, "\t666\t259") {
+	if len(got) != 1 || got[0].Key != "null" || !strings.HasPrefix(got[0].Line, "null\t") || !strings.Contains(got[0].Line, "\t666\t259\t0\t") {
 		t.Errorf("got %v", got)
 	}
 }
@@ -171,5 +173,38 @@ func BenchmarkReadSessions(b *testing.B) {
 			}
 		}
 		readTTYAtimes(sessionTTYs(u, l))
+	}
+}
+
+// TestGuessedPtys: the ptys GNU who can choose for a logind tty session
+// without a terminal: the user's, made in the 5 s after its start.
+func TestGuessedPtys(t *testing.T) {
+	old := devDir
+	devDir = t.TempDir()
+	defer func() { devDir = old }()
+	os.Mkdir(filepath.Join(devDir, "pts"), 0o755)
+	for _, n := range []string{"0", "ptmx"} {
+		os.WriteFile(filepath.Join(devDir, "pts", n), nil, 0o600)
+	}
+	now := time.Now().UnixMicro()
+	line := func(uid int, startUS int64, rest string) map[string]string {
+		return map[string]string{"1": "ID=1\tUID=" + strconv.Itoa(uid) + "\tREALTIME=" + strconv.FormatInt(startUS, 10) + "\t" + rest}
+	}
+	me := os.Getuid()
+	for _, c := range []struct {
+		name string
+		l    map[string]string
+		want string
+	}{
+		{"fits", line(me, now-1_000_000, "TYPE=tty"), "pts/ptmx,pts/0"},
+		{"too old", line(me, now-60_000_000, "TYPE=tty"), "pts/ptmx"},
+		{"made before", line(me, now+60_000_000, "TYPE=tty"), "pts/ptmx"},
+		{"another user", line(me+1, now-1_000_000, "TYPE=tty"), "pts/ptmx"},
+		{"has a terminal", line(me, now-1_000_000, "TYPE=tty\tTTY=tty2"), ""},
+		{"manager", line(me, now-1_000_000, "TYPE=unspecified"), ""},
+	} {
+		if got := strings.Join(guessedPtys(c.l), ","); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }

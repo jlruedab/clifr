@@ -9,6 +9,11 @@ uutils-0.10.0.txt: Ubuntu 26.04's who (uutils 0.10.0, logind) on the desktop at 
 Australia/Adelaide (ACDT, +10:30); its AppArmor profile denies it /etc/passwd, so uids. The
 sessions, terminal and boot time are in uutils-logind.txt.
 
+gnu-9.7-logind-2.txt, -4.txt: Debian 13's who (GNU coreutils 9.7-3, logind) as root in the clifr-debian13
+VM (2026-12-13), ssh sessions with and without a terminal; in the second one two sessions' leaders
+(1310: tmux kept its session open; 1383) were gone. gnu-9.7-logind-state.txt: the "logind" and
+"ttyatime" lines clifrd had recorded at each NOW ("AT") and the boot time.
+
 w-3.3.15.txt, w-3.3.17-rocky9.txt, w-3.3.17-ubuntu.txt: procps-ng w in rockylinux:8, rockylinux:9
 and ubuntu:22.04 containers, from wrun.sh: two real pty sessions (script), a utmp written by
 utmpgen.go.txt (utmpgen.go: built static, mounted at /ref/gen/utmpgen) naming them, a second user
