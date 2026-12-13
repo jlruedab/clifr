@@ -27,6 +27,9 @@ func TestLsmem(t *testing.T) {
 	if got := out(LsmemOpts{Cols: []string{"BLOCK", "ZONES"}, Summary: "never"}); got != "BLOCK  ZONES\n    0   None\n 1-15  DMA32\n16-17 Normal\n" {
 		t.Errorf("-o BLOCK,ZONES:\n%s", got)
 	}
+	if got := out(LsmemOpts{Summary: "only", Bytes: true, Version: "2.40"}); !strings.HasPrefix(got, "Memory block size:            134217728\n") {
+		t.Errorf("summary -b (2.40): %q", got)
+	}
 	if got := out(LsmemOpts{Summary: "only", Version: "2.37"}); !strings.HasPrefix(got, "Memory block size:       128M\n") {
 		t.Errorf("2.37 --summary:\n%q", got)
 	}

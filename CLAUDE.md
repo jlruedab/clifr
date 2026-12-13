@@ -441,7 +441,7 @@ wait for the user's go-ahead.
   sysctl snapshot, a minute old at most), -q/-m/-s with -g -b -c -t -P -o [+]LIST -r -e -n --noheadings
   --time-format, --id's pretty lines, by `ToolStyle.Lsipc` ("" 2.41: System V and POSIX lines; "2.39",
   "2.37": older descriptions; "2.32": limits and USEDBYTES as numbers); --noheadings keeps the header's widths
-  before 2.41. COMMAND: the creator's command line if alive at T. Not recorded: 2.41's POSIX queue count
+  before 2.40 (`headingWidth`; "2.40", rhel-10: 2.39's text with 2.41's widths). COMMAND: the creator's command line if alive at T. Not recorded: 2.41's POSIX queue count
   (MQUMNI USED "-", a header says so), POSIX objects (-M -Q -S), semaphore values (-s --id: no Elements).
   Checked with bench/lsipccheck.sh (creates a queue, a segment and a set with ipcmk) + bench/vmstatcompare.py.
 - `clifr lscpu` (query/lscpu.go, lscpuarm.go generated from lscpu-arm.c; util-linux's lscpu*.c; 2026-11-23):
@@ -696,7 +696,8 @@ wait for the user's go-ahead.
   df, lsof, vmstat, iostat, systemd-cgls, swapon --summary and lsblk as the recorded distribution's tool versions do (rhel-8, rhel-9,
   ubuntu-22.04; current otherwise; `--style` overrides); each flag was confirmed in a VM. `UnameUnknown` (uutils coreutils, Ubuntu 25.10+:
   `uname -p`/`-i` print "unknown", left out of `-a`) is set by `StyleAt` from the distribution, not a style; "debian-13"
-  (2026-12-13) has it too, with `DFListAll`, `AtopCutNames` and `WhoGNULogind`. Per-run values (hostname, uname,
+  and "rhel-10" (2026-12-13, AlmaLinux 10.3; its procps 4.0.4 `w`, without Debian's patches, is not matched yet) have it
+  too, with `DFListAll` and `AtopCutNames`; debian-13 also `WhoGNULogind`, rhel-10 util-linux 2.40's `Lsipc` and htop 3.3. Per-run values (hostname, uname,
   boots for `last`) are read from the meta files by `query.MetaAt` / `query.Boots`, not the
   latest-wins table. `sys_samples` also holds /proc/net/sockstat and sockstat6 (schema 3; NULL
   before) for `ss -s`. `processes.argv0_len`: length of argv[0] in `cmdline` (0/NULL unknown; netstat names).

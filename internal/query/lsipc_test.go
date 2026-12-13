@@ -31,7 +31,7 @@ func TestLsipcFormats(t *testing.T) {
 }
 
 // TestLsipcPrint: libsmartcols' layout; --noheadings keeps the header's
-// widths before 2.41; an empty table prints nothing.
+// widths before 2.40; an empty table prints nothing.
 func TestLsipcPrint(t *testing.T) {
 	s := func(v string) *string { return &v }
 	tb := &LsipcTable{Cols: []string{"KEY", "ID", "NSEMS"}, Rows: [][]*string{{s("0x00000001"), s("3"), s("2")}}}
@@ -45,6 +45,9 @@ func TestLsipcPrint(t *testing.T) {
 	}
 	if got := out(LsipcOpts{NoHead: true, Version: "2.37"}); got != "0x00000001 3      2\n" {
 		t.Errorf("2.37 --noheadings: %q", got)
+	}
+	if got := out(LsipcOpts{NoHead: true, Version: "2.40"}); got != "0x00000001 3 2\n" {
+		t.Errorf("--noheadings (2.40): %q", got)
 	}
 	if got := out(LsipcOpts{NoHead: true}); got != "0x00000001 3 2\n" {
 		t.Errorf("2.41 --noheadings: %q", got)

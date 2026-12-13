@@ -81,7 +81,7 @@ type LsmemOpts struct {
 	ColsAdd                        bool
 	Split                          []string // -S (nil: by the columns; ["NONE"]: none)
 	Summary                        string   // "" default, never, always, only
-	Version                        string   // ToolStyle.Lsipc's releases: "" 2.41, "2.39", "2.37", "2.32"
+	Version                        string   // ToolStyle.Lsipc's releases: "" 2.41, "2.40", "2.39", "2.37", "2.32"
 }
 
 var lsmemCols = []struct {
@@ -257,7 +257,7 @@ func PrintLsmem(w io.Writer, m *Lsmem, o LsmemOpts) {
 			width := make([]int, len(cols))
 			for i, c := range cols {
 				head := len(c)
-				if o.NoHead && o.Version == "" { // before 2.41 the header still sets the width
+				if o.NoHead && !headingWidth(o.Version) {
 					head = 1
 				}
 				data := 0

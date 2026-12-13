@@ -135,7 +135,7 @@ type LsnsOpts struct {
 	NoHead   bool
 	Raw      bool
 	ASCII    bool
-	Version  string // "" 2.41, "2.39", "2.37", "2.32"
+	Version  string // "" 2.41, "2.40", "2.39", "2.37", "2.32"
 	Inode    uint32 // lsns NAMESPACE: its processes
 	hasInode bool
 }
@@ -339,7 +339,7 @@ func PrintLsns(w io.Writer, l *Lsns, o LsnsOpts) {
 	width := make([]int, len(cols))
 	for i := range cols {
 		head := runeLen(cols[i])
-		if o.NoHead && o.Version == "" {
+		if o.NoHead && !headingWidth(o.Version) {
 			head = 1
 		}
 		data := 0

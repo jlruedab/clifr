@@ -18,7 +18,7 @@ type ToolStyle struct {
 	// 22.04), "rhel" (RHEL 8's 0.6-18 and RHEL 9's 0.6-30).
 	Iotop string
 	// Htop: the htop release (htop's screen): "" 3.4.1, "3.3" 3.3.0 (RHEL 9's
-	// EPEL, Ubuntu 24.04), "3.2" 3.2.1 (RHEL 8's EPEL), "3.0" 3.0.5 (Ubuntu 22.04).
+	// and 10's EPEL, Ubuntu 24.04), "3.2" 3.2.1 (RHEL 8's EPEL), "3.0" 3.0.5 (Ubuntu 22.04).
 	Htop string
 	// Sar: the sysstat release (sar): "" 12.7.7, "12.6" 12.6.1 (Ubuntu 24.04),
 	// "12.5" 12.5.x (RHEL 9's 12.5.4, Ubuntu 22.04's 12.5.2), "11.7" 11.7.3 (RHEL 8).
@@ -33,7 +33,7 @@ type ToolStyle struct {
 	// already computes the latter).
 	OldUsed bool
 	// DFListAll: GNU df as upstream, RHEL and Debian have it (checked with
-	// coreutils 8.30, 8.32 and Debian 13's 9.7): devtmpfs and squashfs are
+	// coreutils 8.30, 8.32, 9.5 and Debian 13's 9.7): devtmpfs and squashfs are
 	// listed (Ubuntu's leaves them out).
 	DFListAll bool
 	// LsofNoUnixState: lsof 4.93 (RHEL 8, Ubuntu 22.04): a unix socket's NAME
@@ -79,7 +79,8 @@ type ToolStyle struct {
 	// pid "(unknown)"; the mount point and "..." as path).
 	LslocksOld bool
 	// Lsipc: util-linux's lsipc release: "" 2.41 (System V and POSIX
-	// summary), "2.39" (ubuntu-24.04), "2.37" (rhel-9, ubuntu-22.04), "2.32"
+	// summary), "2.40" (rhel-10: 2.39's text, 2.41's widths without a
+	// heading), "2.39" (ubuntu-24.04), "2.37" (rhel-9, ubuntu-22.04), "2.32"
 	// (rhel-8: limits as plain numbers).
 	Lsipc string
 	// Lscpu: util-linux's lscpu release: "" 2.41, "2.39" (ubuntu-24.04),
@@ -105,13 +106,14 @@ type ToolStyle struct {
 	// Atop210: atop 2.10.0 (Ubuntu 24.04): 2.12.1's lines and views with
 	// 2.7.1's header (no cgroup depth digit, 52 columns of fixed text).
 	Atop210 bool
-	// AtopCutNames: atop before 2.12 (2.11.1: Debian 13): a user or group name
-	// over 8 characters cut to 8, not replaced by the number. Atop271 and
-	// Atop210 imply it.
+	// AtopCutNames: atop before 2.12 (2.11.1: Debian 13, RHEL 10's EPEL): a user
+	// or group name over 8 characters cut to 8, not replaced by the number.
+	// Atop271 and Atop210 imply it.
 	AtopCutNames bool
 	// UnameUnknown: uname -p and -i print "unknown" and -a leaves them out:
-	// upstream's GNU coreutils (Debian: checked on 13) and uutils (Ubuntu 25.10
-	// and later). RHEL's and Ubuntu's GNU coreutils print the machine for both.
+	// upstream's GNU coreutils (checked on Debian 13 and AlmaLinux 10) and uutils
+	// (Ubuntu 25.10 and later). RHEL 8's and 9's and Ubuntu's GNU coreutils print
+	// the machine for both.
 	UnameUnknown bool
 	// WhoUIDs: who prints uids, not names (Ubuntu 26.04's uutils who: its
 	// AppArmor profile denies it /etc/passwd). Set by StyleAt, as UnameUnknown
@@ -132,6 +134,11 @@ type ToolStyle struct {
 	Ifconfig string
 }
 
+// headingWidth is whether util-linux release v (ToolStyle.Lsipc) lets a
+// heading that --noheadings leaves out still set its column's width: before
+// 2.40's libsmartcols (checked with 2.40.2 on AlmaLinux 10).
+func headingWidth(v string) bool { return v != "" && v != "2.40" }
+
 // Styles by distribution and major version (Ubuntu: its release). "current"
 // is the newest tools' (procps-ng 4, coreutils 9.7, lsof 4.99), for unknown
 // distributions and recordings without the distribution (before 2026-10-21).
@@ -146,6 +153,10 @@ var Styles = map[string]ToolStyle{
 		LslocksZeroSize: true, Slabtop3: true, NumastatOld: true, ConntrackOld: true, Mountstats233: true, Procps3: true},
 	"rhel-9": {Name: "rhel-9", Lscpu: "2.37", Lsipc: "2.37", Iotop: "rhel", Htop: "3.3", Sar: "12.5", Atop271: true, DFListAll: true, VmstatTickRates: true, Vmstat: "3.3.17", DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "252", LslocksOld: true, Slabtop3: true,
 		Procps3: true, WNoFrom: true},
+	// AlmaLinux 10.3 (2026-12-13, clifr verify and the capture scripts in a VM):
+	// the current tools but for util-linux 2.40, htop 3.3.0 and atop 2.11.1 (both
+	// EPEL's) and coreutils 9.5, whose uname and df are upstream's.
+	"rhel-10": {Name: "rhel-10", Lsipc: "2.40", Htop: "3.3", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true},
 	"ubuntu-22.04": {Name: "ubuntu-22.04", Bcc: "0.18", Lscpu: "2.37", Lsipc: "2.37", Iotop: "0.6-24", Htop: "3.0", Sar: "12.5", Atop271: true, OldUsed: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.17",
 		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, NetstatIfaceOld: true, LslocksOld: true, Slabtop3: true,
 		NumastatOld: true, ConntrackOld: true, Procps3: true, Ifconfig: UnitsUbuntu2204},

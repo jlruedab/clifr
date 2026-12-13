@@ -17,7 +17,7 @@ _clifr() {
 		return
 		;;
 	--style)
-		COMPREPLY=($(compgen -W "current rhel-8 rhel-9 ubuntu-22.04 ubuntu-24.04 debian-13" -- "$cur"))
+		COMPREPLY=($(compgen -W "current rhel-8 rhel-9 rhel-10 ubuntu-22.04 ubuntu-24.04 debian-13" -- "$cur"))
 		return
 		;;
 	esac

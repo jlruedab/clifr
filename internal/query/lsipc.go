@@ -31,7 +31,7 @@ type LsipcOpts struct {
 	Export   bool   // -e
 	Newline  bool   // -n
 	TimeMode string // --time-format: short, full, iso
-	Version  string // ToolStyle.Lsipc: "" 2.41, "2.39", "2.37", "2.32"
+	Version  string // ToolStyle.Lsipc: "" 2.41, "2.40", "2.39", "2.37", "2.32"
 }
 
 // lsipcCol is one of lsipc's columns: its name, pretty name (--id) and
@@ -497,10 +497,10 @@ func PrintLsipc(w io.Writer, tb *LsipcTable, o LsipcOpts) {
 		}
 		return
 	}
-	// Before util-linux 2.41 the header sets the widths even when not
-	// printed (--noheadings); 2.41's libsmartcols leaves it out.
+	// Before util-linux 2.40 the header sets the widths even when not
+	// printed (--noheadings); 2.40's libsmartcols leaves it out.
 	rows := [][]string{tb.Cols}
-	if o.NoHead && o.Version == "" {
+	if o.NoHead && !headingWidth(o.Version) {
 		rows = rows[:0]
 	}
 	for _, r := range tb.Rows {
@@ -516,7 +516,7 @@ func PrintLsipc(w io.Writer, tb *LsipcTable, o LsipcOpts) {
 	var b strings.Builder
 	printScols(&b, rows, func(i int) bool { c, _ := lsipcColOf(tb.Cols[i]); return c.right }, o.Raw)
 	out := b.String()
-	if o.NoHead && o.Version != "" {
+	if o.NoHead && headingWidth(o.Version) {
 		_, out, _ = strings.Cut(out, "\n")
 	}
 	io.WriteString(w, out)

@@ -805,9 +805,9 @@ free - buff/cache, `df` lists devtmpfs and squashfs, `lsof` without unix
 socket state, `vmstat`'s since-boot rates per CPU-second, `iostat` in
 sysstat 11's layout), RHEL 9 (`df` and `vmstat` as RHEL 8, the rest current)
 and Ubuntu 22.04 (`free`/`top`, `lsof` and `vmstat` as RHEL 8), Ubuntu
-24.04 and Debian 13 (`df` as RHEL 8, `uname -p` "unknown"). Other
+24.04, and Debian 13 and RHEL 10 (`df` as RHEL 8, `uname -p` "unknown"). Other
 distributions, and recordings made before 2026-10-21, get the current tools'
-style. `--style rhel-8|rhel-9|ubuntu-22.04|ubuntu-24.04|debian-13|current` (or `CLIFR_STYLE`)
+style. `--style rhel-8|rhel-9|rhel-10|ubuntu-22.04|ubuntu-24.04|debian-13|current` (or `CLIFR_STYLE`)
 chooses one; a line on stderr says when a style other than current is used.
 
 - `ps aux`, or `-e`/`-p`/`-u`/`-C` with the default format, `-f` or
