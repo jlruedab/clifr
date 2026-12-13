@@ -47,4 +47,21 @@ func TestPrintIPLink(t *testing.T) {
 	if sb.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", sb.String(), want)
 	}
+	// Ubuntu 24.04's and 22.04's ip do not know what a newer kernel sends.
+	for release, want := range map[string]string{
+		"6.1":  " promiscuity 0  allmulti 0 minmtu 256 maxmtu 2304 addrgenmode none numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 tso_max_size 65536 tso_max_segs 65535 gro_max_size 65536 parentbus pci ",
+		"5.15": " promiscuity 0 minmtu 256 maxmtu 2304 addrgenmode none numtxqueues 1 numrxqueues 1 gso_max_size 65536 gso_max_segs 65535 parentbus pci ",
+	} {
+		sb.Reset()
+		PrintIPLink(&sb, []store.LinkRow{wl}, IPLinkOptions{Details: true, Release: release})
+		if !strings.Contains(sb.String(), want) {
+			t.Errorf("%s: got\n%s\nwant\n%s", release, sb.String(), want)
+		}
+		sb.Reset()
+		a := []store.AddrRow{{Index: 4, Family: 10, Scope: 253, PrefixLen: 64, Proto: 3, Metric: -1, Valid: -1, Local: []byte{0xfe, 0x80, 15: 1}}}
+		PrintIPAddr(&sb, []store.LinkRow{wl}, a, IPAddrOptions{OneLine: true, Release: release})
+		if strings.Contains(sb.String(), "proto") || !strings.Contains(sb.String(), "fe80::1/64") {
+			t.Errorf("%s: %q", release, sb.String())
+		}
+	}
 }

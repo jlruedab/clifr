@@ -1302,12 +1302,13 @@ func compareIPLink(db *store.DB, snap snapshot) (Result, error) {
 			return res, nil
 		}
 	}
+	rel := query.StyleAt(db, snap.ts).IPRoute
 	real := parseIPLink(snap.output)
 	rec := parseIPLink(render(func(sb *strings.Builder) {
 		if snap.cmd == "ip -d address" {
-			query.PrintIPAddr(sb, links, addrs, query.IPAddrOptions{Details: true})
+			query.PrintIPAddr(sb, links, addrs, query.IPAddrOptions{Details: true, Release: rel})
 		} else {
-			query.PrintIPLink(sb, links, query.IPLinkOptions{Stats: 1, Details: true})
+			query.PrintIPLink(sb, links, query.IPLinkOptions{Stats: 1, Details: true, Release: rel})
 		}
 	}))
 	res.Real, res.Recon = len(real), len(rec)
@@ -1506,7 +1507,7 @@ func compareIPAddrOneLine(db *store.DB, snap snapshot) (Result, error) {
 		return m
 	}
 	real := parse(snap.output)
-	rec := parse(render(func(sb *strings.Builder) { query.PrintIPAddr(sb, links, addrs, query.IPAddrOptions{OneLine: true}) }))
+	rec := parse(render(func(sb *strings.Builder) { query.PrintIPAddr(sb, links, addrs, query.IPAddrOptions{OneLine: true, Release: query.StyleAt(db, snap.ts).IPRoute}) }))
 	res.Real, res.Recon = len(real), len(rec)
 	for k, r := range real {
 		x, ok := rec[k]

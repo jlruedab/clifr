@@ -71,6 +71,10 @@ type ToolStyle struct {
 	// IPNeighOld: iproute2 5.15's ip neigh: a space before each field
 	// after the link-layer address instead of after it (no trailing space).
 	IPNeighOld bool
+	// IPRoute: iproute2's release (ip link, ip address): "" 6.4 and later
+	// (and RHEL 8's 6.2, whose kernel sends none of what differs), "6.1" (Ubuntu 24.04),
+	// "5.15" (Ubuntu 22.04). See oldIPRoute.
+	IPRoute string
 	// NetstatIfaceOld: net-tools before commit 7beb19e (2018, Ubuntu 22.04's
 	// 1.60+git20181103): netstat -i's names cut to 8 columns, not 15.
 	NetstatIfaceOld bool
@@ -163,11 +167,11 @@ var Styles = map[string]ToolStyle{
 	"rhel-10": {Name: "rhel-10", Lsipc: "2.40", Htop: "3.3", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true,
 		WNoFrom: true, WLogindTTY: true},
 	"ubuntu-22.04": {Name: "ubuntu-22.04", Bcc: "0.18", Lscpu: "2.37", Lsipc: "2.37", Iotop: "0.6-24", Htop: "3.0", Sar: "12.5", Atop271: true, OldUsed: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.17",
-		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, NetstatIfaceOld: true, LslocksOld: true, Slabtop3: true,
+		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, IPRoute: "5.15", NetstatIfaceOld: true, LslocksOld: true, Slabtop3: true,
 		NumastatOld: true, ConntrackOld: true, Procps3: true, Ifconfig: UnitsUbuntu2204},
 	// Ubuntu 24.04.5 (2026-11-21): the current tools' style and atop 2.10.0
 	// (checked against its root captures of every view in a VM).
-	"ubuntu-24.04": {Name: "ubuntu-24.04", LslocksOld: true, Bcc: "0.29", Lscpu: "2.39", Lsipc: "2.39", Htop: "3.3", Sar: "12.6", DmesgCaller: true, Atop210: true,
+	"ubuntu-24.04": {Name: "ubuntu-24.04", IPRoute: "6.1", LslocksOld: true, Bcc: "0.29", Lscpu: "2.39", Lsipc: "2.39", Htop: "3.3", Sar: "12.6", DmesgCaller: true, Atop210: true,
 		Ifconfig: UnitsUbuntu},
 	// Debian 13.7's tools (2026-12-13, clifr verify and the capture scripts in a
 	// VM): the current ones but for atop 2.11.1 and coreutils without Ubuntu's

@@ -558,7 +558,8 @@ wait for the user's go-ahead.
   rows from RTM_NEWADDR/DELADDR notifications at receive time (`seq` orders one ms). A moment =
   the last snapshot before it plus the changes after (`query.AddrsAt`); lifetimes counted down.
 - `routing` (schema 5): routes and rules as raw rtnetlink messages (`msg`, parsed when printed:
-  `query/iproute.go`, `iprule.go`), `kind` route|rule, `key` (`rtnl.RouteKey`/`RuleKey`) for
+  `query/iproute.go`, `iprule.go`), `kind` route|rule, `key` (`rtnl.RouteKey`/`RuleKey`; `RoutingAt`
+  computes a route's from `msg`: recorded without src before 2026-12-13, when two routes differing only in src were one) for
   changes; same present/add/del scheme as `addrs`, plus a re-dump ~1 s after changes (at most
   every 10 s, not above 50,000 routes) so the kernel's order is recorded.
 - `kmsg` (schema 6): /dev/kmsg records (`kind` msg: seq, prio, mono_us, caller, msg as the kernel

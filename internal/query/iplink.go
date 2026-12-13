@@ -82,9 +82,24 @@ type IPLinkOptions struct {
 	Details bool
 	Dev     string
 	Addr    bool
+	Release string                         // ToolStyle.IPRoute
 	family  bool                           // ip -4/-6 address: no link/ line unless -d
 	inet6   bool                           // ip -6 address: the kernel's IPv6 view of a link (name, flags, mtu, state, address)
 	after   func(io.Writer, store.LinkRow) // ip address: the link's addresses
+}
+
+// oldIPRoute takes out of a link what iproute2's release does not know, and
+// so does not print, though a newer kernel sends it (Ubuntu 24.04's 6.8
+// kernel with iproute2 6.1; 22.04's hardware-enablement kernels with 5.15).
+// From ip/ipaddress.c of 5.15.0, 6.1.0, 6.3.0, 6.4.0, 6.15.0 and 6.19.0.
+func oldIPRoute(l *store.LinkRow, release string) {
+	if release == "" {
+		return
+	}
+	l.GSOIPv4MaxSize, l.GROIPv4MaxSize, l.NetnsImmutable = -1, -1, -1 // 6.3, after 6.15
+	if release == "5.15" {
+		l.Allmulti, l.TSOMaxSize, l.TSOMaxSegs, l.GROMaxSize = -1, -1, -1, -1
+	}
 }
 
 // IFF_* flags in the order iproute2 prints them.
@@ -143,6 +158,7 @@ func PrintIPLink(w io.Writer, links []store.LinkRow, o IPLinkOptions) {
 		if o.Dev != "" && l.Name != o.Dev {
 			continue
 		}
+		oldIPRoute(&l, o.Release)
 		var b strings.Builder
 		name, mdown := l.Name, false
 		if l.Link >= 0 {
@@ -274,7 +290,11 @@ func PrintIPLink(w io.Writer, links []store.LinkRow, o IPLinkOptions) {
 				}
 			}
 			opt(l.Promiscuity, " promiscuity %d ")
-			opt(l.Allmulti, "allmulti %d ")
+			if o.Release == "6.1" {
+				opt(l.Allmulti, " allmulti %d ") // before 6.4: two spaces
+			} else {
+				opt(l.Allmulti, "allmulti %d ")
+			}
 			opt(l.MinMTU, "minmtu %d ")
 			opt(l.MaxMTU, "maxmtu %d ")
 			if l.NetnsImmutable == 1 {

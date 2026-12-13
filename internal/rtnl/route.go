@@ -147,12 +147,14 @@ func RouteTable(body []byte) int {
 }
 
 // RouteKey identifies a route across its changes: the family, table, type,
-// destination, source, TOS, metric, outgoing interface and gateway.
+// destination, source, TOS, metric, outgoing interface, gateway and preferred
+// source (the kernel keeps two routes that differ only in src: two addresses
+// with the same network address, ip route append).
 func RouteKey(body []byte) string {
 	if len(body) < rtmsgLen {
 		return ""
 	}
-	var dst, src, gw []byte
+	var dst, src, gw, pref []byte
 	var prio, oif uint32
 	Attrs(body, rtmsgLen, func(typ int, v []byte) {
 		switch typ {
@@ -162,6 +164,8 @@ func RouteKey(body []byte) string {
 			src = v
 		case RTAGateway:
 			gw = v
+		case RTAPrefsrc:
+			pref = v
 		case RTAPriority:
 			if len(v) >= 4 {
 				prio = binary.NativeEndian.Uint32(v)
@@ -172,8 +176,8 @@ func RouteKey(body []byte) string {
 			}
 		}
 	})
-	return fmt.Sprintf("%d|%d|%d|%x/%d|%x/%d|%d|%d|%d|%x", body[0], RouteTable(body), body[7], dst, body[1], src, body[2],
-		body[3], prio, oif, gw)
+	return fmt.Sprintf("%d|%d|%d|%x/%d|%x/%d|%d|%d|%d|%x|%x", body[0], RouteTable(body), body[7], dst, body[1], src, body[2],
+		body[3], prio, oif, gw, pref)
 }
 
 // RuleKey identifies a rule: all of it (a change is a new rule).

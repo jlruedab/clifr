@@ -522,6 +522,8 @@ func prepareIP(p parsed, c *runCtx) (func() error, error) {
 			}
 		}
 		r := report{Links: links}
+		lo.Release = query.StyleAt(c.db, t).IPRoute
+		ao.Release = lo.Release
 		if obj == "address" {
 			if r.Addrs, err = query.AddrsAt(c.db, t); err != nil {
 				return nil, nil, err

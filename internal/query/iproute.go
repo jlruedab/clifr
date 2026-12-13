@@ -37,8 +37,14 @@ func RoutingAt(db *store.DB, t int64, kind string) ([]store.RoutingRow, error) {
 		if err := rows.Scan(&r.TS, &r.Action, &r.Key, &r.Seq, &r.Family, &r.Msg); err != nil {
 			return nil, err
 		}
+		if kind == "route" { // not the recorded key: before 2026-12-13 without src
+			r.Key = rtnl.RouteKey(r.Msg)
+		}
 		i, ok := at[r.Key]
 		switch {
+		case r.Action == "present": // a dump: every row is a route of its own
+			at[r.Key] = len(list)
+			list = append(list, r)
 		case r.Action == "del" && ok:
 			list = append(list[:i], list[i+1:]...)
 			at = map[string]int{}

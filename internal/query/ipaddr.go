@@ -73,6 +73,7 @@ type IPAddrOptions struct {
 	OneLine, Details bool
 	Family           int // 0 all, 2 inet, 10 inet6
 	Dev              string
+	Release          string // ToolStyle.IPRoute
 }
 
 // IFA_F_* in the order iproute2 prints them (temporary: secondary of IPv6).
@@ -195,6 +196,9 @@ func PrintIPAddr(w io.Writer, links []store.LinkRow, addrs []store.AddrRow, o IP
 		for _, fam := range []int{2, 10} {
 			for _, a := range addrs {
 				if a.Index == l.Index && a.Family == fam && (o.Family == 0 || o.Family == fam) {
+					if o.Release != "" {
+						a.Proto = 0 // IFA_PROTO: printed since 6.4
+					}
 					out = append(out, a)
 				}
 			}
@@ -221,7 +225,7 @@ func PrintIPAddr(w io.Writer, links []store.LinkRow, addrs []store.AddrRow, o IP
 			keep = append(keep, l)
 		}
 	}
-	PrintIPLink(w, keep, IPLinkOptions{Details: o.Details, Dev: o.Dev, Addr: true, family: o.Family != 0, inet6: o.Family == 10, after: func(w io.Writer, l store.LinkRow) {
+	PrintIPLink(w, keep, IPLinkOptions{Details: o.Details, Dev: o.Dev, Addr: true, Release: o.Release, family: o.Family != 0, inet6: o.Family == 10, after: func(w io.Writer, l store.LinkRow) {
 		for _, a := range of(l) {
 			var b strings.Builder
 			printAddr(&b, a, "\n")

@@ -87,3 +87,37 @@ func TestIPRouteAndRule(t *testing.T) {
 		t.Errorf("ip rule: %q", sb.String())
 	}
 }
+
+// TestRoutesDifferingInSrc: two routes with only another preferred source
+// (Rocky 8: the broadcast routes of 10.97.0.1/24 and 10.97.1.1/16) are two,
+// also in a recording whose keys leave the source out.
+func TestRoutesDifferingInSrc(t *testing.T) {
+	base := int64(1_790_000_000_000)
+	brd := func(src string) []byte {
+		return rtmsg(2, 32, 255, 2, 253, 3, 0, rta(rtnl.RTATable, u32b(255)), rta(rtnl.RTADst, ipb("10.97.0.0")),
+			rta(rtnl.RTAPrefsrc, ipb(src)), rta(rtnl.RTAOif, u32b(4)))
+	}
+	row := func(ts int64, action string, seq int, src string) store.RoutingRow {
+		return store.RoutingRow{TS: ts, Kind: "route", Action: action, Seq: seq, Family: 2, Key: "old", Msg: brd(src)}
+	}
+	db := testrec.Open(t, nil,
+		&store.Batch{Sample: store.Sample{TS: base}, Routing: []store.RoutingRow{row(base, "present", 0, "10.97.0.1"), row(base, "present", 1, "10.97.1.1")}},
+		&store.Batch{Sample: store.Sample{TS: base + 10_000}, Routing: []store.RoutingRow{
+			row(base+1000, "add", 1, "10.97.2.1"), row(base+2000, "del", 2, "10.97.0.1")}})
+	for at, want := range map[int64]string{500: "10.97.0.1 10.97.1.1", 1500: "10.97.0.1 10.97.1.1 10.97.2.1", 2500: "10.97.1.1 10.97.2.1"} {
+		rows, err := RoutingAt(db, base+at, "route")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range rows {
+			var sb strings.Builder
+			PrintIPRoute(&sb, []store.RoutingRow{r}, IPRouteOptions{}, func(int) string { return "eth0" }, base)
+			_, src, _ := strings.Cut(strings.TrimSpace(sb.String()), " src ")
+			got = append(got, src)
+		}
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("+%d ms: %q, want %q", at, s, want)
+		}
+	}
+}
