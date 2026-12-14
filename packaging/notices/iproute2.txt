@@ -8,6 +8,7 @@ written anew in Go:
 - internal/query/iplinkinfo.go: the parameters of the interface types
   (ip/iplink_bridge.c, iplink_bridge_slave.c, iplink_bond.c,
   iplink_bond_slave.c, iplink_vlan.c, iplink_vxlan.c, iplink_macvlan.c,
+  iptuntap.c,
   lib/bridge.c, lib/ll_proto.c).
 - internal/query/ipaddr.go: the address lines (print_addrinfo, ip/ipaddress.c).
 - internal/query/iproute.go: the route selection and flags (filter_nlmsg,

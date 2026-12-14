@@ -23,10 +23,10 @@ func init() {
 	ignoredFields["df -al -x autofs"] = ignoredFields["df"]
 	ignoredFields["findmnt"] = "none; the whole line (tree, source, type, options)"
 	ignoredFields["uname -a"] = "none"
-	ignoredFields["ip -s -d link"] = "the parameters of interface types clifr prints by name only (gre, sit, tun, ...); counters that moved within 1% or 100 count as churn-changed"
+	ignoredFields["ip -s -d link"] = "the parameters of interface types clifr prints by name only (gre, sit, vrf, ...); counters that moved within 1% or 100 count as churn-changed"
 	ignoredFields["netstat -i"] = "none; counters that moved within 1% or 100 count as churn-changed"
 	ignoredFields["netstat -ie"] = ignoredFields["netstat -i"]
-	ignoredFields["ip -d address"] = "the parameters of interface types clifr prints by name only (gre, sit, tun, ...); numbers that moved within 1% or 100 count as churn-changed"
+	ignoredFields["ip -d address"] = "the parameters of interface types clifr prints by name only (gre, sit, vrf, ...); numbers that moved within 1% or 100 count as churn-changed"
 	ignoredFields["ip -o addr"] = "none; lifetimes that counted down by up to 5 s count as churn-changed"
 	ignoredFields["ip route show table all"] = "none; an expiring route's time left within 5 s"
 	ignoredFields["ip -6 route show table all"] = ignoredFields["ip route show table all"]
@@ -1270,7 +1270,7 @@ func parseIPLink(out string) map[string][]string {
 }
 
 // kindLine drops the parameters of an interface type clifr prints by name
-// only (gre, sit, tun, ...): "    gre remote any ... addrgenmode eui64 ..." ->
+// only (gre, sit, vrf, ...): "    gre remote any ... addrgenmode eui64 ..." ->
 // "    gre addrgenmode eui64 ...".
 func kindLine(l string) string {
 	f := strings.Fields(l)

@@ -97,7 +97,7 @@ func TestCompareIfaces(t *testing.T) {
 func TestKindLine(t *testing.T) {
 	for in, want := range map[string]string{
 		"    gre remote any local any ttl inherit addrgenmode eui64 numtxqueues 1": "    gre addrgenmode eui64 numtxqueues 1",
-		"    tun type tap pi off numtxqueues 1":                                    "    tun numtxqueues 1",
+		"    vrf table 10 numtxqueues 1":                                           "    vrf numtxqueues 1",
 		"    bridge forward_delay 1500 addrgenmode eui64":                          "    bridge forward_delay 1500 addrgenmode eui64",
 		"    bond_slave state ACTIVE addrgenmode eui64":                            "    bond_slave state ACTIVE addrgenmode eui64",
 		"      egress-qos-map { 0:7 } addrgenmode eui64":                           "      egress-qos-map { 0:7 } addrgenmode eui64",

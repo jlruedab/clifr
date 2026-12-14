@@ -6,13 +6,13 @@
 # Options an older ip or kernel does not have are skipped (setup.txt).
 set -u
 export LC_ALL=C PATH=$PATH:/usr/sbin:/sbin
-clifrd=$1 out=$2
-rm -rf "$out"; mkdir -p "$out"
+clifrd=${1:?CLIFRD} out=${2:?OUTDIR}
+mkdir "$out" || exit 1 # a new directory: nothing is ever deleted here
 t() { ip "$@" >>"$out/setup.txt" 2>&1 || echo "SKIPPED: ip $*" >>"$out/setup.txt"; }
 up() { for i in "$@"; do t link set "$i" up; done; }
 clean() { for i in $(ls /sys/class/net | grep '^ck'); do ip link del "$i" 2>/dev/null; done; }
 clean
-for m in bridge bonding 8021q vxlan macvlan macvtap dummy veth; do modprobe $m 2>>"$out/setup.txt"; done
+for m in bridge bonding 8021q vxlan macvlan macvtap dummy veth tun; do modprobe $m 2>>"$out/setup.txt"; done
 
 # dummies and veths to build on
 for i in 0 1 2 3 4 5 6 7; do t link add ckd$i type dummy; done
@@ -98,6 +98,12 @@ t link set ckmvsrc type macvlan macaddr add 02:00:00:00:00:02
 t link add link ckd7 name ckmvnodst type macvlan mode source nodst bcqueuelen 2000
 t link set ckmvnodst type macvlan bclim 5
 t link add link ckd5 name ckmvtap type macvtap mode bridge
+
+# tun and tap, kept by the kernel without a program; an owner with a name and
+# one without
+t tuntap add name cktun1 mode tun
+t tuntap add name cktap1 mode tap user nobody group adm multi_queue vnet_hdr pi
+t tuntap add name cktap2 mode tap user 54321 group 54322
 
 up $(ls /sys/class/net | grep '^ck')
 sleep 35 # spanning tree and LACP settle

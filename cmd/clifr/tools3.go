@@ -418,7 +418,7 @@ func ipTool() *tool {
 		about: "network interfaces, addresses, routes, rules, neighbours and named namespaces, as iproute2 ip prints them",
 		opts: []opt{
 			{short: 's', long: "stats", help: "link: statistics (twice: also the error counters)"},
-			{short: 'd', long: "details", help: "details (and the parameters of bridges, bonds, VLANs, VXLANs, macvlans)"},
+			{short: 'd', long: "details", help: "details (and the parameters of bridges, bonds, VLANs, VXLANs, macvlans, tun/tap)"},
 			{short: 'o', long: "oneline", help: "address: one line per address"},
 			{short: '4', help: "IPv4 only (route and rule: the default)"},
 			{short: '6', help: "IPv6 only"},
@@ -429,7 +429,7 @@ func ipTool() *tool {
 			"T (clifrd records each change as the kernel announces it, and the kernel's order of routes and",
 			"rules about a second after changes). Recorded since",
 			"2026-10-21, printed in iproute2 6.19's layout. -d prints the generic attributes and an",
-			"interface's type with the parameters of bridge, bond, vlan, vxlan, macvlan and macvtap",
+			"interface's type with the parameters of bridge, bond, vlan, vxlan, macvlan, macvtap and tun",
 			"interfaces and of a bridge's or bond's ports (other types: the name only).",
 			"--since: one report per sample with --samples.",
 			"neigh: the neighbour table dumped at the system sample at or before T (since schema 9), its",

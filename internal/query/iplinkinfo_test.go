@@ -54,7 +54,7 @@ func TestLinkInfo(t *testing.T) {
 			printLinkInfo(&strings.Builder{}, f[1], c, "", func(uint32) string { return "" })
 		}
 	}
-	for _, k := range []string{"bridge", "bridge_slave", "bond", "bond_slave", "vlan", "vxlan", "macvlan", "macvtap"} {
+	for _, k := range []string{"bridge", "bridge_slave", "bond", "bond_slave", "vlan", "vxlan", "macvlan", "macvtap", "tun"} {
 		if kinds[k] == 0 {
 			t.Errorf("no case for %s", k)
 		}
@@ -104,7 +104,9 @@ func TestLinkInfoReleases(t *testing.T) {
 		{"vlan", "", nla(1, 5, 0), "protocol 802.1q id 5 "},
 		{"vlan", "", join(nla(1, 5, 0), nla(2, le(0x2c, 0xffffffff)...)), "protocol 802.1q id 5 <MVRP,LOOSE_BINDING,20> "},
 		{"vlan", "", nla(2, le(1, 1)...), ""}, // no id: nothing
-		{"tun", "", nla(1, 5, 0), ""},
+		{"vrf", "", nla(1, 5, 0, 0, 0), ""},
+		{"tun", "", join(nla(3, 1), nla(4, 1), nla(5, 0), nla(7, 1), nla(8, le(2)...), nla(9, le(1)...), nla(6, 1)),
+			"type tun pi on vnet_hdr off multi_queue numqueues 2 numdisabled 1 persist on "},
 	} {
 		var b strings.Builder
 		printLinkInfo(&b, c.kind, c.data, c.release, func(i uint32) string { return fmt.Sprintf("if%d", i) })

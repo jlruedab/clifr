@@ -1,5 +1,5 @@
 // This file follows iproute2's ip/iplink_bridge.c, iplink_bridge_slave.c, iplink_bond.c, iplink_bond_slave.c,
-// iplink_vlan.c, iplink_vxlan.c, iplink_macvlan.c and lib/bridge.c, lib/ll_proto.c (GPL-2.0-or-later), used under
+// iplink_vlan.c, iplink_vxlan.c, iplink_macvlan.c, iptuntap.c and lib/bridge.c, lib/ll_proto.c (GPL-2.0-or-later), used under
 // the GPL-3.0: see LICENSING.md and packaging/notices/iproute2.txt.
 
 package query
@@ -12,7 +12,7 @@ import (
 )
 
 // linkInfo prints what ip -d link shows of an interface's type (bridge, bond,
-// vlan, vxlan, macvlan, macvtap) or of its place in a bridge or bond, from
+// vlan, vxlan, macvlan, macvtap, tun) or of its place in a bridge or bond, from
 // the kernel's own attributes (IFLA_INFO_DATA, IFLA_INFO_SLAVE_DATA) as
 // recorded. Attributes are printed in iproute2's order, not the kernel's.
 // From 5.15.0 to 7.3.0: since says what an older release does not print.
@@ -28,7 +28,7 @@ type linkInfo struct {
 var linkKinds = map[string]func(*linkInfo){
 	"bridge": (*linkInfo).bridge, "bridge_slave": (*linkInfo).bridgeSlave, "bond": (*linkInfo).bond,
 	"bond_slave": (*linkInfo).bondSlave, "vlan": (*linkInfo).vlan, "vxlan": (*linkInfo).vxlan,
-	"macvlan": (*linkInfo).macvlan, "macvtap": (*linkInfo).macvlan,
+	"macvlan": (*linkInfo).macvlan, "macvtap": (*linkInfo).macvlan, "tun": (*linkInfo).tun,
 }
 
 // KnownLinkKind: ip -d link prints kind's parameters, not its name only.
@@ -790,5 +790,33 @@ func (p *linkInfo) macvlan() {
 		if m.typ == 4 && len(m.data) >= 6 {
 			p.f("%s ", llAddr(m.data[:6], 1))
 		}
+	}
+}
+
+// tun prints tun and tap interfaces (the kernel's kind is tun for both).
+func (p *linkInfo) tun() {
+	if v, ok := p.u8(3); ok {
+		switch v {
+		case 1:
+			p.f("type tun ")
+		case 2:
+			p.f("type tap ")
+		default:
+			p.f("type UNKNOWN:%d ", v)
+		}
+	}
+	p.onOff(4, "pi")
+	p.onOff(5, "vnet_hdr")
+	if v, _ := p.u8(7); v != 0 {
+		p.f("multi_queue ")
+		p.num32(8, "numqueues")
+		p.num32(9, "numdisabled")
+	}
+	p.onOff(6, "persist")
+	if v, ok := p.u32(1); ok {
+		p.f("user %s ", UserName(int(v), false))
+	}
+	if v, ok := p.u32(2); ok {
+		p.f("group %s ", GroupName(int(v)))
 	}
 }

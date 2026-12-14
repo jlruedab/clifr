@@ -150,7 +150,7 @@ func llAddr(b []byte, typ int) string {
 
 // PrintIPLink prints the links like iproute2 6.19's ip [-s [-s]] [-d] link.
 // -d prints the parameters of the interface types printLinkInfo knows (bridge,
-// bond, vlan, vxlan, macvlan), of others the type's name only.
+// bond, vlan, vxlan, macvlan, tun), of others the type's name only.
 func PrintIPLink(w io.Writer, links []store.LinkRow, o IPLinkOptions) {
 	byIndex := map[int64]store.LinkRow{}
 	for _, l := range links {
