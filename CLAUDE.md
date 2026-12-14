@@ -108,7 +108,7 @@ wait for the user's go-ahead.
   file protection (`protect.go`, `--protect-files`, on by default (the user, 2026-12-13; `pqstore.Options.Protect` itself is off): FS_IOC_SETFLAGS +i on each finished file, open files and
   seal.state included, +a on integrity logs, against an accidental rm -rf; every delete or replacement of a store file goes
   through `removeFile`/`replaceDurable`, which clear the flag on EPERM, whatever the option; CAP_LINUX_IMMUTABLE is always in the
-  unit so that turning it off can clear them; without the option `Open` clears leftovers; `clifrd unprotect`, run by the packages'
+  unit so that turning it off can clear them; without the option `Open` clears leftovers; `Open` refuses marked files it may not clear (no capability: `checkClearable`, 2026-12-14; merging them again would double their rows), `compact` skips such an hour; `clifrd unprotect`, run by the packages'
   removal; VM check bench/results/protect-20261213),
   the integrity log of every file written (`integrity.go`, `integrity/DAY.log`; `clifr verify --integrity`).
 - `internal/duck/` — loads a Parquet data directory into in-memory DuckDB with the v1 table names.

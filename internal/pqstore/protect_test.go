@@ -203,3 +203,83 @@ func TestProtectReal(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestProtectNotClearable: protected files and no capability to clear them.
+// Open refuses and changes nothing; a store that is already open neither
+// merges them nor repeats a merge whose parts stayed.
+func TestProtectNotClearable(t *testing.T) {
+	dir := t.TempDir()
+	var denied error // what setting a flag returns
+	fakeFlags(t, nil)
+	set := setFileFlags
+	setFileFlags = func(fd int, v uint32) error {
+		if denied != nil {
+			return denied
+		}
+		return set(fd, v)
+	}
+	s, err := Open(dir, Options{Protect: true, Logf: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hour := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
+	day := filepath.Join(dir, Dir("guard_events"), hour.Format("2006-01-02"))
+	part := func(i int) string { return filepath.Join(day, fmt.Sprintf("%02d-%02d.parquet", hour.Hour(), i*5)) }
+	for i := range 3 {
+		if err := writeFile(part(i), guardRows(10, hour.UnixMilli())); err != nil {
+			t.Fatal(err)
+		}
+		s.protect.set(part(i), flagImmutable)
+	}
+	names := func() string {
+		var out []string
+		filepath.WalkDir(dir, func(p string, d os.DirEntry, _ error) error { out = append(out, p); return nil })
+		return strings.Join(out, " ")
+	}
+	before := names()
+	current := time.Now().UTC().Truncate(time.Hour)
+
+	denied = syscall.EPERM
+	for range 2 {
+		if err := s.compact(current, func() {}); !errors.Is(err, syscall.EPERM) {
+			t.Errorf("compact: %v", err)
+		}
+	}
+	for _, on := range []bool{true, false} {
+		if _, err := Open(dir, Options{Protect: on, Logf: t.Logf}); err == nil || !strings.Contains(err.Error(), "CAP_LINUX_IMMUTABLE") {
+			t.Errorf("Open (protect %v): %v", on, err)
+		}
+	}
+	if now := names(); now != before {
+		t.Errorf("files changed:\n%s\n%s", before, now)
+	}
+	denied = syscall.EOPNOTSUPP // not a matter of capabilities: no refusal
+	if err := checkClearable(dir); err != nil {
+		t.Errorf("checkClearable: %v", err)
+	}
+
+	denied = nil
+	if err := s.compact(current, func() {}); err != nil {
+		t.Errorf("compact: %v", err)
+	}
+	out := filepath.Join(day, fmt.Sprintf("%02d.parquet", hour.Hour()))
+	if n := rowsIn(t, out); n != 30 {
+		t.Errorf("merged %d rows, want 30", n)
+	}
+	if left, _ := os.ReadDir(day); len(left) != 1 {
+		t.Errorf("%d files left, want 1", len(left))
+	}
+
+	// A merged part that stayed behind is deleted later, not merged again.
+	if err := writeFile(part(0), guardRows(10, hour.UnixMilli())); err != nil {
+		t.Fatal(err)
+	}
+	s.merged = map[string]bool{part(0): true}
+	if err := s.compact(current, func() {}); err != nil {
+		t.Errorf("compact: %v", err)
+	}
+	if n := rowsIn(t, out); n != 30 || len(s.merged) != 0 || fileExists(part(0)) {
+		t.Errorf("%d rows, merged %v, part there %v", n, s.merged, fileExists(part(0)))
+	}
+	s.Close()
+}

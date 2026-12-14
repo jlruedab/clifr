@@ -157,6 +157,56 @@ func CanProtect(dir string) error {
 	return nil
 }
 
+// clearable: the store can delete paths, as far as their protection goes.
+// The first protected one is tried: cleared and set again.
+func clearable(paths []string) error {
+	for _, p := range paths {
+		v, err := protection(p)
+		if err != nil || v == 0 {
+			continue
+		}
+		if _, err := unprotectFile(p); err != nil {
+			return err
+		}
+		_, err = changeFlags(p, v, 0)
+		return err
+	}
+	return nil
+}
+
+// protection is which of the two flags a file has.
+func protection(path string) (uint32, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer unix.Close(fd)
+	v, err := getFileFlags(fd)
+	return v & (flagImmutable | flagAppend), err
+}
+
+// checkClearable refuses a recording with protected files when this process
+// may not clear them (no CAP_LINUX_IMMUTABLE: a unit without it, a
+// container). The store could neither merge nor expire them, replace the
+// open files or store the next sealing key.
+func checkClearable(dir string) error {
+	if err := CanProtect(dir); !errors.Is(err, syscall.EPERM) {
+		return nil // also a full disk, or a file system without flags
+	}
+	n := 0
+	eachProtected(dir, func(p string, _ uint32) {
+		if v, err := protection(p); err == nil && v != 0 {
+			n++
+		}
+	})
+	if n == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d files of the recording in %s are protected (immutable) and clifrd may not change that here: it needs the "+
+		"capability CAP_LINUX_IMMUTABLE. Add it to CapabilityBoundingSet= of its systemd unit, or run \"clifrd unprotect\" as root "+
+		"to record without protection. Nothing was changed", n, dir)
+}
+
 // eachProtected calls fn for every file protection covers, with its flag:
 // the data files (dated and open), the integrity logs and the sealing state.
 func eachProtected(dir string, fn func(path string, flag uint32)) {

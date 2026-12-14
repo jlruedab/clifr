@@ -262,8 +262,9 @@ type Store struct {
 	diskFull        bool                   // the last flush failed for space
 	ilog            *integrityLog          // checksums of the files written (integrity.go)
 	protect         *protector
-	textBytes       int64 // command lines and paths written since the last flush (FlushBytes)
-	unknown         int   // updates/closes for ids this run does not hold
+	merged          map[string]bool // parts in their hour file that could not be deleted (compact)
+	textBytes       int64           // command lines and paths written since the last flush (FlushBytes)
+	unknown         int             // updates/closes for ids this run does not hold
 
 	bytes atomic.Int64
 	busy  atomic.Bool // maintenance running
@@ -304,6 +305,9 @@ func Open(dir string, opt Options) (*Store, error) {
 	var ts unix.Timespec
 	if unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts) == nil {
 		s.openMonoUS = ts.Nano() / 1000
+	}
+	if err := checkClearable(dir); err != nil { // before anything is changed
+		return nil, err
 	}
 	if err := renameDirs(dir, opt.Logf); err != nil {
 		return nil, fmt.Errorf("rename table directories: %w", err)
@@ -1059,6 +1063,12 @@ func (s *Store) compact(current time.Time, done func()) error {
 		if !h.start().Before(current) {
 			continue
 		}
+		if s.merged[h.path] { // never merged twice: only its deletion is missing
+			if err := s.removeMerged(h.path); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
 		k := h.table + "/" + h.day + "/" + h.hour
 		if groups[k] == nil {
 			keys = append(keys, k)
@@ -1078,6 +1088,10 @@ func (s *Store) compact(current time.Time, done func()) error {
 		for _, h := range g {
 			paths = append(paths, h.path)
 		}
+		if err := clearable(paths); err != nil { // merged, the parts would stay: rows twice
+			errs = append(errs, fmt.Errorf("%s: not merged: %w%s", k, err, protectHint(err)))
+			continue
+		}
 		out := filepath.Join(s.dir, Dir(g[0].table), g[0].day, g[0].hour+".parquet")
 		if err := compactors[g[0].table](paths, out); err != nil {
 			// That hour keeps its parts (readers skip a damaged one); the
@@ -1091,12 +1105,30 @@ func (s *Store) compact(current time.Time, done func()) error {
 		}
 		for _, h := range g {
 			if h.path != out {
-				s.removeData(h.path, "compacted")
+				if err := s.removeMerged(h.path); err != nil {
+					errs = append(errs, err)
+				}
 			}
 		}
 		done()
 	}
 	return errors.Join(errs...)
+}
+
+// removeMerged deletes a part whose rows are in its hour file. One that
+// cannot be deleted is remembered, so that compact does not merge it again;
+// recover deletes it at the next start.
+func (s *Store) removeMerged(p string) error {
+	err := s.removeData(p, "compacted")
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		delete(s.merged, p)
+		return nil
+	}
+	if s.merged == nil {
+		s.merged = map[string]bool{}
+	}
+	s.merged[p] = true
+	return err
 }
 
 var compactors = map[string]func(parts []string, out string) error{

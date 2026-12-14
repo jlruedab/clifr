@@ -28,7 +28,7 @@ sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL,
 ```
 
 - **You can no longer simply delete the files in `/var/lib/clifr`**, not even as root: `rm` says `Operation not permitted` (see "The recording survives" below). This is on after the upgrade without any change to `clifrd.yml`. To delete files yourself, stop clifrd and run `sudo clifrd unprotect`; `protect_files: false` turns the protection off. Removing the package does what it did before.
-- **The service has one more capability**, `CAP_LINUX_IMMUTABLE`, which the protection needs. If you replaced the unit's `CapabilityBoundingSet=` in a drop-in (as for eBPF on RHEL 8), add it there; without it clifrd logs a warning and records unprotected.
+- **The service has one more capability**, `CAP_LINUX_IMMUTABLE`, which the protection needs. If you replaced the unit's `CapabilityBoundingSet=` in a drop-in (as for eBPF on RHEL 8), add it there. Without it clifrd logs a warning and records unprotected; if the recording already has protected files, it does not start and says what to do.
 - **Going back to 0.4.0**: first `sudo systemctl stop clifrd && sudo clifrd unprotect`, then install 0.4.0, delete the `protect_files` line if your `clifrd.yml` still has it (0.4.0 refuses settings it does not know), and start clifrd. Without `unprotect`, 0.4.0 cannot delete the protected files and the recording grows past its limits.
 - **Recordings have the same format** (schema 20): clifr 0.4.0 reads those of 0.5.0, and the other way round.
 
