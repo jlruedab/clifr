@@ -168,7 +168,7 @@ Now [check the installation](#check-the-installation).
 
 ## 5. Installing without packages
 
-On another architecture, or to try clifr without packages, build the binaries and install them by hand. You need Go 1.25 or later (the source pins its exact toolchain, which `go` downloads by itself) and, for `clifr`, a C++ compiler (`g++`):
+On another architecture, or to try clifr without packages, build the binaries and install them by hand. You need Go 1.26 or later (the source pins its exact toolchain, which `go` downloads by itself) and, for `clifr`, a C++ compiler (`g++`):
 
 ```sh
 CGO_ENABLED=0 go build -o clifrd ./cmd/clifrd   # static recorder

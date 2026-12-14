@@ -350,7 +350,7 @@ clifr has no telemetry: if you have tried it, please say where and how in
 
 To install from packages, see the [installation guide](install.md).
 
-Two binaries, Go 1.25 or newer (go.mod pins toolchain go1.26.8, which an older
+Two binaries, Go 1.26 or newer (go.mod pins toolchain go1.27.5, which an older
 `go` downloads by itself):
 
     CGO_ENABLED=0 go build -o clifrd ./cmd/clifrd   # the recorder: static, pure Go

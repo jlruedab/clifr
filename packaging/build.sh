@@ -28,6 +28,15 @@ DOCKER=${DOCKER:-docker}
 # and rpmbuild are still installed with dnf at build time (printed below).
 IMAGE=${IMAGE:-rockylinux:8@sha256:9794037624aaa6212aeada1d28861ef5e0a935adaf93e4ef79837119f2a2d04c}
 
+# The Go both programs are built with (its standard library is part of them):
+# go.mod's toolchain or newer. go downloads it, unless GOTOOLCHAIN forbids it.
+want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
+have=$(go env GOVERSION)
+if [ -z "$want" ] || [ "$(printf '%s\n' "${want#go}" "${have#go}" | sort -V | head -1)" != "${want#go}" ]; then
+	echo "build.sh: Go is $have, go.mod wants ${want:-a toolchain line} or newer (GOTOOLCHAIN=$(go env GOTOOLCHAIN))" >&2
+	exit 1
+fi
+
 maintainer="Jorge L. Rueda B. <jlrueda@gmail.com>"
 homepage=https://github.com/jlruedab/clifr
 rev=$(git rev-parse --short=12 HEAD)
@@ -56,6 +65,7 @@ echo "== clifr $full (in $IMAGE)"
 # The host's Go and module cache, mounted read-only (copied under dist/:
 # a snap docker sees no hidden or system directories).
 rm -rf "$dist/.cache/go" && cp -a "$(go env GOROOT)" "$dist/.cache/go"
+chmod -R u+w "$dist/.cache/go" # a downloaded toolchain is read-only: the rm above would fail next time
 $DOCKER run --rm -v "$dist/.cache/go:/usr/local/go:ro" -v "$(go env GOMODCACHE):/gomod:ro" -v "$PWD:/src" \
 	-e GOMODCACHE=/gomod -e GOFLAGS=-mod=mod -e GOCACHE=/src/dist/.cache/gocache -e GOTOOLCHAIN=local -e GOPROXY=off \
 	-w /src "$IMAGE" bash -euc "
