@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"clifr/internal/store"
@@ -51,10 +52,15 @@ func AddrsAt(db *store.DB, t int64) ([]store.AddrRow, error) {
 		case a.Action == "del" && i >= 0:
 			list = append(list[:i], list[i+1:]...)
 		case a.Action == "del":
+		case i >= 0 && a.Family == 2 && list[i].Flags&ifaSecondary != 0 && a.Flags&ifaSecondary == 0:
+			// Promoted: its primary was removed (promote_secondaries).
+			list = insertAddr(append(list[:i], list[i+1:]...), a)
 		case i >= 0: // a change: in its place
 			list[i] = a
-		default:
+		case a.Action == "present": // the kernel's own order
 			list = append(list, a)
+		default:
+			list = insertAddr(list, a)
 		}
 	}
 	for i := range list {
@@ -66,6 +72,54 @@ func AddrsAt(db *store.DB, t int64) ([]store.AddrRow, error) {
 		}
 	}
 	return list, rows.Err()
+}
+
+const ifaSecondary = 0x01 // IFA_F_SECONDARY (IFA_F_TEMPORARY of IPv6)
+
+// insertAddr puts a new address where the kernel does in its interface's
+// list. IPv6: before the first of the same or a narrower scope. IPv4: a
+// primary one after the last primary whose scope is not wider, a secondary
+// one at the end. Checked on Linux 4.18, 5.14, 5.15, 6.8 and 7.0 with random
+// additions and removals (2026-12-14). IPv6 addresses are announced when
+// their duplicate check ends, so two of one scope added at once may still
+// change places until the next snapshot.
+func insertAddr(list []store.AddrRow, a store.AddrRow) []store.AddrRow {
+	at := -1
+	for i := range list {
+		l := &list[i]
+		if l.Index != a.Index || l.Family != a.Family {
+			continue
+		}
+		switch {
+		case a.Family == 10:
+			if at < 0 && addr6Scope(a.Local) >= addr6Scope(l.Local) {
+				at = i
+			}
+		case a.Flags&ifaSecondary == 0:
+			if at < 0 { // before the first, unless a primary one stays ahead
+				at = i
+			}
+			if l.Flags&ifaSecondary == 0 && a.Scope <= l.Scope {
+				at = i + 1
+			}
+		}
+	}
+	if at < 0 {
+		return append(list, a)
+	}
+	return slices.Insert(list, at, a)
+}
+
+// addr6Scope is the kernel's ipv6_addr_src_scope: wider is higher.
+func addr6Scope(b []byte) int {
+	a, _ := netip.AddrFromSlice(b)
+	switch {
+	case a.IsLinkLocalUnicast() || a.IsLoopback():
+		return 2
+	case len(b) == 16 && b[0] == 0xfe && b[1]&0xc0 == 0xc0: // fec0::/10, site-local
+		return 5
+	}
+	return 14
 }
 
 // IPAddrOptions: ip address's -o, -d, -4/-6 and the device.
