@@ -1137,10 +1137,14 @@ chooses one; a line on stderr says when a style other than current is used.
   system sample at or before T, in iproute2's layout (flags, state, MTU,
   qdisc, addresses, RX/TX counters, `-s -s` error counters, `-d`'s generic
   attributes, altnames). clifrd reads them over rtnetlink at each system
-  sample (schema 5). Not reconstructed: the parameters of each interface
-  type (`-d` prints "bridge", "bond", "vlan", ... without them), XDP
-  programs, VF information. Checked: every interface 100% here (iproute2
-  6.19) and in the VMs (6.2, 6.17, 5.15; only lo and one NIC there).
+  sample (schema 5). `-d` also prints the parameters of bridges, bonds,
+  VLANs, VXLANs, macvlans and macvtaps, and of the ports of a bridge or bond,
+  as the recorded distribution's iproute2 does; of other types (gre, sit, tun,
+  vrf, ...) only the name. Not reconstructed: those, XDP programs, VF
+  information. Checked in four VMs (iproute2 5.15, 6.1, 6.2, 6.17) against
+  about 50 interfaces with different settings (`bench/iplinkcheck.sh`): every
+  line the same but the bridge timers, which run on between the two. Debian
+  13's 6.15 and RHEL 10's 7.0 follow from their source code, not compared.
 - `ip [-o] [-d] [-4|-6] address [show] [[dev] NAME]`: the interfaces as above
   (without what only `ip link` shows) and their addresses at T, lifetimes
   counted down to T. clifrd follows address changes as the kernel announces

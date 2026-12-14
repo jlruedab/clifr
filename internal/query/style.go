@@ -71,9 +71,10 @@ type ToolStyle struct {
 	// IPNeighOld: iproute2 5.15's ip neigh: a space before each field
 	// after the link-layer address instead of after it (no trailing space).
 	IPNeighOld bool
-	// IPRoute: iproute2's release (ip link, ip address): "" 6.4 and later
-	// (and RHEL 8's 6.2, whose kernel sends none of what differs), "6.1" (Ubuntu 24.04),
-	// "5.15" (Ubuntu 22.04). See oldIPRoute.
+	// IPRoute: iproute2's release (ip link, ip address): "" the newest
+	// (7.3 and older ones that differ in nothing a kernel sends), "7.0" (RHEL
+	// 10), "6.17" (RHEL 9), "6.15" (Debian 13), "6.2" (RHEL 8), "6.1" (Ubuntu
+	// 24.04), "5.15" (Ubuntu 22.04). See oldIPRoute and linkInfo.
 	IPRoute string
 	// NetstatIfaceOld: net-tools before commit 7beb19e (2018, Ubuntu 22.04's
 	// 1.60+git20181103): netstat -i's names cut to 8 columns, not 15.
@@ -156,15 +157,15 @@ var Styles = map[string]ToolStyle{
 	// (procps-ng 3.3.15, coreutils 8.30, lsof 4.93.2, sysstat 11.7.3), AlmaLinux
 	// 9.8 (procps-ng 3.3.17, coreutils 8.32, lsof 4.94.0, sysstat 12.5.4),
 	// Ubuntu 22.04.5 (procps-ng 3.3.17, coreutils 8.32, lsof 4.93.2).
-	"rhel-8": {Name: "rhel-8", Bcc: "0.25", Lscpu: "2.32", Lsipc: "2.32", Iotop: "rhel", Htop: "3.2", Sar: "11.7", Atop271: true, OldUsed: true, DFListAll: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.15", IostatV11: true,
+	"rhel-8": {Name: "rhel-8", IPRoute: "6.2", Bcc: "0.25", Lscpu: "2.32", Lsipc: "2.32", Iotop: "rhel", Htop: "3.2", Sar: "11.7", Atop271: true, OldUsed: true, DFListAll: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.15", IostatV11: true,
 		DmesgTime: "2.32", SystemdList: "239", SystemdCgls: "239", SwapSummaryOwn: true, LsblkV232: true, LslocksOld: true,
 		LslocksZeroSize: true, Slabtop3: true, NumastatOld: true, ConntrackOld: true, Mountstats233: true, Procps3: true},
-	"rhel-9": {Name: "rhel-9", Lscpu: "2.37", Lsipc: "2.37", Iotop: "rhel", Htop: "3.3", Sar: "12.5", Atop271: true, DFListAll: true, VmstatTickRates: true, Vmstat: "3.3.17", DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "252", LslocksOld: true, Slabtop3: true,
+	"rhel-9": {Name: "rhel-9", IPRoute: "6.17", Lscpu: "2.37", Lsipc: "2.37", Iotop: "rhel", Htop: "3.3", Sar: "12.5", Atop271: true, DFListAll: true, VmstatTickRates: true, Vmstat: "3.3.17", DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "252", LslocksOld: true, Slabtop3: true,
 		Procps3: true, WNoFrom: true},
 	// AlmaLinux 10.3 (2026-12-13, clifr verify and the capture scripts in a VM):
 	// the current tools but for util-linux 2.40, htop 3.3.0 and atop 2.11.1 (both
 	// EPEL's) and coreutils 9.5, whose uname and df are upstream's.
-	"rhel-10": {Name: "rhel-10", Lsipc: "2.40", Htop: "3.3", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true,
+	"rhel-10": {Name: "rhel-10", IPRoute: "7.0", Lsipc: "2.40", Htop: "3.3", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true,
 		WNoFrom: true, WLogindTTY: true},
 	"ubuntu-22.04": {Name: "ubuntu-22.04", Bcc: "0.18", Lscpu: "2.37", Lsipc: "2.37", Iotop: "0.6-24", Htop: "3.0", Sar: "12.5", Atop271: true, OldUsed: true, LsofNoUnixState: true, VmstatTickRates: true, Vmstat: "3.3.17",
 		DmesgTime: "2.37", SystemdList: "249", SystemdCgls: "249", IPNeighOld: true, IPRoute: "5.15", NetstatIfaceOld: true, LslocksOld: true, Slabtop3: true,
@@ -176,7 +177,7 @@ var Styles = map[string]ToolStyle{
 	// Debian 13.7's tools (2026-12-13, clifr verify and the capture scripts in a
 	// VM): the current ones but for atop 2.11.1 and coreutils without Ubuntu's
 	// patches.
-	"debian-13": {Name: "debian-13", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true, WhoGNULogind: true},
+	"debian-13": {Name: "debian-13", IPRoute: "6.15", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true, WhoGNULogind: true},
 }
 
 // StyleOverride, if set (clifr --style), is used instead of the recorded

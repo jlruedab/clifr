@@ -91,13 +91,15 @@ type IPLinkOptions struct {
 // oldIPRoute takes out of a link what iproute2's release does not know, and
 // so does not print, though a newer kernel sends it (Ubuntu 24.04's 6.8
 // kernel with iproute2 6.1; 22.04's hardware-enablement kernels with 5.15).
-// From ip/ipaddress.c of 5.15.0, 6.1.0, 6.3.0, 6.4.0, 6.15.0 and 6.19.0.
+// From ip/ipaddress.c of 5.15.0, 6.1.0, 6.3.0, 6.4.0, 6.15.0, 6.17.0 and 6.19.0.
 func oldIPRoute(l *store.LinkRow, release string) {
-	if release == "" {
-		return
+	if !ipSince(release, "6.17") {
+		l.NetnsImmutable = -1
 	}
-	l.GSOIPv4MaxSize, l.GROIPv4MaxSize, l.NetnsImmutable = -1, -1, -1 // 6.3, after 6.15
-	if release == "5.15" {
+	if !ipSince(release, "6.3") {
+		l.GSOIPv4MaxSize, l.GROIPv4MaxSize = -1, -1
+	}
+	if !ipSince(release, "6.1") {
 		l.Allmulti, l.TSOMaxSize, l.TSOMaxSegs, l.GROMaxSize = -1, -1, -1, -1
 	}
 }
@@ -147,12 +149,18 @@ func llAddr(b []byte, typ int) string {
 }
 
 // PrintIPLink prints the links like iproute2 6.19's ip [-s [-s]] [-d] link.
-// The parameters of each interface type (bridge, bond, vlan, ...) are not
-// reconstructed: -d prints the type's name only.
+// -d prints the parameters of the interface types printLinkInfo knows (bridge,
+// bond, vlan, vxlan, macvlan), of others the type's name only.
 func PrintIPLink(w io.Writer, links []store.LinkRow, o IPLinkOptions) {
 	byIndex := map[int64]store.LinkRow{}
 	for _, l := range links {
 		byIndex[int64(l.Index)] = l
+	}
+	name := func(i uint32) string { // ll_index_to_name
+		if l, ok := byIndex[int64(i)]; ok {
+			return l.Name
+		}
+		return fmt.Sprintf("if%d", i)
 	}
 	for _, l := range links {
 		if o.Dev != "" && l.Name != o.Dev {
@@ -160,19 +168,19 @@ func PrintIPLink(w io.Writer, links []store.LinkRow, o IPLinkOptions) {
 		}
 		oldIPRoute(&l, o.Release)
 		var b strings.Builder
-		name, mdown := l.Name, false
+		title, mdown := l.Name, false
 		if l.Link >= 0 {
 			switch p, ok := byIndex[l.Link]; {
 			case l.Link == 0:
-				name += "@NONE"
+				title += "@NONE"
 			case l.LinkNetnsID >= 0 || !ok:
-				name += fmt.Sprintf("@if%d", l.Link)
+				title += fmt.Sprintf("@if%d", l.Link)
 			default:
-				name += "@" + p.Name
+				title += "@" + p.Name
 				mdown = p.Flags&iffUp == 0
 			}
 		}
-		fmt.Fprintf(&b, "%d: %s: ", l.Index, name)
+		fmt.Fprintf(&b, "%d: %s: ", l.Index, title)
 		flags := l.Flags
 		var fl []string
 		if flags&iffUp != 0 && flags&iffRunning == 0 {
@@ -290,7 +298,7 @@ func PrintIPLink(w io.Writer, links []store.LinkRow, o IPLinkOptions) {
 				}
 			}
 			opt(l.Promiscuity, " promiscuity %d ")
-			if o.Release == "6.1" {
+			if !ipSince(o.Release, "6.4") {
 				opt(l.Allmulti, " allmulti %d ") // before 6.4: two spaces
 			} else {
 				opt(l.Allmulti, "allmulti %d ")
@@ -302,9 +310,11 @@ func PrintIPLink(w io.Writer, links []store.LinkRow, o IPLinkOptions) {
 			}
 			if l.Kind != "" {
 				fmt.Fprintf(&b, "\n    %s ", l.Kind)
+				printLinkInfo(&b, l.Kind, l.InfoData, o.Release, name)
 			}
 			if l.SlaveKind != "" {
 				fmt.Fprintf(&b, "\n    %s_slave ", l.SlaveKind)
+				printLinkInfo(&b, l.SlaveKind+"_slave", l.SlaveData, o.Release, name)
 			}
 			if l.AddrGenMode >= 0 && !o.Addr {
 				modes := []string{"eui64", "none", "stable_secret", "random"}

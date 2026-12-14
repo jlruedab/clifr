@@ -550,7 +550,11 @@ wait for the user's go-ahead.
   (`internal/duck` loads that window).
 - `links` (schema 5): each network interface from rtnetlink (`internal/rtnl`, RTM_GETLINK) at
   system samples: every attribute ip -s -d link prints (-1 / empty when the kernel does not send
-  it), the raw per-type data (`info_data`, `slave_data`: not printed yet) and rtnl_link_stats64;
+  it), the raw per-type data (`info_data`, `slave_data`) and rtnl_link_stats64;
+  `query/iplinkinfo.go` prints them for bridge, bond, vlan, vxlan, macvlan, macvtap and bridge/bond ports (2026-12-14;
+  others by name only), each field from the iproute2 release that brought it (`ipSince(ToolStyle.IPRoute, "6.18")`,
+  compared as numbers; a vendor kernel sends more than its ip prints: RHEL 9's broadcast_neighbor). Checked with
+  bench/iplinkcheck.sh (in a VM) + bench/iplinkcompare.py; test data from those captures in testdata/iplink;
   a row when anything changed, all every 5 min, `gone` = 1 when it went away. Not with
   `--proc-root` fixtures.
 - `addrs` (schema 5): interface addresses from rtnetlink (`recorder/netwatch.go`): `present` rows

@@ -115,7 +115,7 @@ type Link struct {
 	PermAddress                                         []byte
 	PhysPortID                                          []byte
 	PhysSwitchID                                        []byte
-	InfoData                                            []byte // the kind's own attributes, raw (not printed yet)
+	InfoData                                            []byte // the kind's own attributes, raw (query.printLinkInfo)
 	SlaveData                                           []byte
 	XDP                                                 bool
 	// Stats are struct rtnl_link_stats64 (rx_packets, tx_packets, rx_bytes,

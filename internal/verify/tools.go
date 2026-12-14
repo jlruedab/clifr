@@ -23,10 +23,10 @@ func init() {
 	ignoredFields["df -al -x autofs"] = ignoredFields["df"]
 	ignoredFields["findmnt"] = "none; the whole line (tree, source, type, options)"
 	ignoredFields["uname -a"] = "none"
-	ignoredFields["ip -s -d link"] = "each interface type's own parameters (bridge, bond, vlan, ...: not reconstructed); counters that moved within 1% or 100 count as churn-changed"
+	ignoredFields["ip -s -d link"] = "the parameters of interface types clifr prints by name only (gre, sit, tun, ...); counters that moved within 1% or 100 count as churn-changed"
 	ignoredFields["netstat -i"] = "none; counters that moved within 1% or 100 count as churn-changed"
 	ignoredFields["netstat -ie"] = ignoredFields["netstat -i"]
-	ignoredFields["ip -d address"] = "each interface type's own parameters; numbers that moved within 1% or 100 count as churn-changed"
+	ignoredFields["ip -d address"] = "the parameters of interface types clifr prints by name only (gre, sit, tun, ...); numbers that moved within 1% or 100 count as churn-changed"
 	ignoredFields["ip -o addr"] = "none; lifetimes that counted down by up to 5 s count as churn-changed"
 	ignoredFields["ip route show table all"] = "none; an expiring route's time left within 5 s"
 	ignoredFields["ip -6 route show table all"] = ignoredFields["ip route show table all"]
@@ -1269,14 +1269,18 @@ func parseIPLink(out string) map[string][]string {
 	return m
 }
 
-// kindLine drops an interface type's own parameters, which clifr does not
-// reconstruct: "    bridge forward_delay 1500 ... addrgenmode eui64 ..." ->
-// "    bridge addrgenmode eui64 ...".
+// kindLine drops the parameters of an interface type clifr prints by name
+// only (gre, sit, tun, ...): "    gre remote any ... addrgenmode eui64 ..." ->
+// "    gre addrgenmode eui64 ...".
 func kindLine(l string) string {
 	f := strings.Fields(l)
 	if !strings.HasPrefix(l, "    ") || len(f) < 2 || strings.HasPrefix(f[0], "link/") || f[0] == "RX:" || f[0] == "TX:" ||
-		f[0] == "altname" || f[0] == "alias" || strings.Contains(f[0], "errors") {
+		f[0] == "inet" || f[0] == "inet6" || strings.HasPrefix(f[0], "valid_lft") || f[0] == "altname" || f[0] == "alias" ||
+		strings.HasSuffix(f[0], "-qos-map") || strings.Contains(l, "errors:") || query.KnownLinkKind(f[0]) {
 		return l
+	}
+	if c := f[0][0]; c >= '0' && c <= '9' {
+		return l // counters
 	}
 	for _, k := range []string{" addrgenmode ", " numtxqueues "} {
 		if i := strings.Index(l, k); i > 0 {

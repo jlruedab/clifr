@@ -93,3 +93,19 @@ func TestCompareIfaces(t *testing.T) {
 		t.Errorf("order: %+v", res)
 	}
 }
+
+func TestKindLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"    gre remote any local any ttl inherit addrgenmode eui64 numtxqueues 1": "    gre addrgenmode eui64 numtxqueues 1",
+		"    tun type tap pi off numtxqueues 1":                                    "    tun numtxqueues 1",
+		"    bridge forward_delay 1500 addrgenmode eui64":                          "    bridge forward_delay 1500 addrgenmode eui64",
+		"    bond_slave state ACTIVE addrgenmode eui64":                            "    bond_slave state ACTIVE addrgenmode eui64",
+		"      egress-qos-map { 0:7 } addrgenmode eui64":                           "      egress-qos-map { 0:7 } addrgenmode eui64",
+		"    inet 10.0.0.1/24 scope global eth0":                                   "    inet 10.0.0.1/24 scope global eth0",
+		"     1024 7 0 0 0 0":                                                      "     1024 7 0 0 0 0",
+	} {
+		if got := kindLine(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}

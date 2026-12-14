@@ -196,7 +196,7 @@ func PrintIPAddr(w io.Writer, links []store.LinkRow, addrs []store.AddrRow, o IP
 		for _, fam := range []int{2, 10} {
 			for _, a := range addrs {
 				if a.Index == l.Index && a.Family == fam && (o.Family == 0 || o.Family == fam) {
-					if o.Release != "" {
+					if !ipSince(o.Release, "6.4") {
 						a.Proto = 0 // IFA_PROTO: printed since 6.4
 					}
 					out = append(out, a)
