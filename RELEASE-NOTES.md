@@ -56,6 +56,7 @@ sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL,
 
 **Fixed:**
 - **`ip route` left out a route** when two differed only in their source address (two addresses with the same network address, or `ip route append … src …`). Both were recorded: older recordings show them too.
+- **`ip address` listed an address added while clifrd was running in the wrong place** (last, until the next hourly copy of the addresses), and so `netstat -ie` could show the wrong one of several. Now it is where the kernel puts it, in older recordings too. Two IPv6 addresses of the same scope added at almost the same moment can still be swapped until then.
 - **An upgrade of the .rpm restarted clifrd with the old unit**: changes to the unit took effect only at the next restart. This upgrade already does it right.
 - `ip -d link` and `ip address` of Ubuntu 24.04 are printed as its iproute2 6.1 does (spacing; no `proto`, no IPv4 GSO and GRO sizes). Ubuntu 22.04's 5.15 on a newer kernel likewise, from its source code, not compared on such a host.
 - `systemd-cgls` escapes control characters and backslashes in command lines as systemd does, in UTF-8 and other locales.
