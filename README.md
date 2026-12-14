@@ -1540,8 +1540,15 @@ checkpoints and compared with the reconstruction for the same moment.
   fd starting or ending in that gap.
 - `ss`, not explained: TIME-WAIT sockets that the real `ss` prints with a
   device suffix (`addr%wlp...`), which clifr does not have for them.
-- `lsof`, not explained (not investigated further): mostly pidfds of the
-  load generator and timerfds of desktop processes.
+- `lsof`, not explained by that rule, traced one by one on 2026-12-14: of the
+  52 extra rows, 24 are files closed and reopened between the two reads of
+  their process (`gnome-shell`'s graphics buffers, pidfds of the load
+  generator), 12 are UDP sockets a browser had closed since the last keyframe,
+  10 are files of the same kind at another fd number (timer fds, pidfds) and 6
+  are other files opened or closed around the check. The UDP rows match the
+  recorded keyframes; the other causes are inferred from fd counts and file
+  types. The missing row is a timer fd that moved to another number, its old
+  number being one of the 10.
 - Fields of matched rows that did not change in the gap: `ps` 99.40% exact
   (RSS, state and CPU time move between the sample and the command), `ss`
   99.99%, `lsof` 99.94%.
@@ -1843,7 +1850,8 @@ continuous eBPF tracer, not a metrics exporter.
 - **UDP sockets** are read at keyframes only (every 5 minutes by default):
   one opened since the last keyframe, such as a browser's QUIC connection,
   shows in `lsof` as a `sock` file with no name, and not in `ss` or
-  `netstat`, until the next keyframe reads it.
+  `netstat`, until the next keyframe reads it. One closed since then still
+  shows in `lsof`, `ss` and `netstat` until the next keyframe.
 - **Open files in `lsof`**: recordings made before 2026-12-01 show packet
   and raw sockets as `sock` with no name, dma-buf files as `unknown` (lsof: `0000`)
   and namespace files by their link target (`mnt:[4026533094]`; lsof: `mnt`).
@@ -1851,10 +1859,10 @@ continuous eBPF tracer, not a metrics exporter.
   change is not read again until every fifth walk (`--fd-full-every`, 10
   minutes by default), so a file it closed and opened again under another
   number (a desktop's timer fds, a supervisor's pidfds) shows at its old
-  number until then. `clifr verify` counts these as extra `lsof` rows: 52 of
-  1.1 million at the busy load (2026-10-13), 3 of 21,000 on the desktop
-  (2026-12-01). `--fd-full-every 1` reads every process at every walk (about
-  three times the walk's time on the desktop).
+  number until then. `clifr verify` counts these as extra `lsof` rows: at most
+  10 of 1.1 million at the busy load (2026-10-13). `--fd-full-every 1` reads
+  every process at every walk (about three times the walk's time on the
+  desktop).
 - **Namespaces**: TCP and UDP sockets of every network namespace since
   2026-11-08 (containers, pods; `ss -N`), the host's only before. In other
   namespaces queues come from `/proc/PID/net` at keyframes (sock_diag would
