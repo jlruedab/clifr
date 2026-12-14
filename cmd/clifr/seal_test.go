@@ -120,3 +120,41 @@ func TestVerifySealsBundle(t *testing.T) {
 		t.Errorf("changed before bundling: %v\n%s", err, out)
 	}
 }
+
+// TestVerifyIntegrityUnreadableLog: a log that cannot be read is an error,
+// not "written before the integrity log", and no finding about the seals.
+func TestVerifyIntegrityUnreadableLog(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	dir := t.TempDir()
+	key, _, err := pqstore.SealSetup(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := pqstore.Open(dir, pqstore.Options{FlushInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Write(&store.Batch{Sample: store.Sample{TS: time.Now().UnixMilli()}})
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	logs := pqstore.IntegrityLogs(dir)
+	integrity := filepath.Join(dir, pqstore.IntegrityDir)
+	for _, p := range []string{logs[0], integrity} {
+		st, _ := os.Stat(p)
+		os.Chmod(p, 0)
+		for _, args := range [][]string{{"verify", "--integrity", "-D", dir}, {"verify", "--integrity", "-D", dir, "--seal-key", key}} {
+			out, err := capture(t, args...)
+			if err == nil || !strings.Contains(err.Error(), "permission denied") || !strings.Contains(out, "could not be read") ||
+				!strings.Contains(out, "not checked") || strings.Contains(out, "ALTERED") || strings.Contains(out, "written before") {
+				t.Errorf("%s: %v\n%s", filepath.Base(p), err, out)
+			}
+		}
+		os.Chmod(p, st.Mode().Perm())
+	}
+	if out, err := capture(t, "verify", "--integrity", "-D", dir); err != nil || !strings.Contains(out, "written before") {
+		t.Errorf("readable again: %v\n%s", err, out)
+	}
+}

@@ -57,6 +57,7 @@ sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL,
 **Fixed:**
 - **`ip route` left out a route** when two differed only in their source address (two addresses with the same network address, or `ip route append … src …`). Both were recorded: older recordings show them too.
 - **`ip address` listed an address added while clifrd was running in the wrong place** (last, until the next hourly copy of the addresses), and so `netstat -ie` could show the wrong one of several. Now it is where the kernel puts it, in older recordings too. Two IPv6 addresses of the same scope added at almost the same moment can still be swapped until then.
+- **`clifr verify --integrity` without permission to read the checksum logs** said that the files were written before there was a log, and exited with status 0. It now says what it could not read and exits with status 1.
 - **Known vulnerabilities in Go and in libraries**: both programs are built with Go 1.27.5 and newer versions of the compression and cryptography libraries; `govulncheck` finds none (2026-12-14). clifrd's files keep their format and size. Building from source needs Go 1.26 or newer.
 - **An upgrade of the .rpm restarted clifrd with the old unit**: changes to the unit took effect only at the next restart. This upgrade already does it right.
 - `ip -d link` and `ip address` of Ubuntu 24.04 are printed as its iproute2 6.1 does (spacing; no `proto`, no IPv4 GSO and GRO sizes). Ubuntu 22.04's 5.15 on a newer kernel likewise, from its source code, not compared on such a host.

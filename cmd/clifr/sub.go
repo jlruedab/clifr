@@ -134,7 +134,8 @@ func cmdIntegrity(g *globals) error {
 	r := pqstore.CheckIntegrity(g.dataDir)
 	var seals *pqstore.SealCheck
 	status := pqstore.ReadSealStatus(g.dataDir, g.fromBundle)
-	if len(keys) > 0 {
+	// Without the logs the seals say nothing: not "altered", nor "off".
+	if len(keys) > 0 && len(r.LogErrors) == 0 {
 		c := pqstore.CheckSeals(g.dataDir, keys, g.sealAnchors, r, g.bundle != nil)
 		seals = &c
 	}
@@ -171,8 +172,13 @@ func cmdIntegrity(g *globals) error {
 			printBundle(out, g.bundle)
 		}
 		fmt.Fprintf(out, "Data files:   %d, %s, checked in %s\n", r.Files, humanBytes(r.Bytes), r.Duration.Round(time.Millisecond))
-		fmt.Fprintf(out, "              %d against the SHA-256 logged when written, %d read whole (written before the\n"+
-			"              integrity log, or by an older clifrd)\n", r.Logged, r.Unlogged)
+		if n := len(r.LogErrors); n == 0 {
+			fmt.Fprintf(out, "              %d against the SHA-256 logged when written, %d read whole (written before the\n"+
+				"              integrity log, or by an older clifrd)\n", r.Logged, r.Unlogged)
+		} else {
+			fmt.Fprintf(out, "              %d against the SHA-256 logged when written, %d read whole, because %d integrity\n"+
+				"              log(s) could not be read: %s\n", r.Logged, r.Unlogged, n, r.LogErrors[0])
+		}
 		if len(r.Damaged) == 0 {
 			fmt.Fprintln(out, "Damaged:      none")
 		} else {
@@ -187,7 +193,11 @@ func cmdIntegrity(g *globals) error {
 				fmt.Fprintf(out, "  %s (table %s%s): %s\n", d.Path, d.Table, span, d.Error)
 			}
 		}
-		printSeals(out, status, seals)
+		if len(r.LogErrors) == 0 {
+			printSeals(out, status, seals)
+		} else {
+			fmt.Fprintln(out, "Sealing:      not checked, for the same reason")
+		}
 		done()
 	}
 	switch {
@@ -199,6 +209,8 @@ func cmdIntegrity(g *globals) error {
 		return fmt.Errorf("the recording was altered after it was sealed (%d finding(s))", seals.Bad())
 	case len(r.Damaged)+bad > 0:
 		return fmt.Errorf("%d damaged or missing data files", len(r.Damaged)+bad)
+	case len(r.LogErrors) > 0:
+		return fmt.Errorf("not every file was compared with its checksum: %s (the logs belong to root and the group clifr: run it as root)", r.LogErrors[0])
 	}
 	return nil
 }

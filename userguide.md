@@ -701,7 +701,7 @@ Data files:   1842, 61.2 MB, checked in 1.02s
 Damaged:      none
 ```
 
-clifrd logs the SHA-256 of every data file it writes (`/var/lib/clifr/integrity/DAY.log`, removed by retention with the data). `verify --integrity` compares each file with it, and reads files without a logged checksum (older ones, bundles) page by page instead. It names each damaged file, its table and the times it covers, and exits with status 1. A file that still reads but whose checksum changed may give wrong values: move it out of the data directory.
+clifrd logs the SHA-256 of every data file it writes (`/var/lib/clifr/integrity/DAY.log`, removed by retention with the data). `verify --integrity` compares each file with it, and reads files without a logged checksum (older ones, bundles) page by page instead. It names each damaged file, its table and the times it covers, and exits with status 1. The log is readable by root and the group `clifr` only: without permission it says so and exits with status 1 too. A file that still reads but whose checksum changed may give wrong values: move it out of the data directory.
 
 ### Protecting the recording from an accidental `rm`
 

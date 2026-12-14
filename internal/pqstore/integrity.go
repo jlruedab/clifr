@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -175,14 +176,21 @@ type logEntry struct {
 }
 
 // readIntegrityLogs reads every log of dir: the last line of each path.
-// A torn last line (a crash while appending) is ignored.
-func readIntegrityLogs(dir string) map[string]logEntry {
-	out := map[string]logEntry{}
+// A torn last line (a crash while appending) is ignored. errs: the logs
+// that are there but could not be read (no permission).
+func readIntegrityLogs(dir string) (out map[string]logEntry, errs []string) {
+	out = map[string]logEntry{}
+	if _, err := os.ReadDir(filepath.Join(dir, IntegrityDir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return out, []string{err.Error()}
+	}
 	logs, _ := filepath.Glob(filepath.Join(dir, IntegrityDir, "*.log"))
 	sort.Strings(logs)
 	for _, p := range logs {
 		f, err := os.Open(p)
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) { // expired meanwhile
+				errs = append(errs, err.Error())
+			}
 			continue
 		}
 		sc := bufio.NewScanner(f)
@@ -199,9 +207,12 @@ func readIntegrityLogs(dir string) map[string]logEntry {
 			size, _ := strconv.ParseInt(sz, 10, 64)
 			out[path] = logEntry{sum, size}
 		}
+		if err := sc.Err(); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", p, err))
+		}
 		f.Close()
 	}
-	return out
+	return out, errs
 }
 
 // IntegrityFile is one damaged file found by CheckIntegrity.
@@ -220,6 +231,9 @@ type IntegrityReport struct {
 	Damaged    []IntegrityFile // checksum mismatch, or not readable
 	Duration   time.Duration
 	LogEntries int
+	// LogErrors: integrity logs that are there but could not be read; the
+	// files they list are among Unlogged.
+	LogErrors []string `json:",omitempty"`
 	// Sums: SHA-256 of each present data file compared with the log; Present:
 	// every data file checked (CheckSeals uses both).
 	Sums    map[string]string `json:"-"`
@@ -233,7 +247,8 @@ type IntegrityReport struct {
 func CheckIntegrity(dir string) IntegrityReport {
 	t0 := time.Now()
 	r := IntegrityReport{Sums: map[string]string{}}
-	logs := readIntegrityLogs(dir)
+	logs, errs := readIntegrityLogs(dir)
+	r.LogErrors = errs
 	r.LogEntries = len(logs)
 	for _, t := range Tables {
 		dated, open := DataFiles(dir, t)
@@ -256,7 +271,8 @@ func CheckIntegrity(dir string) IntegrityReport {
 				r.Sums[rel] = sum
 				if sum != e.sum {
 					// Rewritten after the log was read? Read it again.
-					if e2, ok := readIntegrityLogs(dir)[rel]; ok && e2.sum != e.sum {
+					again, _ := readIntegrityLogs(dir)
+					if e2, ok := again[rel]; ok && e2.sum != e.sum {
 						if sum2, _, err := hashFile(p); err == nil && sum2 == e2.sum {
 							r.Sums[rel] = sum2
 							continue
