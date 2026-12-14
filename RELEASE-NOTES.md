@@ -47,6 +47,11 @@ sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL,
 - `lsipc`, `lsmem -b` and `htop` on RHEL 10.
 - For `who` and `w`, clifrd records a little more about session terminals; for older recordings clifr leaves the value out and a header line says so.
 
+**`ip -d link` and `ip -d address` print the settings of each interface type**: bridges, bonds, VLANs, VXLANs, macvlans, macvtaps and tun/tap devices, and the ports of a bridge or bond. So clifr can tell whether spanning tree was on, which port of a bond was active or which VLAN an interface had at that moment.
+- clifrd has recorded them since 0.1.0: they show in older recordings too.
+- Each distribution's version of `ip` prints its own set of fields, and clifr follows it. Compared with the real `ip` on Ubuntu 22.04 and 24.04, Debian 13, Rocky Linux 8, AlmaLinux 9 and 10, with about 50 interfaces on each: every line the same, but for timers and counters that moved in between.
+- Other types (GRE, SIT, VRF and so on) still show only their name.
+
 **`clifr verify` also compares `netstat -i` and `netstat -ie`.** Not under the packaged service, whose sandbox would make the real `netstat` leave out the addresses; run clifrd by hand with `--verify-every` for them.
 
 **Fixed:**
