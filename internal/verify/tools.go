@@ -1511,7 +1511,9 @@ func compareIPAddrOneLine(db *store.DB, snap snapshot) (Result, error) {
 		return m
 	}
 	real := parse(snap.output)
-	rec := parse(render(func(sb *strings.Builder) { query.PrintIPAddr(sb, links, addrs, query.IPAddrOptions{OneLine: true, Release: query.StyleAt(db, snap.ts).IPRoute}) }))
+	rec := parse(render(func(sb *strings.Builder) {
+		query.PrintIPAddr(sb, links, addrs, query.IPAddrOptions{OneLine: true, Release: query.StyleAt(db, snap.ts).IPRoute})
+	}))
 	res.Real, res.Recon = len(real), len(rec)
 	for k, r := range real {
 		x, ok := rec[k]
