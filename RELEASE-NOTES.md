@@ -36,7 +36,7 @@ sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL,
 
 **The recording survives an accidental `rm -rf`.** clifrd marks each file it has finished immutable, as `chattr +i` does, and its integrity log append-only; the kernel then refuses to delete or change it. clifrd clears the mark itself just before it merges or expires a file.
 - Tested by running `sudo rm -rf --no-preserve-root /` on Debian 13 (ext4) and AlmaLinux 10 (XFS, SELinux enforcing): the recording's files were the only ones left on the root file system, every one passed `clifr verify --integrity`, and `clifr execsnoop` showed the `rm`, the `sudo` before it and the user.
-- It protects against accidents, not against an intruder: root can clear the marks. What clifrd has not written yet (at most 5 minutes by default) is lost if the machine stops before the next write.
+- It protects against accidents, not against an intruder: root can clear the marks. What clifrd has not written yet (at most 5 minutes by default) is lost if the machine stops before the next write. A file still being written cannot be marked: if an `rm -rf` deletes it, clifrd writes it again.
 - It needs a file system with immutable files: ext4, XFS and Btrfs have them (Btrfs not tested), NFS does not. `sudo clifrd doctor` says whether it is possible; where it is not, clifrd logs it and records without it.
 - The user guide has [the details](https://github.com/jlruedab/clifr/blob/v0.5.0/userguide.md#protecting-the-recording-from-an-accidental-rm).
 
@@ -55,6 +55,9 @@ sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL,
 **`clifr verify` also compares `netstat -i` and `netstat -ie`.** Not under the packaged service, whose sandbox would make the real `netstat` leave out the addresses; run clifrd by hand with `--verify-every` for them.
 
 **Fixed:**
+- **A failed write stopped clifrd**, unless the disk was full: an I/O error, a read-only file system, or an `rm -rf` that deleted a file while clifrd was writing it ended the recorder, and systemd restarted it into the same failure, losing what it held each time. Now clifrd keeps recording into memory and tries again every minute, as it did for a full disk (guard events `write_failed`, `write_ok`).
+- **The rows held while writes fail had no limit** (a full disk filled by something else, and now any failure): about 2 MiB more memory a minute on a desktop at a 5-second interval, until the unit's memory limit killed clifrd. They may now grow about 64 MiB; then clifrd drops them, which leaves a gap that a `write_failed` guard event names, and keeps the processes and connections that ended meanwhile. Rows still held when clifrd stops make it exit with an error, in the journal.
+- **An `rm -rf` while clifrd was writing could lose that write** (up to one flush, every table: once in the multi-day run's 46): the files of a write are not protected until they are in place. clifrd now writes them again from memory.
 - **`ip route` left out a route** when two differed only in their source address (two addresses with the same network address, or `ip route append … src …`). Both were recorded: older recordings show them too.
 - **`ip address` listed an address added while clifrd was running in the wrong place** (last, until the next hourly copy of the addresses), and so `netstat -ie` could show the wrong one of several. Now it is where the kernel puts it, in older recordings too. Two IPv6 addresses of the same scope added at almost the same moment can still be swapped until then.
 - **`clifr verify --integrity` without permission to read the checksum logs** said that the files were written before there was a log, and exited with status 0. It now says what it could not read and exits with status 1.
@@ -79,7 +82,7 @@ TODO(release): the VM round with the release commit's packages (service checks, 
 
 The upgrade from 0.4.0, an `rm -rf` of the recording, `clifrd unprotect` and the way back to 0.4.0 were run with the packages on Debian 13, AlmaLinux 10 and Rocky 8.
 
-TODO(release): the multi-day run with protection on (Debian 13: retention 2 h; AlmaLinux 10: size cap 20 MB, sealed; from 2026-12-13): days, merges and expiries, hourly `rm -rf`, restarts and `kill -9`, result.
+A multi-day run with protection on, 45 hours (2026-12-13 10:24 to 2026-12-15 07:48 UTC), under a mixed load and with a write every minute: Debian 13 keeping 2 hours, AlmaLinux 10 capped at 20 MB and sealed. Every hour an `rm -rf` of the recording and `clifr verify --integrity` (46 of each, every check passed), a restart every 3 hours (15) and a `kill -9` every 8 hours (6); no finished file ever lost its mark, and merging and expiry went on through it. One `rm -rf` of the 46 came while clifrd was writing, on Debian 13, and deleted that minute's files before they were in place: that, and two faults found while fixing it, are fixed in this release (below). The run used a build from before those fixes.
 
 ### What it costs
 
