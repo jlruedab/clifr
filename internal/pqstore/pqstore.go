@@ -606,6 +606,45 @@ func (s *Store) buffered() int {
 // ones left by a crash in between in place.
 const stageSuffix = ".stage"
 
+// stagedFile is a flush's file written to stage, to be renamed to final;
+// write writes it again from the flush's buffers.
+type stagedFile struct {
+	stage, final string
+	write        func(path string) error
+}
+
+// beforeRename, when set (tests), runs between a flush's writes and its
+// renames.
+var beforeRename func()
+
+// placeStaged renames a staged file into place. A staged file cannot be
+// protected (the kernel refuses to rename an immutable file), so an rm -rf
+// in between may delete it, and its directory when that held nothing else
+// (2026-12-14, Debian 13 soak: a whole flush lost): the flush's buffers are
+// still there, so it is written again. Any other failure leaves the staged
+// file for recover at the next start.
+func (s *Store) placeStaged(f stagedFile) error {
+	err := os.Rename(f.stage, f.final)
+	for try := 0; try < 3 && errors.Is(err, fs.ErrNotExist); try++ {
+		if _, serr := os.Lstat(f.stage); !errors.Is(serr, fs.ErrNotExist) {
+			break // the stage file is there: the error is about something else
+		}
+		s.opt.Logf("pqstore: %s was deleted before it was in place: writing it again", f.stage)
+		if err = mkdirDurable(filepath.Dir(f.stage), 0o750); err == nil {
+			if err = f.write(f.stage); err == nil {
+				err = os.Rename(f.stage, f.final)
+			}
+		}
+	}
+	if err != nil {
+		if _, serr := os.Lstat(f.stage); serr == nil {
+			return fmt.Errorf("%w (recover puts it in place at the next start)", err)
+		}
+		return fmt.Errorf("%w: this flush's rows of %s are lost", err, filepath.Base(filepath.Dir(filepath.Dir(f.final))))
+	}
+	return nil
+}
+
 // flushOnce writes everything buffered and rewrites the open files.
 func (s *Store) flushOnce() error {
 	s.dirs.Lock()
@@ -614,7 +653,7 @@ func (s *Store) flushOnce() error {
 	s.refreshMeta(now)
 	day, name := now.Format("2006-01-02"), now.Format("15-04")
 	var errs []error
-	var staged [][2]string // stage path, final path
+	var staged []stagedFile
 	part := func(table string, n int, write func(path string) error) {
 		if n == 0 {
 			return
@@ -624,7 +663,7 @@ func (s *Store) flushOnce() error {
 			err = write(p + stageSuffix)
 		}
 		if err == nil {
-			staged = append(staged, [2]string{p + stageSuffix, p})
+			staged = append(staged, stagedFile{p + stageSuffix, p, write})
 		}
 		errs = append(errs, err)
 	}
@@ -670,25 +709,30 @@ func (s *Store) flushOnce() error {
 		// Keep the buffers; the next flush writes them all again. Nothing of
 		// this one is in place, so nothing is written twice.
 		for _, f := range staged {
-			os.Remove(f[0])
+			os.Remove(f.stage)
 		}
 		return err
 	}
+	if beforeRename != nil {
+		beforeRename()
+	}
 	dirs := map[string]bool{}
+	var placed []string
 	for _, f := range staged {
-		if err := os.Rename(f[0], f[1]); err != nil {
-			s.opt.Logf("pqstore: %v (recover puts it in place at the next start)", err)
+		if err := s.placeStaged(f); err != nil {
+			s.opt.Logf("pqstore: %v", err)
 			continue
 		}
-		dirs[filepath.Dir(f[1])] = true
+		dirs[filepath.Dir(f.final)] = true
+		placed = append(placed, f.final)
 	}
 	for d := range dirs {
 		if err := SyncDir(d); err != nil {
 			s.opt.Logf("pqstore: %v", err)
 		}
 	}
-	for _, f := range staged {
-		s.logFile(f[1])
+	for _, p := range placed {
+		s.logFile(p)
 	}
 	// Open rows, seen until the last sample (open files: the last fd walk).
 	errs = append(errs,

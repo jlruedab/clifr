@@ -3,6 +3,7 @@ package pqstore
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,3 +86,53 @@ func TestFreeOldestHour(t *testing.T) {
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// TestFlushStageDeleted: an rm -rf between a flush's writes and its renames
+// deletes the staged files (they cannot be protected) and day directories
+// that held nothing else; the flush writes them again from its buffers, in
+// place and in the integrity log. Before, the renames failed and the
+// flush's rows were lost (2026-12-14, Debian 13 soak).
+func TestFlushStageDeleted(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir, Options{FlushInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var deleted []string
+	beforeRename = func() {
+		deleted, _ = filepath.Glob(filepath.Join(dir, "*", "*", "*"+stageSuffix))
+		for _, p := range deleted {
+			os.Remove(p)
+			os.Remove(filepath.Dir(p)) // the day directory, when empty
+		}
+	}
+	defer func() { beforeRename = nil }()
+	b := &store.Batch{Sample: store.Sample{TS: 1000}}
+	for i := range 5 {
+		b.Guard = append(b.Guard, store.GuardEvent{TS: int64(1000 + i), Kind: "skip"})
+	}
+	s.Write(b)
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) < 2 {
+		t.Fatalf("the hook deleted %v", deleted)
+	}
+	for _, p := range deleted {
+		final := strings.TrimSuffix(p, stageSuffix)
+		if !exists(final) {
+			t.Errorf("%s not in place", final)
+		}
+	}
+	guards, _ := filepath.Glob(filepath.Join(dir, Dir("guard_events"), "*", "*.parquet"))
+	if len(guards) != 1 || rowsIn(t, guards[0]) != 5 {
+		t.Fatalf("guard files %v", guards)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*", "*", "*"+stageSuffix)); len(left) != 0 {
+		t.Errorf("staged files left: %v", left)
+	}
+	if r := CheckIntegrity(dir); r.Unlogged != 0 || len(r.Damaged) != 0 || r.Logged != r.Files {
+		t.Errorf("integrity: %+v", r)
+	}
+}
