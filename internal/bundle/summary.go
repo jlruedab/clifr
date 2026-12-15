@@ -44,7 +44,7 @@ type Event struct {
 }
 
 // noteKinds are the guard events copied into the manifest.
-var noteKinds = map[string]bool{"unclean_stop": true, "pstore": true, "disk_full": true, "disk_ok": true, "events_lost": true}
+var noteKinds = map[string]bool{"unclean_stop": true, "pstore": true, "disk_full": true, "disk_ok": true, "write_failed": true, "write_ok": true, "events_lost": true}
 
 const maxGaps, maxEvents = 100, 100
 

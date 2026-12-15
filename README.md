@@ -1386,7 +1386,11 @@ tar file to read on another machine; `clifr --data-dir FILE.tar` reads it
   oldest hours (never the newest two) and retries, else keeps recording
   into memory and retries every minute (guard events `disk_full`,
   `disk_ok`). Checked on a 3 MB tmpfs: no gap and no duplicate sample
-  through a full disk.
+  through a full disk. Any other failed write is handled the same way
+  (guard events `write_failed`, `write_ok`): an `rm -rf` that deleted a file
+  while clifrd was writing it (protection covers finished files only) used
+  to stop clifrd. Rows still unwritten when clifrd stops make it exit with
+  an error.
   A bundle from another machine needs no root to read: open it as an
   ordinary user, not with sudo (its Parquet files are parsed by DuckDB).
 - `deploy/sos/clifr.py` is a plugin for `sos report` (install it beside

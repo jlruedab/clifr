@@ -17,12 +17,20 @@ import (
 // oldest hour (all tables, never the newest diskFullKeep) and tries again,
 // up to diskFullHours hours; if the disk is still full (filled by something
 // else) clifrd keeps recording into memory, bounded by the memory guard,
-// and tries again every diskFullRetry. Guard events and the journal say so.
+// and tries again every flushRetry. Guard events and the journal say so.
+//
+// Any other flush error is handled the same way (2026-12-15): an rm -rf
+// that deleted a file while it was written (protection covers only finished
+// files) stopped clifrd, as would an I/O error or a read-only remount. A
+// flush is all or nothing (staged files), so its rows wait in memory for
+// the next try; guard events write_failed and write_ok.
 
 const (
 	diskFullKeep  = 2 * time.Hour
 	diskFullHours = 24
-	diskFullRetry = time.Minute
+	flushRetry    = time.Minute
+	// writeErrRelog: a flush that keeps failing is logged again this often.
+	writeErrRelog = time.Hour
 )
 
 func noSpace(err error) bool {
@@ -30,7 +38,9 @@ func noSpace(err error) bool {
 }
 
 // Flush writes everything buffered and rewrites the open files (flushOnce),
-// making room on a full disk.
+// making room on a full disk. A failure is not returned: the rows stay in
+// memory and the next try comes at the first write after flushRetry (Close
+// returns what is still unwritten then).
 func (s *Store) Flush() error {
 	err := s.flushOnce()
 	var freed []string
@@ -52,21 +62,48 @@ func (s *Store) Flush() error {
 		s.opt.Logf("pqstore: %s", d)
 		s.guard = append(s.guard, guardRow{TS: now.UnixMilli(), Kind: "disk_full", Detail: d})
 	}
-	if noSpace(err) {
+	switch {
+	case noSpace(err):
 		if !s.diskFull {
-			d := fmt.Sprintf("disk full: %s; recording into memory (bounded by the memory guard), trying again every %s", oneLine(err), diskFullRetry)
+			d := fmt.Sprintf("disk full: %s; recording into memory (bounded by the memory guard), trying again every %s", oneLine(err), flushRetry)
 			s.opt.Logf("pqstore: %s", d)
 			s.guard = append(s.guard, guardRow{TS: now.UnixMilli(), Kind: "disk_full", Detail: d})
 		}
-		s.diskFull, s.noSpaceUntil = true, now.Add(diskFullRetry)
+		s.diskFull, s.retryAt = true, now.Add(flushRetry)
+		return nil
+	case err != nil:
+		if s.writeErr == nil || now.Sub(s.writeErrLogged) >= writeErrRelog {
+			d := fmt.Sprintf("write failed: %s; recording into memory (bounded by the memory guard), trying again every %s", oneLine(err), flushRetry)
+			if s.writeErr != nil {
+				d = fmt.Sprintf("write still failing since %s: %s", s.writeErrLogged.Format(time.RFC3339), oneLine(err))
+			}
+			s.opt.Logf("pqstore: %s", d)
+			s.guard = append(s.guard, guardRow{TS: now.UnixMilli(), Kind: "write_failed", Detail: d})
+			s.writeErrLogged = now
+		}
+		s.writeErr, s.retryAt = err, now.Add(flushRetry)
 		return nil
 	}
-	if err == nil && s.diskFull {
+	if s.diskFull {
 		s.diskFull = false
 		s.opt.Logf("pqstore: disk space again: written")
 		s.guard = append(s.guard, guardRow{TS: now.UnixMilli(), Kind: "disk_ok", Detail: "disk space again: the rows held in memory are written"})
 	}
-	return err
+	if s.writeErr != nil {
+		s.writeErr = nil
+		s.opt.Logf("pqstore: writing again: the rows held in memory are written")
+		s.guard = append(s.guard, guardRow{TS: now.UnixMilli(), Kind: "write_ok", Detail: "writing again: the rows held in memory are written"})
+	}
+	return nil
+}
+
+// lostAtClose: Close's last flush failed too, so the rows held in memory
+// are lost; clifrd says so and exits with an error.
+func (s *Store) lostAtClose() error {
+	if s.writeErr != nil {
+		return fmt.Errorf("pqstore: the rows held in memory could not be written at the stop: %w", s.writeErr)
+	}
+	return errors.New("pqstore: the disk is full: the rows held in memory could not be written at the stop")
 }
 
 // oneLine is a joined error's first line, and how many more there are.

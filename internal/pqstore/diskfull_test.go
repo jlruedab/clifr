@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"clifr/internal/store"
+
+	"github.com/parquet-go/parquet-go"
 )
 
 // TestFlushAllOrNothing: when one table's file cannot be written, no other
@@ -26,22 +28,70 @@ func TestFlushAllOrNothing(t *testing.T) {
 	os.MkdirAll(filepath.Dir(blocker), 0o750)
 	os.WriteFile(blocker, nil, 0o640)
 	s.Write(&store.Batch{Sample: store.Sample{TS: 1000}, Guard: []store.GuardEvent{{TS: 1000, Kind: "skip"}}})
-	if err := s.Flush(); err == nil {
-		t.Fatal("the flush did not fail")
+	// The failure is not returned (it stopped clifrd): the rows wait.
+	if err := s.Flush(); err != nil || s.writeErr == nil || s.retryAt.IsZero() {
+		t.Fatalf("flush: %v, writeErr %v", err, s.writeErr)
 	}
 	if n := countFiles(dir, "samples"); n != 0 {
 		t.Fatalf("%d samples files in place after a failed flush", n)
 	}
+	// No flush before the retry time, whatever the interval.
+	s.opt.FlushInterval = 0
+	s.Write(&store.Batch{Sample: store.Sample{TS: 2000}})
+	if n := countFiles(dir, "samples"); n != 0 {
+		t.Fatalf("flushed before the retry time")
+	}
 	os.Remove(blocker)
-	if err := s.Flush(); err != nil {
-		t.Fatal(err)
+	if err := s.Flush(); err != nil || s.writeErr != nil {
+		t.Fatal(err, s.writeErr)
 	}
 	if n, g := countFiles(dir, "samples"), countFiles(dir, "guard_events"); n != 1 || g != 1 {
 		t.Errorf("after the retry: %d samples files, %d guard files; want 1 and 1", n, g)
 	}
+	samples, _ := filepath.Glob(filepath.Join(dir, Dir("samples"), "*", "*.parquet"))
+	if n := rowsIn(t, samples[0]); n != 2 {
+		t.Errorf("%d samples rows, want both", n)
+	}
+	guards, _ := filepath.Glob(filepath.Join(dir, Dir("guard_events"), "*", "*.parquet"))
+	if kinds := guardKinds(t, guards[0]); kinds != "skip write_failed" {
+		t.Errorf("guard events %q", kinds)
+	}
+	if s.guard[len(s.guard)-1].Kind != "write_ok" {
+		t.Errorf("no write_ok for the next flush: %+v", s.guard)
+	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "*", "*", "*"+stageSuffix)); len(left) != 0 {
 		t.Errorf("staged files left: %v", left)
 	}
+}
+
+// TestCloseWriteFailed: rows still unwritten at the stop are an error.
+func TestCloseWriteFailed(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir, Options{FlushInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(dir, Dir("samples"), time.Now().UTC().Format("2006-01-02"))
+	os.MkdirAll(filepath.Dir(blocker), 0o750)
+	os.WriteFile(blocker, nil, 0o640)
+	s.Write(&store.Batch{Sample: store.Sample{TS: 1000}})
+	s.Flush()
+	if err := s.Close(); err == nil || !strings.Contains(err.Error(), "could not be written at the stop") {
+		t.Errorf("close: %v", err)
+	}
+}
+
+func guardKinds(t *testing.T, path string) string {
+	t.Helper()
+	rows, err := parquet.ReadFile[guardRow](path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var k []string
+	for _, r := range rows {
+		k = append(k, r.Kind)
+	}
+	return strings.Join(k, " ")
 }
 
 func countFiles(dir, table string) int {

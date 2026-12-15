@@ -258,8 +258,10 @@ type Store struct {
 	requested       atomic.Pointer[string] // RequestFlush's reason, from any goroutine
 	openMonoUS      int64                  // CLOCK_MONOTONIC at Open: older kernel messages are a replay
 	prev            PrevRun                // the run before this one (PrevRun)
-	noSpaceUntil    time.Time              // the disk was full: next flush try (diskfull.go)
+	retryAt         time.Time              // a flush failed: next flush try (diskfull.go)
 	diskFull        bool                   // the last flush failed for space
+	writeErr        error                  // the last flush failed otherwise (diskfull.go)
+	writeErrLogged  time.Time              // when that was last logged
 	ilog            *integrityLog          // checksums of the files written (integrity.go)
 	protect         *protector
 	merged          map[string]bool // parts in their hour file that could not be deleted (compact)
@@ -579,8 +581,8 @@ func (s *Store) Write(b *store.Batch) error {
 	if r := s.requested.Swap(nil); r != nil && s.early == "" {
 		s.early = *r
 	}
-	if time.Now().Before(s.noSpaceUntil) {
-		return nil // the disk was full: no flush before the next try (Flush)
+	if time.Now().Before(s.retryAt) {
+		return nil // a flush failed: none before the next try (Flush)
 	}
 	if b.Sample.TS != 0 && s.early != "" && s.opt.EarlyFlush > 0 && time.Since(s.lastFlush) >= s.opt.EarlyFlush {
 		s.opt.Logf("pqstore: early flush: %s", s.early)
@@ -860,6 +862,9 @@ func writeOpenConv[S, T any](s *Store, table string, open map[int64]*S, conv fun
 func (s *Store) Close() error {
 	s.SetMeta(MetaStopMS, strconv.FormatInt(time.Now().UnixMilli(), 10)) // a clean stop (PrevRun)
 	err := s.Flush()
+	if s.diskFull || s.writeErr != nil {
+		err = errors.Join(err, s.lostAtClose())
+	}
 	s.cancel()
 	s.wg.Wait()
 	s.ilog.seal("end")
