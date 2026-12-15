@@ -155,7 +155,7 @@ func (r *Recorder) startNet(done <-chan struct{}) (stop func()) {
 				return
 			default:
 			}
-			if store.OtherHour(last.UnixMilli(), time.Now().UnixMilli()) {
+			if r.rewrite.hourly(last.UnixMilli(), time.Now().UnixMilli()) {
 				snapshot(true, true)
 				last = time.Now()
 			}

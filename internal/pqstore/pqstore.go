@@ -66,6 +66,13 @@ type Options struct {
 	MaxBytes   int64         // 0 = no size cap
 	// Protect makes finished files immutable (protect.go).
 	Protect bool
+	// HoldBytes: while flushes fail, the sample rows held in memory may grow
+	// this much beyond what was held at the first failure; past it they are
+	// dropped (diskfull.go). 0: defaultHoldBytes; negative: no limit.
+	HoldBytes int64
+	// Dropped, if set, is told when held rows were dropped (Unix ms): what
+	// the recorder writes only when it changed must be written whole again.
+	Dropped func(atMS int64)
 	Logf    func(format string, args ...any)
 	// Infof logs at info level: the hourly seal anchor (seal.go). Nil: Logf.
 	Infof func(format string, args ...any)
@@ -262,6 +269,7 @@ type Store struct {
 	diskFull        bool                   // the last flush failed for space
 	writeErr        error                  // the last flush failed otherwise (diskfull.go)
 	writeErrLogged  time.Time              // when that was last logged
+	holdBase        int64                  // held sample rows at the first failed flush (-1: none failing)
 	ilog            *integrityLog          // checksums of the files written (integrity.go)
 	protect         *protector
 	merged          map[string]bool // parts in their hour file that could not be deleted (compact)
@@ -297,10 +305,13 @@ func Open(dir string, opt Options) (*Store, error) {
 	if opt.Logf == nil {
 		opt.Logf = func(string, ...any) {}
 	}
+	if opt.HoldBytes == 0 {
+		opt.HoldBytes = defaultHoldBytes
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, opt: opt, run: time.Now().Unix(), lastFlush: time.Now(), metaAll: map[string]string{}, metaAt: time.Now(),
+	s := &Store{dir: dir, opt: opt, run: time.Now().Unix(), lastFlush: time.Now(), metaAll: map[string]string{}, metaAt: time.Now(), holdBase: -1,
 		procs: newEntity[processRow](), socks: newEntity[socketRow](),
 		owners: newEntity[ownerRow](), files: newEntity[fileRow](), held: newValBuf[heldRec](), conns: newValBuf[store.TCPConn]()}
 	s.ctx, s.cancel = context.WithCancel(context.Background())

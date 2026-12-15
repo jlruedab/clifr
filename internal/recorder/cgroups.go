@@ -42,7 +42,7 @@ func (r *Recorder) noteCgroup(cgroup string, ts int64, b *store.Batch) {
 			return // gone already
 		}
 		id := int64(st.Ino)
-		if last, seen := r.cgroups[p]; seen && last.id == id && !store.OtherHour(last.ts, ts) {
+		if last, seen := r.cgroups[p]; seen && last.id == id && !r.rewrite.hourly(last.ts, ts) {
 			return
 		}
 		r.cgroups[p] = cgroupSeen{ts: ts, id: id}

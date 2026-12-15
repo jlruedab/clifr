@@ -6,6 +6,7 @@ package recorder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -143,6 +144,7 @@ type Recorder struct {
 	sessions                      *sessWatch
 	units                         *unitWatch
 	fsUsage                       fsUsage
+	rewrite                       rewriteMark // after the store dropped rows (rewrite.go)
 	lostReported                  int
 	procBudget, tcpBudget         *budget
 	overflowReported              int64           // process events refused by the full queue, reported
@@ -235,6 +237,12 @@ func New(cfg Config, logger *Logger) (*Recorder, error) {
 	// recorder past its MemoryMax).
 	var rp *Recorder
 	cfg.Parquet.Busy = func() bool { return rp != nil && rp.storeBusy() }
+	cfg.Parquet.Dropped = func(ms int64) {
+		if rp != nil {
+			rp.rewrite.set(ms)
+			rp.log.Warnf("rows dropped by the store: what is written only when it changed is written whole at the next reads")
+		}
+	}
 	db, err := openBackend(cfg, logger)
 	if err != nil {
 		return nil, err
@@ -244,6 +252,7 @@ func New(cfg Config, logger *Logger) (*Recorder, error) {
 		socks: map[sockKey]*sockEntry{}, byInode: map[uint64]*sockEntry{}, owners: map[ownKey]*ownEntry{},
 		evProcs: map[procKey]*evProc{}, evByPID: map[int]procKey{}, byPID: map[int]*procEntry{}, cgroups: map[string]cgroupSeen{}}
 	rp = r
+	r.sys.rewrite, r.fsUsage.rewrite = &r.rewrite, &r.rewrite
 	r.flooded = map[string]bool{}
 	r.procBudget = newBudget("process events (fork, exec)", cfg.Budget.Processes, cfg.Budget.ProcessesMax, cfg.Budget.CmdlineBytes)
 	r.tcpBudget = newBudget("new TCP connections", cfg.Budget.Connections, 0, 0)
@@ -442,8 +451,9 @@ func (r *Recorder) nextID(table string) int64 {
 }
 
 // Run samples every Interval until ctx is cancelled or Duration elapses.
-func (r *Recorder) Run(ctx context.Context) error {
-	defer r.db.Close()
+// The store's Close error (rows it could not write at the stop) is returned.
+func (r *Recorder) Run(ctx context.Context) (err error) {
+	defer func() { err = errors.Join(err, r.db.Close()) }()
 	stopEvents, err := r.startEvents(ctx)
 	if err != nil {
 		return err
@@ -835,7 +845,7 @@ func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) int {
 		r.sampleRun(e, &s, fresh, status, haveStatus)
 		// Unchanged values are written again in every UTC hour: retention
 		// would otherwise delete an idle process's only row.
-		if !e.hasSamp || !sameProcSample(e.sample, s) || store.OtherHour(e.sample.TS, ts) {
+		if !e.hasSamp || !sameProcSample(e.sample, s) || r.rewrite.hourly(e.sample.TS, ts) {
 			b.ProcSamples = append(b.ProcSamples, s)
 			e.sample, e.hasSamp = s, true
 		}

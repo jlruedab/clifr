@@ -125,14 +125,14 @@ func (r *Recorder) snapRows(ts int64, b *store.Batch, name string, lines []procf
 		keys[i] = l.Key
 	}
 	st := s.snaps[name]
-	if st != nil && !store.OtherHour(st.full, ts) && !slices.Equal(keys, st.keys) {
+	if st != nil && !s.rewrite.hourly(st.full, ts) && !slices.Equal(keys, st.keys) {
 		if rows, ok := snapDiff(ts, name, st, lines, keys); ok {
 			b.Snapshots = append(b.Snapshots, rows...)
 			st.read, st.keys = ts, keys
 			return
 		}
 	}
-	if st == nil || store.OtherHour(st.full, ts) || !slices.Equal(keys, st.keys) {
+	if st == nil || s.rewrite.hourly(st.full, ts) || !slices.Equal(keys, st.keys) {
 		st = &snapState{lines: make(map[string]string, len(lines)), keys: keys, full: ts, read: ts}
 		s.snaps[name] = st
 		for i, l := range lines {

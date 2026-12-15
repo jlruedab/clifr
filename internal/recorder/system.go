@@ -71,6 +71,7 @@ func (r *Recorder) noteClockStep(ts, boot int64, b *store.Batch) {
 // sysSampler reads the system-wide counters behind uptime, vmstat, mpstat and
 // iostat once per sample.
 type sysSampler struct {
+	rewrite *rewriteMark    // the recorder's (rewrite.go)
 	virtual map[string]bool // sar -b: whole devices without /sys/block/NAME/device
 	warned  map[string]bool
 	part    map[string]bool // disk name -> is a partition
@@ -239,7 +240,7 @@ func (r *Recorder) sampleSystem(ts int64, b *store.Batch) {
 		}
 	}
 	if c, err := r.fs.ReadNetCounters(); !fail("net/snmp", err) {
-		full := s.netLast == nil || ts-s.netFull >= store.NetCountersFullMS
+		full := s.netLast == nil || s.rewrite.fiveMin(s.netFull, ts)
 		if full {
 			s.netLast, s.netFull = map[string]int64{}, ts
 		}
@@ -280,7 +281,7 @@ func (r *Recorder) sampleSystem(ts int64, b *store.Batch) {
 // addLinks writes the interfaces that changed (counters included), all of
 // them every NetCountersFullMS, and a Gone row for each that went away.
 func (s *sysSampler) addLinks(ts int64, links []rtnl.Link, b *store.Batch) {
-	full := s.linkLast == nil || ts-s.linkFull >= store.NetCountersFullMS
+	full := s.linkLast == nil || s.rewrite.fiveMin(s.linkFull, ts)
 	if full {
 		s.linkFull = ts
 	}

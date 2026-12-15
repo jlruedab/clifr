@@ -1344,3 +1344,56 @@ func snapshotsDiff(t *testing.T, seed uint64) {
 		}
 	}
 }
+
+// After the store dropped held rows (a write failure that lasted), what is
+// written only when it changed is written whole at the next sample: an idle
+// process's values, an unchanging file system's usage; then only changes
+// again. The store's callback (Options.Dropped) sets the mark.
+func TestRewriteAfterDrop(t *testing.T) {
+	fp := newFakeProc(t)
+	fp.set(10, "idle", 100, 5)
+	r, dataDir := newTestRecorder(t, fp.root)
+	t1 := time.UnixMilli(1790002800000 + 10*60_000)
+	must(t, r.sample(t1, true))
+	must(t, r.sample(t1.Add(30*time.Second), false))
+	r.cfg.Parquet.Dropped(t1.Add(40 * time.Second).UnixMilli())
+	for _, d := range []time.Duration{60 * time.Second, 90 * time.Second} {
+		must(t, r.sample(t1.Add(d), false))
+	}
+	must(t, r.shutdown())
+	r.db.Close()
+	db, err := duck.Open(dataDir)
+	must(t, err)
+	defer db.Close()
+	var got []int64
+	rows, err := db.Query(`SELECT ts FROM proc_samples ORDER BY ts`)
+	must(t, err)
+	for rows.Next() {
+		var ts int64
+		rows.Scan(&ts)
+		got = append(got, (ts-t1.UnixMilli())/1000)
+	}
+	rows.Close()
+	if fmt.Sprint(got) != "[0 60]" { // seconds after t1
+		t.Errorf("proc_samples at seconds %v, want [0 60]", got)
+	}
+
+	m := &rewriteMark{}
+	u := &fsUsage{last: map[fsKey]store.FSSample{}, rewrite: m}
+	k := fsKey{1, "8:1", "/"}
+	write := func(ts int64) bool {
+		s := store.FSSample{MountID: 1, FrSize: 4096, Blocks: 100, BFree: 50}
+		return u.keep(k, &s, ts) && s.TS == ts
+	}
+	if !write(0) || write(60_000) {
+		t.Fatal("fs usage: want a row when first seen only")
+	}
+	m.set(90_000)
+	if !write(120_000) || write(180_000) {
+		t.Error("fs usage: want a row after the drop, then none")
+	}
+	var none *rewriteMark
+	if none.hourly(0, 60_000) || !none.hourly(0, store.NetSnapshotMS) || none.fiveMin(0, 60_000) || !m.fiveMin(60_000, 100_000) {
+		t.Error("rewriteMark")
+	}
+}

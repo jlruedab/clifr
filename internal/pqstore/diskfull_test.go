@@ -186,3 +186,56 @@ func TestFlushStageDeleted(t *testing.T) {
 		t.Errorf("integrity: %+v", r)
 	}
 }
+
+// TestHoldDropped: while flushes fail, the sample rows held may grow
+// HoldBytes beyond what was held at the first failure; past that they are
+// dropped (a guard event says so, the recorder is told), the ended
+// processes are kept, and the rows of later samples are written once the
+// writes work again.
+func TestHoldDropped(t *testing.T) {
+	dir := t.TempDir()
+	var dropped int64
+	s, err := Open(dir, Options{FlushInterval: time.Hour, HoldBytes: 64 << 10, Dropped: func(ms int64) { dropped = ms }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	blocker := filepath.Join(dir, Dir("samples"), time.Now().UTC().Format("2006-01-02"))
+	os.MkdirAll(filepath.Dir(blocker), 0o750)
+	os.WriteFile(blocker, nil, 0o640)
+	s.Write(&store.Batch{Sample: store.Sample{TS: 1000},
+		ProcInserts: []store.ProcRow{{ID: 7, PID: 7, StartTime: 1, Comm: "ended", FirstSeen: 1000}},
+		ProcCloses:  []store.Close{{ID: 7, LastSeen: 1000}}})
+	s.Flush() // the first failure: what is held now is the base
+	if s.holdBase < 0 || dropped != 0 {
+		t.Fatalf("base %d, dropped %d", s.holdBase, dropped)
+	}
+	line := strings.Repeat("x", 1000)
+	for i := range 40 { // 40 KB: below the limit
+		s.Write(&store.Batch{Sample: store.Sample{TS: int64(2000 + i)}, Snapshots: []store.SnapshotRow{{TS: int64(2000 + i), Source: "s", Key: "k", Line: line}}})
+	}
+	s.Flush()
+	if dropped != 0 || len(s.samples) != 41 {
+		t.Fatalf("dropped below the limit: %d samples held", len(s.samples))
+	}
+	for i := range 40 { // 80 KB
+		s.Write(&store.Batch{Sample: store.Sample{TS: int64(3000 + i)}, Snapshots: []store.SnapshotRow{{TS: int64(3000 + i), Source: "s", Key: "k", Line: line}}})
+	}
+	s.Flush()
+	if dropped == 0 || len(s.samples) != 0 || len(s.snapshots) != 0 || s.procs.closed.len() != 1 {
+		t.Fatalf("dropped %d: %d samples, %d snapshots, %d ended processes held", dropped, len(s.samples), len(s.snapshots), s.procs.closed.len())
+	}
+	if g := s.guard[len(s.guard)-1]; g.Kind != "write_failed" || !strings.Contains(g.Detail, "dropped the 161 sample rows") {
+		t.Errorf("guard event %+v", g)
+	}
+	os.Remove(blocker)
+	s.Write(&store.Batch{Sample: store.Sample{TS: 9000}})
+	if err := s.Flush(); err != nil || s.writeErr != nil || s.holdBase != -1 {
+		t.Fatal(err, s.writeErr, s.holdBase)
+	}
+	samples, _ := filepath.Glob(filepath.Join(dir, Dir("samples"), "*", "*.parquet"))
+	procs, _ := filepath.Glob(filepath.Join(dir, Dir("processes"), "*", "*.parquet"))
+	if len(samples) != 1 || rowsIn(t, samples[0]) != 1 || len(procs) != 1 || rowsIn(t, procs[0]) != 1 {
+		t.Errorf("samples files %v, processes files %v", samples, procs)
+	}
+}

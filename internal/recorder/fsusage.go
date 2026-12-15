@@ -25,6 +25,7 @@ import (
 // would otherwise delete the only row of one that does not change,
 // read-only ones).
 type fsUsage struct {
+	rewrite *rewriteMark // the recorder's (rewrite.go)
 	mu      sync.Mutex
 	busy    bool
 	skipped int
@@ -214,7 +215,7 @@ func (u *fsUsage) keep(k fsKey, s *store.FSSample, ts int64) bool {
 	defer u.mu.Unlock()
 	prev, ok := u.last[k]
 	at := prev.TS
-	if prev.TS = 0; ok && prev == *s && !store.OtherHour(at, ts) {
+	if prev.TS = 0; ok && prev == *s && !u.rewrite.hourly(at, ts) {
 		return false
 	}
 	s.TS = ts

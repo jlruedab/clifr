@@ -22,6 +22,7 @@ import (
 // notification, so our poll would intermittently miss changes.
 
 type mountWatch struct {
+	rewrite *rewriteMark // the recorder's (rewrite.go)
 	mu      sync.Mutex
 	pending []store.MountEvent
 	known   map[int]procfs.MountInfo
@@ -36,7 +37,7 @@ type mountWatch struct {
 func (w *mountWatch) refresh(ts int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !store.OtherHour(w.snapAt, ts) {
+	if !w.rewrite.hourly(w.snapAt, ts) {
 		return
 	}
 	for i, m := range w.order {
@@ -105,7 +106,7 @@ func (r *Recorder) startMounts(done <-chan struct{}) (stop func()) {
 		r.log.Warnf("mount changes not recorded: %v", err)
 		return nil
 	}
-	w := &mountWatch{known: map[int]procfs.MountInfo{}}
+	w := &mountWatch{known: map[int]procfs.MountInfo{}, rewrite: &r.rewrite}
 	buf := make([]byte, 64<<10)
 	read := func() ([]procfs.MountInfo, bool) {
 		var out []byte

@@ -154,7 +154,7 @@ func (r *Recorder) startUnits(done <-chan struct{}) (stop func()) {
 					}
 					connected = true
 					lastSnap, lastList = time.Now(), time.Now()
-				case store.OtherHour(lastSnap.UnixMilli(), time.Now().UnixMilli()):
+				case r.rewrite.hourly(lastSnap.UnixMilli(), time.Now().UnixMilli()):
 					if err := w.record(c, true); err != nil {
 						r.log.Errorf("systemd units: %v", err)
 					}

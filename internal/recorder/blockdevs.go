@@ -105,7 +105,7 @@ func dirNames(dir string) string {
 // addBlockDevs writes the block devices that changed, all of them every
 // NetCountersFullMS, and a Gone row for each that went away.
 func (s *sysSampler) addBlockDevs(ts int64, devs []store.BlockDevRow, b *store.Batch) {
-	full := s.blockLast == nil || ts-s.blockFull >= store.NetCountersFullMS
+	full := s.blockLast == nil || s.rewrite.fiveMin(s.blockFull, ts)
 	if full {
 		s.blockFull = ts
 	}

@@ -1389,8 +1389,13 @@ tar file to read on another machine; `clifr --data-dir FILE.tar` reads it
   through a full disk. Any other failed write is handled the same way
   (guard events `write_failed`, `write_ok`): an `rm -rf` that deleted a file
   while clifrd was writing it (protection covers finished files only) used
-  to stop clifrd. Rows still unwritten when clifrd stops make it exit with
-  an error.
+  to stop clifrd. The memory guard does not bound the rows held meanwhile
+  (a read-only file system grew clifrd by about 2 MiB a minute at a 5 s
+  interval): they may grow about 64 MiB (32 MiB of row data) beyond what
+  was held at the first failure, then they are dropped (a gap, named by a
+  `write_failed` guard event; ended processes and connections are kept) and
+  what clifrd writes only when it changed is written whole again. Rows
+  still unwritten when clifrd stops make it exit with an error.
   A bundle from another machine needs no root to read: open it as an
   ordinary user, not with sudo (its Parquet files are parsed by DuckDB).
 - `deploy/sos/clifr.py` is a plugin for `sos report` (install it beside

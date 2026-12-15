@@ -45,7 +45,7 @@ func (s *sysSampler) addNeighs(ts int64, ns []rtnl.Neigh, b *store.Batch) {
 		rows[i] = r
 	}
 	st := s.neighs
-	whole := st == nil || ts-st.full >= store.NetCountersFullMS || !slices.Equal(keys, st.keys)
+	whole := st == nil || s.rewrite.fiveMin(st.full, ts) || !slices.Equal(keys, st.keys)
 	if whole {
 		st = &neighState{rows: make(map[string]store.NeighRow, len(rows)), keys: keys, full: ts}
 		s.neighs = st
