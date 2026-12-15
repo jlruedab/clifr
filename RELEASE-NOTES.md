@@ -86,7 +86,7 @@ A multi-day run with protection on, 45 hours (2026-12-13 10:24 to 2026-12-15 07:
 
 ### What it costs
 
-TODO(release): the busy-server benchmark with protection on. 0.4.0: 2.2% of one core, about 295 MiB of memory on average, 337 MiB at most.
+At the busy-server benchmark (80,000 PostgreSQL transactions a second; batch of 2026-12-15 with this release's recorder, file protection on): **2.2% of one core** (2.17% in each of the three runs), about 293 MiB of memory on average, 333 MiB at most, PostgreSQL's p99 latency within noise (+1 µs). The same as 0.4.0: protecting the files costs nothing measurable.
 
 ### Known limitations
 
