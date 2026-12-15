@@ -75,10 +75,10 @@ sudo dnf install ./clifrd-0.5.0-1.x86_64.rpm ./clifr-0.5.0-1.x86_64.rpm  # RHEL,
 | Ubuntu 22.04 | 5.15 | KVM virtual machine |
 | Debian 13 | 6.12 | KVM virtual machine (new) |
 | Rocky Linux 8.10 | 4.18 (cgroup v1) | KVM virtual machine, SELinux enforcing |
-| AlmaLinux 9.8 | 5.14 | KVM virtual machine, SELinux enforcing |
+| AlmaLinux 9.9 | 5.14 | KVM virtual machine, SELinux enforcing |
 | AlmaLinux 10.3 | 6.12 | KVM virtual machine, SELinux enforcing (new) |
 
-TODO(release): the VM round with the release commit's packages (service checks, eBPF modes, end-to-end, ground truth, network features, sos) on all six virtual machines. So far: Debian 13 (21 of 21) and AlmaLinux 10 (23 of 23), ground truth 43 of 43 on both, with 0.4.0's packages.
+In each virtual machine, updated to its distribution's current packages, the packages (snapshots of the release commit's code, 2026-12-15) pass the installed-service checks, eBPF in all three program modes, the end-to-end test, the ground-truth test (43 of 43 checks), the network features (`--metrics`, `--serve`, TLS) and the sos plugin: 23 of 23 checks on Rocky 8, AlmaLinux 9 and 10 (with SELinux), 21 of 21 on Ubuntu and Debian. On AlmaLinux 10 the ground-truth test first counted 2 lost eBPF events of 26,421 (the kernel does not run a tracing program while another one runs on that CPU; seen twice before) and passed when run again. Two checks were added for this release: clifrd without the new capability refuses to start on a protected recording and changes nothing (Debian 13, AlmaLinux 10), and after a write failure long enough for clifrd to drop the rows it held it writes again once the file system is writable, with the moments after the gap complete (the desktop).
 
 The upgrade from 0.4.0, an `rm -rf` of the recording, `clifrd unprotect` and the way back to 0.4.0 were run with the packages on Debian 13, AlmaLinux 10 and Rocky 8.
 
