@@ -1653,9 +1653,16 @@ The clifr configurations added up to about 1 µs to the average latency
 for the default and the 10 s configurations on 2026-11-22; within noise on 2026-11-19, +3 µs on
 2026-10-22, +2 µs for all three on 2026-10-21); atop added nothing
 measurable. The machine's CPU use rose by 0.4–0.5 points (0.2–0.4 on 2026-11-19), about
-9–11% of one core, more than the recorder's own 2.2%: most likely the eBPF programs, whose time is
-charged to the processes they observe (not measured separately in these
-runs). The 2026-10-19 and 2026-10-17 batches showed no measurable change,
+9–11% of one core, more than the recorder's own 2.2%. The eBPF programs run
+in the observed processes' own kernel paths, so their time is charged to those
+processes, not to the recorder. These runs did not measure it, but one run of
+the default configuration at the same load with `--bpf-stats` (2026-11-20,
+`killers-20261120`) did: 0.85% of one core in the programs (kernel.bpf_stats_enabled;
+most of it the TCP state-change program, 5,000 runs/s at 0.9 µs each), beside
+the recorder's 2.14%. That count leaves out the trampolines' entry and exit and
+cache effects on the traced paths, so it is a floor; the rest of the
+difference, about 6–8% of one core, is not accounted for (0.4–0.5 points over
+22 CPUs is close to the noise). The 2026-10-19 and 2026-10-17 batches showed no measurable change,
 but their no-recorder runs varied far more (average latency ±0.008 ms
 against ±0.000 ms now), so a 1 µs effect was within their noise; clifr's
 latency itself is lower than on 2026-10-19 (0.071 against 0.075 ms). In the
