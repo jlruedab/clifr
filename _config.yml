@@ -1,0 +1,6 @@
+title: clifr
+description: A flight recorder for Linux — what ps, top, ss, lsof and 40 other tools would have printed at a past moment
+theme: jekyll-theme-primer
+markdown: kramdown
+kramdown:
+  input: GFM
