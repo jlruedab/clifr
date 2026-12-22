@@ -48,6 +48,7 @@ var tuiPanes = []tuiPane{
 	{name: "df", cmd: "df -h"},
 	{name: "mpstat", cmd: "mpstat -P ALL"},
 	{name: "iotop", cmd: "iotop -b -o"},
+	{name: "nethogs", cmd: "nethogs", headers: "# nethogs: "}, // the interval and its notes
 	{name: "pstree", cmd: "pstree -p"},
 	{name: "dmesg", cmd: "dmesg -T", tail: true},
 	{name: "w", cmd: "w"},
@@ -60,10 +61,13 @@ var tuiPanes = []tuiPane{
 // tuiPane is a pane: cmd run at the cursor's sample (%W: the pane's width).
 // tail: it opens at its end (dmesg: the messages nearest the cursor); span:
 // cmd runs over the whole window instead, and over A to B in a comparison
-// (oom: at a moment it looks only a minute either side).
+// (oom: at a moment it looks only a minute either side). headers: the
+// command's header lines with this prefix are kept, above its output (the
+// others, as every pane's, are left out).
 type tuiPane struct {
 	name, cmd  string
 	tail, span bool
+	headers    string
 }
 
 // tuiDefaultSpan is the window without --since: the last hour.
@@ -995,8 +999,12 @@ func tuiRun(g *globals, db *store.DB, cmd string, w query.Window, diff, covered 
 		if err != nil {
 			return err
 		}
+		var hdr io.Writer = io.Discard
+		if i := slices.IndexFunc(tuiPanes, func(p tuiPane) bool { return p.cmd == cmd }); i >= 0 && tuiPanes[i].headers != "" {
+			hdr = &prefixWriter{prefix: tuiPanes[i].headers, w: &out}
+		}
 		savedOut, savedHdr, savedErr := outOverride, query.HeaderOut, stderr
-		outOverride, query.HeaderOut, stderr = &out, io.Discard, &out // diff's "no differences" too
+		outOverride, query.HeaderOut, stderr = &out, hdr, &out // diff's "no differences" too
 		defer func() { outOverride, query.HeaderOut, stderr = savedOut, savedHdr, savedErr }()
 		at := w.At
 		if w.IsRange() {
@@ -1832,4 +1840,20 @@ func (u *tui) run() error {
 		u.width, u.height = w, h
 		return u.screen()
 	}, u.key, u.tick)
+}
+
+// prefixWriter passes on the lines (one per Write, as query.Header writes
+// them) that start with prefix.
+type prefixWriter struct {
+	prefix string
+	w      io.Writer
+}
+
+func (p *prefixWriter) Write(b []byte) (int, error) {
+	if strings.HasPrefix(string(b), p.prefix) {
+		if _, err := p.w.Write([]byte(termSafe(strings.TrimRight(string(b), "\n")) + "\n")); err != nil {
+			return 0, err
+		}
+	}
+	return len(b), nil
 }

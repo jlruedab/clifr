@@ -119,6 +119,9 @@ func htopTool() *tool {
 
 // htopWidth is the screen's width: $COLUMNS, else the terminal's, else 80.
 func htopWidth() int {
+	if columnsOverride > 0 { // a tui pane
+		return columnsOverride
+	}
 	if n, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && n > 0 {
 		return n
 	}

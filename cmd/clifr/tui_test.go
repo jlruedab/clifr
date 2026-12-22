@@ -754,3 +754,42 @@ func TestTUIProcsRow(t *testing.T) {
 		t.Errorf("FORKS row %q", forks)
 	}
 }
+
+// TestTUINethogsPane: nethogs at the cursor, laid out for the pane's width,
+// with its own header lines (the interval, and the note when the counters
+// were not read at a bound) and none of the others.
+func TestTUINethogsPane(t *testing.T) {
+	base := time.Now().Add(time.Hour).Truncate(time.Minute).UnixMilli() // after the store's run start (meta)
+	sys := func(ts int64) []store.SysSample { return []store.SysSample{{TS: ts, UptimeMS: ts - base + 100_000}} }
+	reads := func(ts, n int64) []store.StatRow {
+		return []store.StatRow{{TS: ts, Source: "tcp_traffic_reads", Events: n}}
+	}
+	db := testrec.Open(t, []string{"tcp_traffic", "sample"},
+		&store.Batch{Sample: store.Sample{TS: base}, Sys: sys(base), Stats: reads(base, 1),
+			ProcInserts: []store.ProcRow{{ID: 1, StartTime: 5100, PID: 100, PPID: 1, UID: 0, RUID: 0, Comm: "ssh",
+				Cmdline: "/usr/bin/ssh host", Argv0Len: 12, FirstSeen: base, Source: "sample"}},
+			Links: []store.LinkRow{{TS: base, Index: 1, Type: 772, Name: "lo"}, {TS: base, Index: 2, Type: 1, Name: "eth0"}}},
+		&store.Batch{Sample: store.Sample{TS: base + 30_000}, Sys: sys(base + 30_000), Stats: reads(base+30_000, 0), ProcNet: []store.ProcNet{
+			{TS: base + 30_000, PID: 100, StartTime: 5100, IfName: store.NameOf("eth0"), Family: 4, TxBytes: 30_000, RxBytes: 3000, TxSegs: 20, RxSegs: 20}}},
+		&store.Batch{Sample: store.Sample{TS: base + 60_000}, Sys: sys(base + 60_000), Stats: reads(base+60_000, 1)})
+	pane := slices.IndexFunc(tuiPanes, func(p tuiPane) bool { return p.name == "nethogs" })
+	if pane < 0 {
+		t.Fatal("no nethogs pane")
+	}
+	lines := tuiRender(&globals{}, db, pane, base+30_000, 70)
+	text := strings.Join(lines, "\n")
+	for _, want := range []string{"# nethogs: the interval between the process samples of", "1 of 2 interval bounds without a read",
+		"NetHogs version", "/usr/bin/ssh", "eth0", "TOTAL"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("pane lacks %q:\n%s", want, text)
+		}
+	}
+	for _, l := range lines {
+		if strings.HasPrefix(l, "# time:") || strings.HasPrefix(l, "# host:") {
+			t.Errorf("header kept that is not nethogs's: %q", l)
+		}
+		if len([]rune(l)) > 70 && !strings.HasPrefix(l, "#") {
+			t.Errorf("line wider than the pane (70): %q", l)
+		}
+	}
+}
