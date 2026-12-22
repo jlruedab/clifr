@@ -1,0 +1,31 @@
+nethogs: parts of clifr's nethogs
+
+clifr's nethogs prints nethogs's screen and its trace output (nethogs -t) as
+nethogs 0.8.6, 0.8.7 and 0.8.8 do (https://github.com/raboof/nethogs). Parts
+of clifr's Go code follow nethogs's C++ code, written anew in Go:
+
+- internal/query/nethogs.go: the screen's layout, column widths and
+  positions, the DEV column's width (get_devlen), the truncation of user and
+  program names and of the command line (mvaddstr_truncate_trailing,
+  mvaddstr_truncate_cmdline), the TOTAL line, the units (desc_view_mode), the
+  trace lines (Line::log, show_trace), the sort (GreatestFirst) and the
+  processes a refresh lists: the newest first, unknown TCP, -P's other
+  processes in unknown TCP, connections dropped after CONNTIMEOUT
+  (show_ncurses, do_refresh, getProcess, sum_active_connections,
+  remove_timed_out_processes); in src/cui.cpp and src/process.cpp.
+
+Their notice:
+
+  src/cui.cpp:
+    Copyright (c) 2004-2006,2008,2010,2011 Arnout Engelen
+  src/process.cpp:
+    Copyright (c) 2004,2005,2008,2011 Arnout Engelen
+  src/connection.cpp:
+    Copyright (c) 2004-2006,2008 Arnout Engelen
+  GNU General Public License, version 2 or (at your option) any later version.
+
+clifr uses these parts under the GNU General Public License version 3, which
+section 13 of both the GPLv3 and the GNU Affero General Public License
+version 3 allows to be combined with clifr's AGPL-3.0 code.
+
+GNU General Public License version 3: https://www.gnu.org/licenses/gpl-3.0.txt

@@ -49,6 +49,7 @@ type Config struct {
 	Interval         time.Duration
 	SysInterval      time.Duration // system-wide counters; 0 or >= Interval: with every sample
 	ProcIO           bool          // read /proc/<pid>/io
+	TCPTraffic       bool          // with TCP events: each process's TCP traffic per device (proc_net, net_pairs)
 	Redact           []string      // regular expressions masked in command lines before they are stored
 	MaxCmdline       int           // bytes of a command line stored (0: all)
 	// MaxFilesPerProcess: a process holding more open files is not tracked
@@ -112,7 +113,8 @@ type Recorder struct {
 	ids                 map[string]int64 // next id per table
 
 	verifySkipped map[string]bool       // verify commands already reported skipped (verifycap.go)
-	bgRuns        map[string]*bgCapture // real iotop and sar measuring an interval (verifycap.go)
+	bgRuns        map[string]*bgCapture // real iotop, sar and nethogs measuring an interval (verifycap.go)
+	verifySample  bool                  // the sample being taken is a verify checkpoint's
 	// cgroups: when each systemd cgroup path was last written (cgroups.go).
 	cgroups map[string]cgroupSeen
 	// ctrSeen: the containers seen in processes' cgroups; ctrNew: one was
@@ -400,6 +402,16 @@ func (r *Recorder) startTCPMode(done <-chan struct{}) (stop func(), err error) {
 	}
 	r.db.SetMeta("tcp", desc)
 	r.db.SetMeta("keyframe_interval_s", fmt.Sprint(r.cfg.KeyframeInterval.Seconds()))
+	// tcp_traffic: "sample" (counters read at every process sample and at
+	// closes), "close" (no sock_diag: at closes only), "off".
+	traffic := "off"
+	if r.tcp.traffic != nil {
+		traffic = "close"
+		if r.sockSource == "sock_diag" {
+			traffic = "sample"
+		}
+	}
+	r.db.SetMeta("tcp_traffic", traffic)
 	r.log.Printf("TCP: %s", desc)
 	return stop, nil
 }
@@ -561,7 +573,10 @@ func (r *Recorder) Run(ctx context.Context) (err error) {
 		if fdWalk {
 			lastFD = now
 		}
-		if err := r.sample(now, fdWalk); err != nil {
+		r.verifySample = verify
+		err := r.sample(now, fdWalk)
+		r.verifySample = false
+		if err != nil {
 			return fmt.Errorf("sample: %w", err)
 		}
 		r.collectBackground(false)
@@ -615,6 +630,7 @@ func (r *Recorder) shutdown() error {
 			r.keyframe(b)
 			r.resolveDeferred(b) // no later events will explain its rows
 		}
+		r.trafficRows(r.lastTS, b) // the closes since the last sample
 		r.flushTCP(r.lastTS, b)
 		r.closeAllTCP(r.lastTS, b)
 	}
@@ -708,9 +724,15 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 		t1 := time.Now()
 		r.applyTCP(&b)
 		r.resolveDeferred(&b) // the last keyframe's rows the events had not explained yet
+		var dump []sockdiag.Socket
 		if keyframe {
+			dump = r.tcp.pendingDump // with the traffic counters
 			r.keyframe(&b)
 		}
+		// After the keyframe, which may adopt connections the events missed.
+		// Verify compares nethogs from a checkpoint to the sample at its end.
+		r.readTraffic(ts, dump, r.verifySample || r.bgRuns["nethogs"] != nil, &b)
+		r.trafficRows(ts, &b)
 		r.flushTCP(ts, &b)
 		b.Stats = append(b.Stats, r.tcp.stats(ts)...)
 		b.Stats = append(b.Stats, r.tcpBudget.statRows(ts, "tcp_conns")...)

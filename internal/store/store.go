@@ -35,9 +35,11 @@ import (
 // minutes: a reader before 19 loads only 7 minutes back and would find no
 // whole copy; 20 (2026-12-08): snapshots change rows also add lines (a new
 // key at its position) and remove them (Pos SnapRemoved) instead of a whole
-// copy when a source's keys change (/proc/locks: a lock taken or released).
+// copy when a source's keys change (/proc/locks: a lock taken or released);
+// 21 (2026-12-22): proc_net and net_pairs, TCP traffic per process and device
+// and per address pair (nethogs, iftop).
 // Readers refuse versions newer than theirs.
-const SchemaVersion = 20
+const SchemaVersion = 21
 
 type DB struct {
 	*sql.DB

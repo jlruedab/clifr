@@ -24,6 +24,7 @@ collectors:
   tcp: auto            # auto (eBPF events and keyframes, else sampling), ebpf, sample
   files: held          # held (fds held across two walks, and deleted files) or all
   process_io: true     # per-process I/O counters, read when the process used CPU and at fd walks
+  tcp_traffic: true    # per-process TCP traffic by device (nethogs), with TCP events
 
 cpu_budget: 2%         # of one core over 5 minutes; above it the fd interval is
                        # lengthened when fd walks are a quarter of the cost or more

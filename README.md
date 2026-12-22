@@ -48,7 +48,7 @@ It complements those tools: Prometheus tells you *when* something happened, clif
 
 ## What commands can I see with clifr?
 
-clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr's own. `clifr help COMMAND` shows the options each one supports.
+clifr can rebuild **56 commands**: 50 are the usual Linux tools and 6 are clifr's own. `clifr help COMMAND` shows the options each one supports.
 
 **Processes**
 
@@ -71,6 +71,7 @@ clifr can rebuild **55 commands**: 49 are the usual Linux tools and 6 are clifr'
 |---|---|
 | `ss`, `netstat` | TCP/UDP connections and which process had them open; `netstat -i` the interface table (`-ie` ifconfig's format) |
 | `ip` | interfaces (`link`), addresses (`address`), routes (`route`), rules (`rule`), ARP neighbours (`neigh`) and namespaces (`netns`) |
+| `nethogs` | each process's TCP traffic per interval (sent and received, on which device), as nethogs's screen or `-t` |
 | `nstat` | network protocol counters |
 | `conntrack -S`, `-C` | the firewall's connection-tracking statistics |
 
@@ -418,6 +419,7 @@ Every setting, the configuration file and the unit's limits are explained in the
 | `--cpu-budget` | 2% | of one core over `--budget-window` (5m); above it the fd interval doubles (up to 1h) if the fd walks are at least a quarter of the recorder's CPU, and either way a guard event is recorded |
 | `--events` | auto | process events: eBPF, else the kernel proc connector (OOM kills then from the kernel log), else none |
 | `--tcp` | auto | TCP from eBPF events, else a socket dump every interval |
+| `--tcp-traffic` | true | each process's TCP traffic for `nethogs` (schema 21): the kernel's byte and segment counters of every connection, read at process samples (one socket dump for IPv4 and IPv6, at most 150 ms; spaced out where a read takes over 10 ms, keyframes' dumps reused) and at its close (eBPF), put on its owner and on the device it is routed through |
 | `--fd-mode` | held | open files held across two walks and deleted files; `all` = every fd |
 | `--verify-every` | off | also save the real tools' output at checkpoints, for `clifr verify` |
 | `--bpf-stats` | off | measure the eBPF programs' own run time (shown by `clifr info`) |
@@ -887,6 +889,40 @@ chooses one; a line on stderr says when a style other than current is used.
   Ubuntu 22.04 and 24.04 VMs (2026-11-22) every process matched and 99.4-100%
   were exact on every field; the rest are journal commits falling on either
   side of windows that start a fraction of a second apart.
+- `nethogs [-t] [-v MODE] [-s] [-l] [-b] [-a] [-d SEC] [-c COUNT] [-P PID]... [DEVICE...]`:
+  nethogs's screen as text (every process, `$COLUMNS` or the terminal's width)
+  or, with `-t`, its trace output, as the recorded host's release prints them:
+  0.8.8 (Alma 10, Debian 13; the caption's version as each build has it), 0.8.7
+  (Alma 9, Ubuntu 24.04), 0.8.6 (Ubuntu 22.04) or 0.8.5 (Rocky 8: no `-l`, `-b`,
+  `-P`, view modes 0 to 3). From the per-process TCP traffic clifrd records
+  (`--tcp-traffic`, schema 21): the kernel's counters of each connection (payload
+  bytes acknowledged and received, segments in and out, pure ACKs included), read
+  at process samples and at each close, so short connections count too (nethogs
+  itself often misses them: gone before it finds their process, they land in
+  `unknown TCP`). A read walks the kernel's whole connection table (about 30 ms with
+  40,000 connections): where it takes over 10 ms clifrd spaces the reads out to cost
+  10 ms a sample on average (every fourth or fifth sample at the busy load), and
+  keyframes reuse their own dump. Totals stay exact (a closing connection brings its
+  last counters); a long-lived connection's traffic then falls in the interval of the
+  next read, and `clifr nethogs` says so in a header when its intervals are shorter.
+  nethogs counts packets as captured; clifr adds each segment's
+  headers (Ethernet where the device has one, IPv4 or IPv6, TCP with timestamps):
+  within 1% on the transfers measured, bulk sends through TSO a few percent high.
+  At `--at`, one refresh: the interval between the two process samples at or before
+  T; over a range nethogs's first refresh, then one per `-d SEC` (default: every
+  process sample). Rates are over each interval (nethogs: its last 5 s), totals
+  (`-v 1`, `2`, `3`) from the first refresh; in the rate modes a process stays
+  listed until its connections were idle 50 s, as nethogs drops them. TCP only, in
+  the host's network namespace; UDP and forwarded traffic are not recorded. It
+  follows nethogs's code (packaging/notices/nethogs.txt). `clifr verify` compares
+  it with a real `nethogs -t -v 2 -d INTERVAL -c 2` on the host's devices (not
+  bridge ports) that clifrd runs in the background at each checkpoint, as rates
+  over each one's own window (nethogs refreshes on whole seconds): on this desktop
+  and in Rocky 8, Alma 9 and 10, Ubuntu 22.04 and 24.04 and Debian 13 VMs
+  (2026-12-22) every process matched within 10%; nethogs's screens, captured in
+  tmux, were laid out the same (bench/nethogscheck.sh, bench/nethogscompare.py).
+  On a host with bridged VMs nethogs names a guest's traffic by the tap device it
+  saw first (vnet1), clifr by the bridge.
 - `htop [-t] [-s COLUMN] [-u USER] [-p PID[,PID...]] [-C]` (`--at` only): htop's
   default screen as text, as the recorded host's release draws it (as root,
   no htoprc): 3.4.1, 3.3.0 (RHEL 9's EPEL, Ubuntu 24.04), 3.2.1 (RHEL 8's
@@ -1537,6 +1573,16 @@ In a third (4 checkpoints), `findmnt` matched 376 of 376 lines exactly and
 name for 863 of 866 processes (the 3: a Firefox process that renamed itself
 after the sample; names are recorded at start and exec).
 
+`nethogs` (2026-12-22, `bench/nethogscheck.sh`: a stream of 2.4 GB over 200 s,
+small echoes and a short connection every 2 s to another VM, `clifr verify` every
+30 s): on the desktop and in six VMs (Rocky 8, Alma 9 and 10, Ubuntu 22.04 and
+24.04, Debian 13) every process line of nethogs's own trace output matched clifr's
+within 10% (28 to 34 lines per host), and every screen captured in tmux (6 per
+host) was laid out the same. Before (step 1, a VM's ssh transfers measured with
+`nethogs -t -v 2`), received bytes matched within 0.05-0.8% and an upload through
+TSO counted 4.5% high; nethogs put a script's 50 short connections in `unknown
+TCP`, clifr on the script.
+
 Against the real tools at the busy load (2026-10-13,
 `accuracy-busy-20261013-2044`): 20 minutes, the real commands captured at 10
 checkpoints and compared with the reconstruction for the same moment.
@@ -1624,6 +1670,16 @@ budget's filter was made cheaper before this batch (one decision per batch
 of events: 2.11% against 2.09% in two runs each, `cpu-ab-20261119`).
 Browsers open on the benchmark machine added 0.3–0.4 point (clifrd records
 the whole machine), so the batches are run with them closed.
+
+**Per-process TCP traffic** (`--tcp-traffic`, for `nethogs`; 2026-12-22,
+`traffic-ab-20261222b`): three pairs of default runs alternating with and without
+it, browsers closed: 2.31% against 2.24% of one core (+0.07 point), anonymous
+memory 305–315 against 302–305 MiB on average and 346–359 against 331–341 MiB at
+most; disk and rows written unchanged. Reading the counters of the load's 40,000
+connections takes 30–45 ms, so clifrd read them at 10 of 35 samples (keyframes
+included, which reuse their own dump). Read at every sample, the first version
+cost +0.2 point and about 15 MiB (`traffic-ab-20261222`). In each batch one run
+with the traffic crossed the hour and compacted (3.06% and 3.16%, not counted).
 
 In 2026-10-23's batch, step 4 added
 about 0.05 points: its reads at every system sample take about 0.3 ms
@@ -1863,6 +1919,12 @@ continuous eBPF tracer, not a metrics exporter.
   are the values at the sample. On its since-boot line procps-ng 4.0.4
   prints a context-switch figure that is not per second; clifr prints the
   per-second rate. Interval output is not compared by `clifr verify`.
+- **`nethogs` is TCP only**, in the host's network namespace: UDP (nethogs
+  `-C`), forwarded traffic and containers in their own namespaces are not
+  recorded. Packet sizes are estimated from the segment counts (bulk sends
+  through TSO a few percent high), rates are over the sample interval (nethogs:
+  the last 5 s), and a connection counts on the device it is routed through,
+  once (nethogs counts every device it captures). Recorded since schema 21.
 - **Dual-stack listeners in `ss`**: recordings made with a recorder older than
   2026-10-13 do not have the IPV6_V6ONLY flag, so a listener the real `ss` prints as `*:port`
   appears there as `[::]:port`. A listener's backlog (Send-Q) is 0 until

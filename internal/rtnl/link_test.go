@@ -2,6 +2,8 @@ package rtnl
 
 import (
 	"encoding/binary"
+	"net"
+	"net/netip"
 	"testing"
 )
 
@@ -56,5 +58,27 @@ func TestParseLinkMap(t *testing.T) {
 	}
 	if lk, _ := parseLink(m[:ifinfomsgLen]); lk.MapIRQ != -1 || lk.MapMemStart != -1 {
 		t.Errorf("without IFLA_MAP: %d %d, want -1", lk.MapIRQ, lk.MapMemStart)
+	}
+}
+
+// TestRouteOIF: a local address goes through lo; the default route's
+// device for an outside address when there is one.
+func TestRouteOIF(t *testing.T) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		t.Skip(err)
+	}
+	oif, err := RouteOIF(netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.1"))
+	if err != nil {
+		t.Skipf("rtnetlink: %v", err)
+	}
+	if oif != lo.Index {
+		t.Errorf("127.0.0.1 through %d, want lo (%d)", oif, lo.Index)
+	}
+	if oif, err := RouteOIF(netip.MustParseAddr("::ffff:127.0.0.1"), netip.Addr{}); err != nil || oif != lo.Index {
+		t.Errorf("mapped 127.0.0.1: %d %v", oif, err)
+	}
+	if _, err := RouteOIF(netip.MustParseAddr("192.0.2.1"), netip.Addr{}); err != nil {
+		t.Logf("192.0.2.1: %v (no default route?)", err)
 	}
 }

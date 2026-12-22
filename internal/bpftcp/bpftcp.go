@@ -96,6 +96,17 @@ type Event struct {
 	Seq uint32
 	// State to Close: the connection's counters.
 	Retransmits, ResetsSent, ResetsReceived uint32
+	// State to Close: its traffic as tcp_info counts it (HasTraffic).
+	Traffic    Traffic
+	HasTraffic bool
+}
+
+// Traffic is a TCP socket's byte and segment counters, as tcp_info reports
+// them: bytes sent and acknowledged (retransmits not counted again), bytes
+// received, segments sent (pure ACKs and retransmits included) and received.
+type Traffic struct {
+	BytesAcked, BytesReceived uint64
+	SegsOut, SegsIn           uint32
 }
 
 type Options struct {
@@ -551,8 +562,9 @@ const eventSize = int(unsafe.Sizeof(tcpRBTcpEvent{}))
 // decode copies the raw event into the generated struct (host layout, the
 // same bytes the kernel side wrote): no reflection, nothing allocated.
 const (
-	flagV6Only = 1 // FLAG_V6ONLY in tcpevents.bpf.c
-	flagTLP    = 2 // FLAG_TLP
+	flagV6Only  = 1 // FLAG_V6ONLY in tcpevents.bpf.c
+	flagTLP     = 2 // FLAG_TLP
+	flagTraffic = 4 // FLAG_TRAFFIC
 )
 
 func decode(raw []byte) (Event, error) {
@@ -567,6 +579,11 @@ func decode(raw []byte) (Event, error) {
 		Retransmits: r.Counters.Retransmits, ResetsSent: r.Counters.ResetsSent, ResetsReceived: r.Counters.ResetsReceived}
 	if e.Kind == Retrans {
 		e.TLP, e.Seq = r.Flags&flagTLP != 0, r.Seq
+	}
+	if e.Kind == State && r.Flags&flagTraffic != 0 {
+		e.HasTraffic = true
+		e.Traffic = Traffic{BytesAcked: r.Traffic.BytesAcked, BytesReceived: r.Traffic.BytesReceived,
+			SegsOut: r.Traffic.SegsOut, SegsIn: r.Traffic.SegsIn}
 	}
 	if e.Kind == State || e.Kind == TimeWaitEnd || e.Kind == TimeWaitRearm || e.Kind == LocalPort || e.Kind == Retrans {
 		if e.Family == 2 {

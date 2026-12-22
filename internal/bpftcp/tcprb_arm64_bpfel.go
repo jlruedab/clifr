@@ -55,6 +55,13 @@ type tcpRBTcpEvent struct {
 	Daddr      [16]uint8
 	BoundDevIf int32
 	Seq        uint32
+	Traffic    struct {
+		_             structs.HostLayout
+		BytesAcked    uint64
+		BytesReceived uint64
+		SegsOut       uint32
+		SegsIn        uint32
+	}
 }
 
 // Names of all BPF objects in the ELF.

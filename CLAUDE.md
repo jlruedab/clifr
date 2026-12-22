@@ -3,7 +3,7 @@
 `clifrd` continuously records which processes existed, which sockets and open
 files each one held, short-lived process start/exit events and the system-wide
 counters, as Parquet files.
-`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `netstat -i|-ie|-s`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`,
+`clifr` reconstructs the output of the real tools (`ps`, `top`, `atop`, `iotop`, `htop`, `nethogs`, `sar`, `pstree`, `pidstat`, `systemd-cgls`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip link|address|route|rule|neigh|netns`, `netstat -i|-ie|-s`, `dmesg`, `systemctl list-units`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `lsipc`, `lscpu`, `lsmem`, `lsns`, `sysctl`, `slabtop`, `numastat`, `conntrack -S|-C`, `nfsstat`, `mountstats`, `findmnt`, `lsof`, `ss`, `netstat`, `free`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`,
 `uptime`, `vmstat`, `mpstat`, `iostat`; clifr-only `events`, `life`, `oom`, `mounts`, `containers`, `pstore`) for a
 past moment or time range;
 `clifr info` and `clifr verify` describe and check the recording.
@@ -539,6 +539,33 @@ wait for the user's go-ahead.
   then exits 0 without the inet lines and alias labels (`noInetSocket`). `LinksAt` and `blockDevsAt`
   leave out rows older than the run that wrote the newest (`runStartMS`): a device removed while clifrd was
   stopped has no gone row, and showed for 6 minutes after the restart.
+- Per-process TCP traffic (schema 21, 2026-12-22, for nethogs; `--tcp-traffic`, on by default, meta `tcp_traffic`
+  sample|close|off): `proc_net` (ts, pid, start_time, ifname, family on the wire: a v6 socket's mapped v4 = 4,
+  tx/rx bytes, tx/rx segs) and `net_pairs` (ts, ifname, family, laddr, raddr, same counters; for a later TCP-only
+  iftop), per-sample deltas written only when non-zero, PID 0 = no owner (nethogs's "unknown TCP"). Counters:
+  tcp_info's bytes_acked (counts the SYN and FIN as a byte each), bytes_received, segs_out/in (pure ACKs too), read
+  by `sockdiag.DumpTraffic` at every process sample (one compat TCPDIAG_GETSOCK walk for both families, deadline
+  `trafficReadBudget` 150 ms, `traffic_read_cut` guard event; ~8 ms idle desktop, 31 ms at the busy load; spaced out to
+  `trafficSampleCost` 10 ms a sample on average, at most `trafficMaxSkip` 9 skipped (`trafficSkip`; 2026-12-22: the read
+  was +0.2 point of one core at the busy load, the kernel's per-socket walk, an iter/tcp prototype only 25% cheaper; spaced: +0.07 point, 2.31 vs 2.24%, traffic-ab-20261222b);
+  a keyframe's dump (tcp_info already asked) is the read then; verify checkpoints and a running nethogs capture force
+  one; recorder_stats `tcp_traffic_reads` per sample says which read, `query.NethogsUnread` puts a header) and at
+  TCP_CLOSE in the eBPF state program (`FLAG_TRAFFIC`, CO-RE reads of tcp_sock); `recorder/traffic.go`. A
+  connection born in the run counts from zero, one adopted from a keyframe from its first read; orphans (inode 0)
+  only at close; host netns only. Device: the socket's bound device, else `rtnl.RouteOIF` (RTM_GETROUTE, cached
+  per address pair 1 min). `clifr nethogs` (query/nethogs.go, following nethogs's cui.cpp/process.cpp,
+  GPL-2.0-or-later, packaging/notices/nethogs.txt): the screen (every process, $COLUMNS wide) or -t, -v 0-5, -s
+  -l -b -a -d -c -P, devices (default all but lo); packet bytes = payload + segs x (link 14 where ARPHRD_ETHER or
+  LOOPBACK, + 20/40 IP + 32 TCP); rates over the interval, totals from the first refresh, a process listed in
+  rate modes until idle 50 s (CONNTIMEOUT), ties newest first; `ToolStyle.Nethogs` = the caption's version as the
+  build prints it ("" = "0.8.8-1"; rhel-8 "0.8.5": own titles, names cut at both ends, no -l/-b/-P, modes 0-3,
+  u32 totals; ubuntu-22.04 "0.8.6-3", rhel-9 "0.8.7", ubuntu-24.04 "0.8.7-2build2": KB/sec units, DEV 5 wide;
+  rhel-10 "0.8.8"). `internal/duck` loads proc_net/net_pairs from the second process sample before a window.
+  Verify: clifrd runs `nethogs -t -v 2 -d INTERVAL -c 2 DEVS` (up, not loopback, not a bridge/bond port) in the
+  background; compared as rates over each side's window (nethogs refreshes on whole seconds), within 10% or 4 KiB;
+  PID-0 lines (also nethogs's address-named ones) summed. bench/nethogscheck.sh + nethogscompare.py: desktop and
+  six VMs all the same (bench/results/nethogs-captures-20261222). On a host with bridged VMs nethogs names a
+  guest's traffic by the tap port it saw first: not reproducible.
 - Memory balloons (schema 16, 2026-11-25): `sys_samples.balloon_pages` (/proc/vmstat nr_balloon_pages,
   Linux 6.14+, all balloon drivers; -1 without the line), `balloon_inflate`, `balloon_deflate` (since boot;
   virtio and VMware only). `query.BalloonChanges`: runs of samples where the balloon (pages, else inflate -
@@ -703,8 +730,8 @@ wait for the user's go-ahead.
   Source "group" (schema 12, for atop -v): "gid name" pairs only (never members), `query.GroupName`;
   without it this machine's names only for a recording from this machine or one without names.
 - `meta` (per run, latest wins in DuckDB; the store writes the run's whole meta again hourly, as
-  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 20 since
-  2026-12-08; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
+  retention deletes hours: `query.MetaAt` takes the copy of the run recording at T, else its first later one): `schema_version` (`store.SchemaVersion`, 21 since
+  2026-12-22; no key = 1; clifr refuses newer ones), `clifrd_version`, `hostname`,
   `machine_id`, `boot_id`, `timezone` (IANA name), `tz_offset_s`, `uname_sysname|release|version|
   machine` (schema 3), `os_id`, `os_version_id`, `os_id_like`, `os_pretty_name` (2026-10-21),
   plus boot time, intervals and modes. Tool styles (`query/style.go`): clifr prints free, top,

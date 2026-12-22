@@ -349,6 +349,20 @@ func (l *loader) loadOnce(table string) error {
 			first := from - store.NetSnapshotMS - 60_000
 			files = l.filesIn(table, first, to)
 			where = fmt.Sprintf(` WHERE ts >= %d AND ts <= %d`, first, to)
+		case "proc_net", "net_pairs":
+			// Rows carry their sample's time: nethogs at T counts the
+			// interval between the two process samples at or before it,
+			// however far back (a gap in the recording).
+			if err := l.load("samples"); err != nil {
+				return err
+			}
+			var s0 sql.NullInt64
+			l.db.QueryRow(fmt.Sprintf(`SELECT ts FROM samples WHERE ts <= %d AND skipped = 0 ORDER BY ts DESC LIMIT 1 OFFSET 1`, l.w.From)).Scan(&s0)
+			if s0.Valid {
+				from = min(from, s0.Int64)
+			}
+			files = l.filesIn(table, from, to)
+			where = fmt.Sprintf(` WHERE ts >= %d AND ts <= %d`, from, to)
 		case "execs", "tcp_retrans":
 			files = l.filesIn(table, from, to)
 			where = fmt.Sprintf(` WHERE ts >= %d AND ts <= %d`, from, to)

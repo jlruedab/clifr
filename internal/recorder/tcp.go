@@ -49,6 +49,10 @@ type tconn struct {
 	// the close (inferTimeWait), undone if a reset comes after the close.
 	lingerInferred bool
 	dirty          bool
+	// born: first seen at its birth in this run (connect, accept, a new
+	// listener), so its traffic counters count from zero (traffic.go).
+	born    bool
+	traffic connTraffic
 }
 
 func (c *tconn) tuple() tuple {
@@ -136,6 +140,9 @@ type tcpTracker struct {
 	// first time: their connections are adopted as at a run's first
 	// keyframe (they may predate the run), not counted as missed events.
 	pendingFirst map[uint32]bool
+	// traffic: the traffic counted since the last sample (traffic.go); nil
+	// when not recorded (--tcp-traffic=false).
+	traffic *trafficSums
 }
 
 const timeWaitMS = 60_000 // TCP_TIMEWAIT_LEN
@@ -176,6 +183,9 @@ func (r *Recorder) startTCP(done <-chan struct{}) (stop func(), err error) {
 		return nil, err
 	}
 	t := newTCPTracker(src)
+	if r.cfg.TCPTraffic {
+		t.traffic = newTrafficSums()
+	}
 	r.tcp = t
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -377,6 +387,9 @@ func (t *tcpTracker) stats(ts int64) []store.StatRow {
 	if t.netnsRead > 0 { // other network namespaces read at keyframes
 		t.received["tcp_netns_keyframe_reads"] = t.netnsRead
 		t.received["tcp_netns_keyframe_empty"] = t.netnsEmpty
+	}
+	for k, v := range t.trafficStats() {
+		t.received[k] = v
 	}
 	var out []store.StatRow
 	seen := map[string]bool{}
@@ -581,6 +594,9 @@ func (r *Recorder) drainTCP() {
 			b.TCPTrans = append(b.TCPTrans, store.TCPTransition{ConnID: c.row.ID, TS: ts, Seq: c.seq, Old: e.Old, New: e.New})
 			c.state, c.lastEvent, c.dirty = e.New, ts, true
 			if e.New == bpftcp.Close {
+				if e.HasTraffic {
+					t.countTraffic(c, e.Traffic, ts) // what it moved since its last read
+				}
 				c.row.Retransmits += uint32(e.Retransmits)
 				add16(&c.row.ResetsSent, uint32(e.ResetsSent))
 				add16(&c.row.ResetsReceived, uint32(e.ResetsReceived))
@@ -726,6 +742,7 @@ func (t *tcpTracker) adopt(r *Recorder, e bpftcp.Event, ts int64) *tconn {
 	c := t.newConn(r, ts, store.SrcEBPF)
 	c.sk, c.row.NetNS = e.SK, e.NetNS
 	c.row.FirstState = uint8(e.New)
+	c.born = e.Old == bpftcp.Close || e.Old == bpftcp.Listen
 	switch {
 	case e.Old == bpftcp.Close && e.New == bpftcp.SynSent:
 		c.row.Direction = store.DirActive

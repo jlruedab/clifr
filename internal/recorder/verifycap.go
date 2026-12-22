@@ -3,6 +3,7 @@ package recorder
 import (
 	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,7 +214,8 @@ func firstLine(s string) string {
 // starts at a checkpoint, before the other tools, and is collected at a
 // later sample: iotop -b -P -n 2 -d INTERVAL (its second screen is the
 // interval clifr compares with, from the checkpoint sample to the one at its
-// end) and sar's reports over INTERVAL.
+// end), sar's reports over INTERVAL and nethogs -t -v 2 -d INTERVAL -c 2
+// (its second refresh: the bytes since it started).
 type bgCapture struct {
 	cmdline  string
 	sampleTS int64
@@ -231,14 +233,43 @@ type bgCapture struct {
 const sarReports = "-u ALL -P ALL -w -W -B -b -d -H -r ALL -S -v -q -n DEV,EDEV,NFS,NFSD,SOCK,IP,EIP,ICMP,EICMP,TCP,ETCP,UDP,SOCK6,IP6,EIP6,ICMP6,EICMP6,UDP6,SOFT -F"
 
 // startBackground starts iotop (Python iotop or iotop-c: skipped without
-// per-process I/O counters) and sar at a checkpoint, each unless one of the
-// same is still running.
+// per-process I/O counters), sar and nethogs (with the traffic counters
+// read at samples) at a checkpoint, each unless one of the same is still
+// running.
 func (r *Recorder) startBackground(sampleTS int64) {
 	d := max(int((r.cfg.Interval+time.Second/2)/time.Second), 1)
 	if r.cfg.ProcIO {
 		r.startBG("iotop", []string{"-b", "-P", "-n", "2", "-d", strconv.Itoa(d)}, sampleTS)
 	}
 	r.startBG("sar", append(strings.Fields(sarReports), strconv.Itoa(d), "1"), sampleTS)
+	if r.tcp != nil && r.tcp.traffic != nil && r.sockSource == "sock_diag" {
+		if devs := nethogsDevices(); len(devs) > 0 {
+			r.startBG("nethogs", append([]string{"-t", "-v", "2", "-d", strconv.Itoa(d), "-c", "2"}, devs...), sampleTS)
+		}
+	}
+}
+
+// nethogsDevices are the devices clifrd's nethogs capture watches: up and
+// running, not loopback, and not a port of a bridge or bond (nethogs would
+// count a VM's or a container's traffic twice, on the bridge and on its port;
+// clifr counts a connection once, on the device the kernel routes it
+// through).
+func nethogsDevices() []string {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagRunning == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		if _, err := os.Lstat("/sys/class/net/" + i.Name + "/master"); err == nil {
+			continue
+		}
+		out = append(out, i.Name)
+	}
+	return out
 }
 
 func (r *Recorder) startBG(name string, argv []string, sampleTS int64) {

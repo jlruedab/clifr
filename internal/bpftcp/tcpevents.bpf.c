@@ -23,6 +23,10 @@
 //   counted per connection in the kernel and sent with the close.
 // - tcp_send_active_reset (RST on abort or SO_LINGER 0, fentry or kprobe):
 //   an event of its own, since the kernel sends it after TCP_CLOSE.
+// - At TCP_CLOSE the connection's byte and segment counters (struct
+//   tcp_sock, as tcp_info reports them) go with the close: the recorder
+//   reads open connections' counters at every sample (nethogs), and this
+//   gives the bytes since the last read of one that closed in between.
 //
 // Owners are kept in a hash map keyed by the sock pointer and deleted when
 // the connection reaches TCP_CLOSE. Kernel structures are read through
@@ -110,6 +114,14 @@ struct sock {
 	struct sock_common __sk_common;
 	struct socket *sk_socket;
 	__u16 sk_protocol; // a bit-field before Linux 5.6 (and in RHEL 8): read with BPF_CORE_READ_BITFIELD_PROBED
+} __attribute__((preserve_access_index));
+// The counters tcp_info reports (bytes_acked and bytes_received since Linux
+// 4.1, segs_in and segs_out since 4.2; RHEL 8's 4.18 has them all).
+struct tcp_sock {
+	__u64 bytes_received;
+	__u32 segs_in;
+	__u32 segs_out;
+	__u64 bytes_acked;
 } __attribute__((preserve_access_index));
 struct sk_buff {
 	char cb[48]; // struct tcp_skb_cb in TCP: seq first
@@ -206,6 +218,15 @@ struct counters {
 
 #define FLAG_V6ONLY 1 // tcp_event.flags
 #define FLAG_TLP 2 // EV_RETRANS: a tail loss probe (else a retransmit)
+#define FLAG_TRAFFIC 4 // EV_STATE to TCP_CLOSE: traffic holds the connection's counters
+
+// A TCP socket's traffic counters at its close (tcp_info's names).
+struct traffic {
+	__u64 bytes_acked; // sent and acknowledged (no retransmits)
+	__u64 bytes_received;
+	__u32 segs_out; // segments sent, pure ACKs and retransmits included
+	__u32 segs_in;
+};
 
 struct tcp_event {
 	__u32 kind;
@@ -214,7 +235,7 @@ struct tcp_event {
 	__u16 family;
 	__u16 sport;
 	__u16 dport;
-	__u16 flags; // EV_STATE to TCP_LISTEN only: FLAG_V6ONLY
+	__u16 flags; // FLAG_V6ONLY (EV_STATE to TCP_LISTEN), FLAG_TLP (EV_RETRANS), FLAG_TRAFFIC (EV_STATE to TCP_CLOSE)
 	__u32 netns; // the socket's network namespace (inode number); 0: unknown
 	__u64 mono_ns;
 	__u64 sk;
@@ -224,6 +245,7 @@ struct tcp_event {
 	__u8 daddr[16];
 	__s32 bound_dev_if; // the socket's bound device (ifindex in its namespace); 0: none
 	__u32 seq; // EV_RETRANS: the segment's first sequence number (0: a TLP)
+	struct traffic traffic; // EV_STATE to TCP_CLOSE only (FLAG_TRAFFIC)
 };
 
 // Keeps struct tcp_event in the BTF for bpf2go (it only lives on the stack).
@@ -373,6 +395,14 @@ static __always_inline int state_event(void *ctx, struct tcp_event *e)
 	if (e->oldstate == TCP_CLOSE) // a new connection: no count of another before it
 		bpf_map_delete_elem(&counters, &e->sk);
 	if (e->newstate == TCP_CLOSE) {
+		// The state change runs before the kernel frees the socket: its
+		// counters are final (a FIN or RST after this carries no data).
+		struct tcp_sock *tp = (void *)e->sk;
+		e->traffic.bytes_acked = BPF_CORE_READ(tp, bytes_acked);
+		e->traffic.bytes_received = BPF_CORE_READ(tp, bytes_received);
+		e->traffic.segs_out = BPF_CORE_READ(tp, segs_out);
+		e->traffic.segs_in = BPF_CORE_READ(tp, segs_in);
+		e->flags |= FLAG_TRAFFIC;
 		struct counters *c = bpf_map_lookup_elem(&counters, &e->sk);
 		if (c) {
 			e->counters = *c;

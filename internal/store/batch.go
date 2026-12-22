@@ -135,6 +135,34 @@ type TCPRetrans struct {
 	TLP          bool
 }
 
+// ProcNet is a process's TCP traffic through one device during a sample
+// interval (schema 21, nethogs): what tcp_info counted on the connections it
+// owns since the previous sample, (previous sample, TS]. The counters of open
+// connections are read at every process sample, a closed one's at its close
+// (eBPF); a row only when something moved. Bytes are payload (sent and
+// acknowledged, received); segments include pure ACKs and retransmits. PID 0:
+// connections whose owner is not known (nethogs's "unknown TCP"). Host
+// network namespace only.
+type ProcNet struct {
+	TS                               int64
+	StartTime                        int64 // with PID, the process key (as tcp_conns)
+	PID                              int32
+	IfName                           Name  // the device the kernel routes the connection through (or it is bound to); 0: unknown
+	Family                           uint8 // on the wire: 4 or 6 (4 for an IPv6 socket's mapped IPv4 connection)
+	TxBytes, RxBytes, TxSegs, RxSegs int64
+}
+
+// NetPair is the TCP traffic between a local and a remote address through a
+// device during a sample interval (schema 21, for iftop), from the same
+// counters as ProcNet.
+type NetPair struct {
+	TS                               int64
+	LAddr, RAddr                     Addr
+	IfName                           Name
+	Family                           uint8
+	TxBytes, RxBytes, TxSegs, RxSegs int64
+}
+
 // HeldFD is an fd held across at least two consecutive walks of its process,
 // or a deleted file still open (stored at once). Identified by the process
 // key (pid, start time).
@@ -691,6 +719,8 @@ type Batch struct {
 	OOMEvents   []OOMEvent
 	Execs       []ExecRow
 	TCPRetrans  []TCPRetrans
+	ProcNet     []ProcNet
+	NetPairs    []NetPair
 	Stats       []StatRow
 	Guard       []GuardEvent
 	Verify      []VerifySnap
@@ -715,7 +745,7 @@ func (b *Batch) Rows() int {
 	return len(b.ProcInserts) + len(b.ProcUpdates) + len(b.ProcCloses) + len(b.ProcSamples) +
 		len(b.SockInserts) + len(b.SockCloses) + len(b.SockSamples) +
 		len(b.OwnInserts) + len(b.OwnCloses) + len(b.FileInserts) + len(b.FileCloses) +
-		len(b.Guard) + len(b.Verify) + len(b.Skips) + len(b.ProcExits) + len(b.OOMEvents) + len(b.Execs) + len(b.TCPRetrans) + len(b.Stats) +
+		len(b.Guard) + len(b.Verify) + len(b.Skips) + len(b.ProcExits) + len(b.OOMEvents) + len(b.Execs) + len(b.TCPRetrans) + len(b.ProcNet) + len(b.NetPairs) + len(b.Stats) +
 		len(b.HeldInserts) + len(b.HeldCloses) + len(b.Mounts) +
 		len(b.TCPConns) + len(b.TCPTrans) + len(b.Keyframes) + len(b.Reconcile) +
 		len(b.CPUs) + len(b.Disks) + len(b.FSSamples) + len(b.NetCounters) + len(b.Links) + len(b.Addrs) + len(b.Routing) + len(b.Kmsg) + len(b.Units) + len(b.Cgroups) + len(b.Snapshots) + len(b.BlockDevs) + len(b.Neighs)

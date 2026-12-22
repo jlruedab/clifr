@@ -252,6 +252,8 @@ type Store struct {
 	oom         []oomRow
 	execs       []execRow
 	retrans     []tcpRetransRow
+	procNet     []procNetRow
+	netPairs    []netPairRow
 	stats       []statRow
 	verify      []verifyRow
 	meta        []metaRow
@@ -293,7 +295,7 @@ type Store struct {
 // Tables lists the table directories, in the order they are flushed.
 var Tables = []string{"samples", "processes", "proc_samples", "sockets", "sock_samples", "sock_owners",
 	"open_files", "fds_held", "mounts", "tcp_conns", "tcp_transitions", "tcp_keyframes", "reconcile",
-	"oom_events", "execs", "tcp_retrans", "recorder_stats", "guard_events", "verify_snapshots", "sys_samples", "cpu_samples", "disk_samples", "fs_samples", "net_counters", "links", "addrs", "routing", "kmsg", "units", "cgroups", "snapshots", "blockdevs", "neighs", "meta"}
+	"oom_events", "execs", "tcp_retrans", "proc_net", "net_pairs", "recorder_stats", "guard_events", "verify_snapshots", "sys_samples", "cpu_samples", "disk_samples", "fs_samples", "net_counters", "links", "addrs", "routing", "kmsg", "units", "cgroups", "snapshots", "blockdevs", "neighs", "meta"}
 
 // EntityTables have an open/ directory and are deduplicated by id on read.
 var EntityTables = []string{"processes", "sockets", "sock_owners", "open_files", "fds_held", "tcp_conns"}
@@ -545,6 +547,12 @@ func (s *Store) Write(b *store.Batch) error {
 	for i := range b.TCPRetrans {
 		s.retrans = append(s.retrans, tcpRetransOf(&b.TCPRetrans[i], &s.addrs))
 	}
+	for i := range b.ProcNet {
+		s.procNet = append(s.procNet, procNetOf(&b.ProcNet[i]))
+	}
+	for i := range b.NetPairs {
+		s.netPairs = append(s.netPairs, netPairOf(&b.NetPairs[i], &s.addrs))
+	}
 	for _, r := range b.Stats {
 		s.stats = append(s.stats, statRow{TS: r.TS, Source: r.Source, Events: r.Events, Dropped: r.Dropped})
 	}
@@ -700,6 +708,8 @@ func (s *Store) flushOnce() error {
 	part("oom_events", len(s.oom), func(p string) error { return writeFile(p, s.oom) })
 	part("execs", len(s.execs), func(p string) error { return writeFile(p, s.execs) })
 	part("tcp_retrans", len(s.retrans), func(p string) error { return writeFile(p, s.retrans) })
+	part("proc_net", len(s.procNet), func(p string) error { return writeFile(p, s.procNet) })
+	part("net_pairs", len(s.netPairs), func(p string) error { return writeFile(p, s.netPairs) })
 	part("recorder_stats", len(s.stats), func(p string) error { return writeFile(p, s.stats) })
 	part("guard_events", len(s.guard), func(p string) error { return writeFile(p, s.guard) })
 	part("verify_snapshots", len(s.verify), func(p string) error { return writeFile(p, s.verify) })
@@ -761,7 +771,7 @@ func (s *Store) flushOnce() error {
 			c.LastSeen = max(c.OpenTS, s.lastAny)
 			tcpConnOf(r, c, &s.addrs)
 		}))
-	s.samples, s.guard, s.verify, s.meta, s.oom, s.execs, s.stats = nil, nil, nil, nil, nil, nil, nil
+	s.samples, s.guard, s.verify, s.meta, s.oom, s.execs, s.stats, s.procNet, s.netPairs = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	s.retrans = s.retrans[:0] // no pointers: keep the array
 	s.trans = s.trans[:0]     // no pointers: keep the array
 	s.keyframes, s.reconcile, s.mounts = rowBuf[store.KeyframeRow]{}, nil, nil
@@ -1194,7 +1204,7 @@ func (s *Store) removeMerged(p string) error {
 var compactors = map[string]func(parts []string, out string) error{
 	"samples": merge[sampleRow], "processes": merge[processRow], "proc_samples": mergeProcSamples,
 	"sockets": merge[socketRow], "sock_samples": merge[sockSampleRow], "sock_owners": merge[ownerRow],
-	"open_files": merge[fileRow], "oom_events": merge[oomRow], "execs": merge[execRow], "tcp_retrans": merge[tcpRetransRow], "recorder_stats": merge[statRow],
+	"open_files": merge[fileRow], "oom_events": merge[oomRow], "execs": merge[execRow], "tcp_retrans": merge[tcpRetransRow], "proc_net": merge[procNetRow], "net_pairs": merge[netPairRow], "recorder_stats": merge[statRow],
 	"tcp_conns": mergeConns, "fds_held": merge[heldRow], "mounts": merge[mountRow], "tcp_transitions": merge[tcpTransRow], "tcp_keyframes": merge[keyframeRow],
 	"reconcile":    merge[reconcileRow],
 	"guard_events": merge[guardRow], "verify_snapshots": merge[verifyRow],
@@ -1373,6 +1383,8 @@ var tableRows = map[string]tableRow{
 	"oom_events":       rowOf[oomRow](),
 	"execs":            rowOf[execRow](),
 	"tcp_retrans":      rowOf[tcpRetransRow](),
+	"proc_net":         rowOf[procNetRow](),
+	"net_pairs":        rowOf[netPairRow](),
 	"tcp_conns":        rowOf[tcpConnRow](),
 	"fds_held":         rowOf[heldRow](),
 	"mounts":           rowOf[mountRow](),

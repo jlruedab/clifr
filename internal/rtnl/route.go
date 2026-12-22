@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/netip"
 
 	"golang.org/x/sys/unix"
 )
@@ -187,4 +188,90 @@ func RuleKey(body []byte) string { return fmt.Sprintf("%x", body) }
 func fromKernel(sa unix.Sockaddr) bool {
 	nl, ok := sa.(*unix.SockaddrNetlink)
 	return ok && nl.Pid == 0
+}
+
+// Route attributes (linux/rtnetlink.h).
+const (
+	rtaDst = 1
+	rtaSrc = 2
+	rtaOif = 4
+)
+
+// RouteOIF asks the kernel which interface (index) it sends packets from src
+// to dst through: the route lookup `ip route get DST from SRC` makes (policy
+// rules included). An invalid src asks for dst alone. A local address's
+// route goes through lo.
+func RouteOIF(dst, src netip.Addr) (int, error) {
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_ROUTE)
+	if err != nil {
+		return 0, fmt.Errorf("rtnetlink socket: %w", err)
+	}
+	defer unix.Close(fd)
+	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return 0, err
+	}
+	dst = dst.Unmap()
+	family, alen := unix.AF_INET, 4
+	if dst.Is6() {
+		family, alen = unix.AF_INET6, 16
+	}
+	attr := func(b []byte, typ uint16, a netip.Addr) []byte {
+		ne := binary.NativeEndian
+		v := a.AsSlice()
+		h := make([]byte, 4)
+		ne.PutUint16(h[0:], uint16(4+len(v)))
+		ne.PutUint16(h[2:], typ)
+		return append(append(b, h...), v...) // 4 or 16 bytes: aligned
+	}
+	req := make([]byte, nlmsghdrLen+rtmsgLen)
+	req[nlmsghdrLen] = byte(family)
+	req[nlmsghdrLen+1] = byte(alen * 8) // rtm_dst_len
+	req = attr(req, rtaDst, dst)
+	if src = src.Unmap(); src.IsValid() && src.Is6() == dst.Is6() && !src.IsUnspecified() {
+		req[nlmsghdrLen+2] = byte(alen * 8) // rtm_src_len
+		req = attr(req, rtaSrc, src)
+	}
+	ne := binary.NativeEndian
+	ne.PutUint32(req[0:], uint32(len(req)))
+	ne.PutUint16(req[4:], rtmGetRoute)
+	ne.PutUint16(req[6:], unix.NLM_F_REQUEST)
+	ne.PutUint32(req[8:], 1)
+	if err := unix.Sendto(fd, req, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return 0, fmt.Errorf("rtnetlink send: %w", err)
+	}
+	buf := make([]byte, 4096)
+	for {
+		n, _, err := unix.Recvfrom(fd, buf, 0)
+		if err != nil {
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
+			return 0, fmt.Errorf("rtnetlink recv: %w", err)
+		}
+		b := buf[:n]
+		for len(b) >= nlmsghdrLen {
+			l := int(ne.Uint32(b[0:]))
+			if l < nlmsghdrLen || l > len(b) {
+				return 0, errors.New("rtnetlink: truncated message")
+			}
+			switch ne.Uint16(b[4:]) {
+			case unix.NLMSG_ERROR:
+				if code := int32(ne.Uint32(b[nlmsghdrLen:])); code != 0 {
+					return 0, fmt.Errorf("route to %s: %w", dst, unix.Errno(-code))
+				}
+			case RTMNewRoute:
+				oif := 0
+				Attrs(b[nlmsghdrLen:l], rtmsgLen, func(typ int, v []byte) {
+					if typ == rtaOif && len(v) >= 4 {
+						oif = int(ne.Uint32(v))
+					}
+				})
+				if oif == 0 {
+					return 0, fmt.Errorf("route to %s: no output interface", dst)
+				}
+				return oif, nil
+			}
+			b = b[min((l+3)&^3, len(b)):]
+		}
+	}
 }

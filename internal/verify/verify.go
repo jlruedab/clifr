@@ -211,6 +211,8 @@ func Run(db *store.DB) (*Report, error) {
 				res, err = compareIotop(db, s)
 			case strings.HasPrefix(s.cmd, "sar "):
 				res, err = compareSar(db, s)
+			case strings.HasPrefix(s.cmd, "nethogs -t -v 2 "):
+				res, err = compareNethogs(db, s)
 			default:
 				continue
 			}

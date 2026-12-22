@@ -122,6 +122,12 @@ func iotopAt(db *store.DB, s int64) (map[int64]iotopVals, error) {
 // (less 10%) after the previous one (0: every one), at most count in all (0: no
 // limit). A reboot in between is an error.
 func IotopTimes(db *store.DB, w Window, stepMS int64, count int) ([]int64, error) {
+	return ScreenTimes(db, w, stepMS, count, "iotop")
+}
+
+// ScreenTimes is IotopTimes for any tool whose screens are intervals between
+// process samples; errors name the tool.
+func ScreenTimes(db *store.DB, w Window, stepMS int64, count int, tool string) ([]int64, error) {
 	if !w.IsRange() {
 		rows, err := db.Query(`SELECT ts, uptime_ms FROM sys_samples WHERE ts <= ?
 			AND ts IN (SELECT ts FROM samples WHERE skipped = 0) ORDER BY ts DESC LIMIT 2`, w.At)
@@ -141,10 +147,10 @@ func IotopTimes(db *store.DB, w Window, stepMS int64, count int) ([]int64, error
 			return nil, err
 		}
 		if len(ts) < 2 {
-			return nil, fmt.Errorf("iotop: needs two process samples at or before %s", FormatMS(w.At))
+			return nil, fmt.Errorf("%s: needs two process samples at or before %s", tool, FormatMS(w.At))
 		}
 		if up[1] < up[0] {
-			return nil, fmt.Errorf("iotop: the system rebooted between the process samples of %s and %s", FormatMS(ts[0]), FormatMS(ts[1]))
+			return nil, fmt.Errorf("%s: the system rebooted between the process samples of %s and %s", tool, FormatMS(ts[0]), FormatMS(ts[1]))
 		}
 		return ts, nil
 	}
@@ -157,7 +163,7 @@ func IotopTimes(db *store.DB, w Window, stepMS int64, count int) ([]int64, error
 	ts := []int64{spans[0].From}
 	for _, sp := range spans {
 		if sp.From != ts[len(ts)-1] {
-			return nil, fmt.Errorf("iotop: the system rebooted at about %s, within the range", FormatMS(sp.From))
+			return nil, fmt.Errorf("%s: the system rebooted at about %s, within the range", tool, FormatMS(sp.From))
 		}
 		if count > 0 && len(ts) == count {
 			break

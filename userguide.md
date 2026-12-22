@@ -153,7 +153,7 @@ clifr: ip: option -b is not supported for recorded data (see: clifr help ip)
 
 `clifr help` lists every supported command, and `clifr help COMMAND` its options, notes on how exact each part is, and examples. The man page `man clifr` has the same text.
 
-Supported commands: `ps`, `top`, `atop`, `iotop`, `htop`, `pstree`, `pidstat`, `lsof`, `ss`, `netstat`, `vmstat`, `mpstat`, `iostat`, `free`, `uptime`, `df`, `mount`, `findmnt`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip` (link, address, route, rule, neigh, netns), `dmesg`, `systemctl`, `systemd-cgls`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `sysctl`, `slabtop`, `numastat`, `conntrack`, `nfsstat`, `mountstats`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`; and clifr's own `events`, `life`, `oom`, `mounts`, `containers`, `pstore`.
+Supported commands: `ps`, `top`, `atop`, `iotop`, `htop`, `nethogs`, `pstree`, `pidstat`, `lsof`, `ss`, `netstat`, `vmstat`, `mpstat`, `iostat`, `free`, `uptime`, `df`, `mount`, `findmnt`, `date`, `hostname`, `uname`, `who`, `w`, `last`, `nstat`, `ip` (link, address, route, rule, neigh, netns), `dmesg`, `systemctl`, `systemd-cgls`, `swapon`, `lsmod`, `lsblk`, `lslocks`, `ipcs`, `sysctl`, `slabtop`, `numastat`, `conntrack`, `nfsstat`, `mountstats`, `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer`, `tcpretrans`; and clifr's own `events`, `life`, `oom`, `mounts`, `containers`, `pstore`.
 
 ### Counters at a moment
 
@@ -547,6 +547,7 @@ clifr --json --plain --tz UTC --since "2026-11-04 00:00" "events --type gap"
 | What changed between a good and a bad moment? | `diff --at A --at B "ps aux"` (also ss, netstat, lsof, df, mount, findmnt; `change` is `+`, `-` or `~`) |
 | OOM kills, kernel messages | `--since A "oom"`, `--at T "dmesg"` |
 | Which network interface dropped or lost packets? | `--at T "netstat -i"` (each interface's packets, errors, drops; `netstat -ie` adds bytes, frame and carrier errors, collisions), `--at T "ip -s -s link"`, `--since A --until B "sar -n DEV,EDEV -i 60"` (per interval) |
+| Which processes used the network, and how much? | `--at T "nethogs"` (kB/s over the last sample interval), `--since A --until B "nethogs -v 3 -d 60"` (MB since A, a screen a minute), `"nethogs -t -v 2"` (nethogs's trace lines, bytes); TCP only, host network namespace |
 | Which processes did the disk I/O? | `--at T "iotop -b -P -o"`, `--since A --until B "iotop -b -P -o -d 60"` |
 | Network, TCP errors and memory over a period, sar style | `--since A --until B "sar -n DEV -n TCP,ETCP -r -i 60"` |
 | The whole system and its busiest processes on one screen | `--at T "atop"`, `--since A --until B "atop 60"`, `--at T "htop"` |
@@ -2115,6 +2116,7 @@ Options on the command line override the file. `CLIFR_DATA_DIR` in the environme
 | `--fd-mode MODE` | `collectors.files` | `held` | `all`. |
 | `--fd-full-every N` | | `5` | Re-read even unchanged processes' open files on every Nth walk. |
 | `--proc-io` | `collectors.process_io` | `true` | Per-process I/O counters. |
+| `--tcp-traffic` | `collectors.tcp_traffic` | `true` | Each process's TCP traffic, for `nethogs` (the connections' counters at process samples, fewer on a host with very many connections, and at their close). |
 | `--cpu-budget PCT` | `cpu_budget` | `2%` | Recorder CPU target. |
 | `--budget-window DUR` | | `5m` | Window the CPU budget is averaged over. |
 | `--gc-heap-target SIZE` | `gc_heap_target` | `256M` | Garbage-collector tuning. |

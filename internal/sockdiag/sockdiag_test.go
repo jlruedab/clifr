@@ -2,8 +2,11 @@ package sockdiag
 
 import (
 	"encoding/binary"
+	"io"
+	"net"
 	"net/netip"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -138,5 +141,89 @@ func TestParseV6Only(t *testing.T) {
 		if err != nil || len(out) != 1 || out[0].V6Only != (v == 1) {
 			t.Errorf("v6only byte %d: out=%+v err=%v", v, out, err)
 		}
+	}
+}
+
+// INET_DIAG_INFO carries struct tcp_info: the traffic counters at their
+// offsets, in a reply to TCPDIAG_GETSOCK (DumpTraffic) as to
+// SOCK_DIAG_BY_FAMILY.
+func TestParseTraffic(t *testing.T) {
+	lo := netip.MustParseAddr("127.0.0.1")
+	for _, typ := range []uint16{sockDiagByFamily, tcpDiagGetSock} {
+		base := diagMsg(1, unix.AF_INET, 1, lo, lo, 40000, 80, 0, 0, 0, 7)
+		base = base[:16+msgLen]
+		ne := binary.NativeEndian
+		attr := make([]byte, 4+232) // struct tcp_info of Linux 6.x
+		ne.PutUint16(attr[0:], uint16(len(attr)))
+		ne.PutUint16(attr[2:], attrInfo)
+		ne.PutUint64(attr[4+infoBytesAcked:], 1_000_000)
+		ne.PutUint64(attr[4+infoBytesReceived:], 2_000_000)
+		ne.PutUint32(attr[4+infoSegsOut:], 700)
+		ne.PutUint32(attr[4+infoSegsIn:], 1400)
+		m := append(base, attr...)
+		ne.PutUint32(m[0:], uint32(len(m)))
+		ne.PutUint16(m[4:], typ)
+		out, _, err := ParseMessages(m, 1, unix.IPPROTO_TCP, nil)
+		want := Traffic{BytesAcked: 1_000_000, BytesReceived: 2_000_000, SegsOut: 700, SegsIn: 1400}
+		if err != nil || len(out) != 1 || !out[0].HasTraffic || out[0].Traffic != want {
+			t.Errorf("type %d: out=%+v err=%v", typ, out, err)
+		}
+	}
+}
+
+// TestDumpTraffic sends bytes over a loopback connection and finds them in
+// both of its sockets' counters, read in one walk.
+func TestDumpTraffic(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := l.Accept()
+		if err == nil {
+			accepted <- c
+		}
+	}()
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	s := <-accepted
+	defer s.Close()
+	const n = 300_000
+	go func() { c.Write(make([]byte, n)) }()
+	if _, err := io.ReadFull(s, make([]byte, n)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // the last ACK
+	socks, complete, err := DumpTraffic(time.Now().Add(5*time.Second), nil)
+	if err != nil {
+		t.Skipf("sock_diag unavailable: %v", err)
+	}
+	if !complete {
+		t.Fatal("not complete within 5 s")
+	}
+	cport := c.LocalAddr().(*net.TCPAddr).Port
+	var client, server *Socket
+	for i := range socks {
+		switch {
+		case socks[i].LPort == cport:
+			client = &socks[i]
+		case socks[i].RPort == cport:
+			server = &socks[i]
+		}
+	}
+	if client == nil || server == nil {
+		t.Fatalf("connection not found among %d sockets", len(socks))
+	}
+	// bytes_acked counts the SYN too on the connecting side (snd_una moves past it).
+	if !client.HasTraffic || client.Traffic.BytesAcked != n+1 || server.Traffic.BytesReceived != n {
+		t.Errorf("client %+v server %+v, want %d bytes", client.Traffic, server.Traffic, n)
+	}
+	if client.Traffic.SegsOut == 0 || server.Traffic.SegsIn == 0 {
+		t.Errorf("no segments: client %+v server %+v", client.Traffic, server.Traffic)
 	}
 }

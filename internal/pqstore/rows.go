@@ -227,6 +227,32 @@ type tcpRetransRow struct {
 	NetNS  int64  `parquet:"netns"`
 }
 
+// procNetRow: store.ProcNet (schema 21).
+type procNetRow struct {
+	TS        int64  `parquet:"ts"`
+	PID       int32  `parquet:"pid"`
+	StartTime int64  `parquet:"start_time"`
+	IfName    string `parquet:"ifname,dict"`
+	Family    int32  `parquet:"family"`
+	TxBytes   int64  `parquet:"tx_bytes"`
+	RxBytes   int64  `parquet:"rx_bytes"`
+	TxSegs    int64  `parquet:"tx_segs"`
+	RxSegs    int64  `parquet:"rx_segs"`
+}
+
+// netPairRow: store.NetPair (schema 21).
+type netPairRow struct {
+	TS      int64  `parquet:"ts"`
+	IfName  string `parquet:"ifname,dict"`
+	Family  int32  `parquet:"family"`
+	LAddr   string `parquet:"laddr,dict"`
+	RAddr   string `parquet:"raddr,dict"`
+	TxBytes int64  `parquet:"tx_bytes"`
+	RxBytes int64  `parquet:"rx_bytes"`
+	TxSegs  int64  `parquet:"tx_segs"`
+	RxSegs  int64  `parquet:"rx_segs"`
+}
+
 type statRow struct {
 	TS      int64  `parquet:"ts"`
 	Source  string `parquet:"source,dict"`
@@ -928,4 +954,14 @@ func tcpRetransOf(t *store.TCPRetrans, a *addrCache) tcpRetransRow {
 	return tcpRetransRow{TS: t.TS, ConnID: t.ConnID, PID: t.PID, State: int32(t.State), TLP: b2i(t.TLP), Seq: int64(t.Seq),
 		Family: int32(t.Family), LAddr: a.text(t.LAddr, t.Family), LPort: int32(t.LPort), RAddr: a.text(t.RAddr, t.Family),
 		RPort: int32(t.RPort), NetNS: int64(t.NetNS)}
+}
+
+func procNetOf(n *store.ProcNet) procNetRow {
+	return procNetRow{TS: n.TS, PID: n.PID, StartTime: n.StartTime, IfName: n.IfName.String(), Family: int32(n.Family),
+		TxBytes: n.TxBytes, RxBytes: n.RxBytes, TxSegs: n.TxSegs, RxSegs: n.RxSegs}
+}
+
+func netPairOf(n *store.NetPair, a *addrCache) netPairRow {
+	return netPairRow{TS: n.TS, IfName: n.IfName.String(), Family: int32(n.Family), LAddr: a.text(n.LAddr, n.Family),
+		RAddr: a.text(n.RAddr, n.Family), TxBytes: n.TxBytes, RxBytes: n.RxBytes, TxSegs: n.TxSegs, RxSegs: n.RxSegs}
 }

@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -842,6 +843,122 @@ func TestFinalKeyframe(t *testing.T) {
 		}
 		if lost && (len(r.pending.Reconcile) != 1 || r.pending.Reconcile[0].ExtraInEvents != 1) {
 			t.Errorf("reconcile: %+v", r.pending.Reconcile)
+		}
+	}
+}
+
+// TCP traffic (proc_net, net_pairs): a connection born in the run counts
+// from zero, a read in between splits its bytes between two intervals, its
+// close brings the rest; one adopted from a keyframe counts from its first
+// read; rows only where something moved.
+func TestTraffic(t *testing.T) {
+	fp := newFakeProc(t)
+	r, _ := newTestRecorder(t, fp.root)
+	r.tcp = newTCPTracker(nil)
+	r.tcp.traffic = newTrafficSums()
+	tr := r.tcp
+	owner := bpftcp.Owner{PID: 100, StartNS: 5_000_000_000, FD: 3}
+	connect := tcpEvent(7, bpftcp.Close, bpftcp.SynSent, "127.0.0.1", 40000, "127.0.0.2", 80)
+	connect.Owner = owner
+	tr.queue = []bpftcp.Event{connect, tcpEvent(7, bpftcp.SynSent, bpftcp.Established, "127.0.0.1", 40000, "127.0.0.2", 80)}
+	var b store.Batch
+	r.applyTCP(&b)
+	c := tr.conns[7]
+	if c == nil || !c.born {
+		t.Fatalf("connection not tracked as born: %+v", c)
+	}
+	// A sample's read: 1,000 bytes sent, 300 received so far.
+	tr.countTraffic(c, bpftcp.Traffic{BytesAcked: 1000, BytesReceived: 300, SegsOut: 4, SegsIn: 3}, 1000)
+	r.trafficRows(1000, &b)
+	if len(b.ProcNet) != 1 || len(b.NetPairs) != 1 {
+		t.Fatalf("first interval: %+v %+v", b.ProcNet, b.NetPairs)
+	}
+	key := r.procKeyOf(owner)
+	p := b.ProcNet[0]
+	if p.PID != 100 || p.StartTime != key.start || p.Family != 4 || p.TxBytes != 1000 || p.RxBytes != 300 || p.TxSegs != 4 || p.RxSegs != 3 {
+		t.Errorf("first interval: %+v", p)
+	}
+	if lo, err := net.InterfaceByName("lo"); err == nil && p.IfName != store.NameOf(lo.Name) {
+		t.Errorf("device %q, want lo", p.IfName)
+	}
+	// The close brings the rest; a read with nothing moved writes nothing.
+	b = store.Batch{}
+	tr.countTraffic(c, bpftcp.Traffic{BytesAcked: 1000, BytesReceived: 300, SegsOut: 4, SegsIn: 3}, 1500)
+	closeEv := tcpEvent(7, bpftcp.Established, bpftcp.Close, "127.0.0.1", 40000, "127.0.0.2", 80)
+	closeEv.HasTraffic, closeEv.Traffic = true, bpftcp.Traffic{BytesAcked: 5000, BytesReceived: 400, SegsOut: 9, SegsIn: 6}
+	tr.queue = []bpftcp.Event{closeEv}
+	r.applyTCP(&b)
+	r.trafficRows(2000, &b)
+	if len(b.ProcNet) != 1 || b.ProcNet[0].TxBytes != 4000 || b.ProcNet[0].RxBytes != 100 || b.ProcNet[0].TxSegs != 5 {
+		t.Errorf("second interval: %+v", b.ProcNet)
+	}
+	b = store.Batch{}
+	r.trafficRows(3000, &b)
+	if len(b.ProcNet)+len(b.NetPairs) != 0 {
+		t.Errorf("idle interval wrote rows: %+v %+v", b.ProcNet, b.NetPairs)
+	}
+
+	// Adopted from a keyframe (open before the run, owner unknown): the
+	// first read is its baseline, the second counts.
+	tr.pendingDump = []sockdiag.Socket{{Proto: "tcp", Family: 4, State: 1, LAddr: netip.MustParseAddr("127.0.0.1"), LPort: 30000,
+		RAddr: netip.MustParseAddr("127.0.0.3"), RPort: 5000, Inode: 99}}
+	tr.dumpStart = 3000
+	b = store.Batch{}
+	r.keyframe(&b)
+	k := tr.byInode[99]
+	if k == nil || k.born {
+		t.Fatalf("keyframe connection: %+v", k)
+	}
+	tr.countTraffic(k, bpftcp.Traffic{BytesAcked: 1 << 40, BytesReceived: 1 << 41}, 3000)
+	r.trafficRows(3000, &b)
+	if len(b.ProcNet) != 0 {
+		t.Errorf("bytes from before the run counted: %+v", b.ProcNet)
+	}
+	tr.countTraffic(k, bpftcp.Traffic{BytesAcked: 1<<40 + 10, BytesReceived: 1<<41 + 20, SegsOut: 1, SegsIn: 2}, 4000)
+	r.trafficRows(4000, &b)
+	if len(b.ProcNet) != 1 || b.ProcNet[0].PID != 0 || b.ProcNet[0].StartTime != 0 || b.ProcNet[0].TxBytes != 10 || b.ProcNet[0].RxBytes != 20 {
+		t.Errorf("adopted connection: %+v", b.ProcNet)
+	}
+	// Counters going back: another socket at that inode; no row.
+	b = store.Batch{}
+	tr.countTraffic(k, bpftcp.Traffic{BytesAcked: 5}, 5000)
+	r.trafficRows(5000, &b)
+	if len(b.ProcNet) != 0 {
+		t.Errorf("counters going back counted: %+v", b.ProcNet)
+	}
+
+	// A keyframe's dump is a read: its counters are counted, no walk of its
+	// own, and the spacing restarts.
+	r.sockSource = "sock_diag"
+	tr.traffic.every, tr.traffic.skip = 2, 0
+	b = store.Batch{}
+	ka := sockdiag.Socket{Proto: "tcp", Family: 4, State: 1, LAddr: netip.MustParseAddr("127.0.0.1"), LPort: 30000,
+		RAddr: netip.MustParseAddr("127.0.0.3"), RPort: 5000, Inode: 99, HasTraffic: true, Traffic: sockdiag.Traffic{BytesAcked: 105}}
+	reads := tr.traffic.reads
+	r.readTraffic(6000, []sockdiag.Socket{ka}, false, &b)
+	r.trafficRows(6000, &b)
+	if len(b.ProcNet) != 1 || b.ProcNet[0].TxBytes != 100 || tr.traffic.reads != reads+1 || tr.traffic.skip != 2 {
+		t.Errorf("keyframe read: %+v, reads %d, skip %d", b.ProcNet, tr.traffic.reads-reads, tr.traffic.skip)
+	}
+	// Spaced out: the next two samples do not read, unless forced.
+	r.readTraffic(7000, nil, false, &b)
+	if tr.traffic.reads != reads+1 || tr.traffic.skip != 1 {
+		t.Errorf("skipped sample read: reads %d, skip %d", tr.traffic.reads-reads, tr.traffic.skip)
+	}
+	r.readTraffic(8000, nil, true, &b)
+	if tr.traffic.reads != reads+2 {
+		t.Errorf("forced sample did not read")
+	}
+}
+
+func TestTrafficSkip(t *testing.T) {
+	for _, c := range []struct {
+		d    time.Duration
+		want int
+	}{{0, 0}, {8 * time.Millisecond, 0}, {10 * time.Millisecond, 0}, {11 * time.Millisecond, 1}, {20 * time.Millisecond, 1},
+		{30 * time.Millisecond, 2}, {45 * time.Millisecond, 4}, {time.Second, trafficMaxSkip}} {
+		if got := trafficSkip(c.d); got != c.want {
+			t.Errorf("trafficSkip(%v) = %d, want %d", c.d, got, c.want)
 		}
 	}
 }

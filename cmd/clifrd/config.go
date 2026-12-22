@@ -46,6 +46,7 @@ type fileConfig struct {
 		TCP           scalar `yaml:"tcp"`
 		Files         scalar `yaml:"files"`
 		ProcessIO     scalar `yaml:"process_io"`
+		TCPTraffic    scalar `yaml:"tcp_traffic"`
 	} `yaml:"collectors"`
 	ProtectFiles scalar `yaml:"protect_files"`
 	CPUBudget    scalar `yaml:"cpu_budget"`
@@ -111,7 +112,7 @@ func applyConfig(fset *flag.FlagSet, path string, named bool) error {
 		{"data-dir", c.DataDir}, {"retention", c.Retention}, {"max-size", c.MaxSize}, {"log-level", c.LogLevel}, {"protect-files", c.ProtectFiles},
 		{"interval", c.Intervals.Process}, {"sys-interval", c.Intervals.System}, {"fd-interval", c.Intervals.Files},
 		{"keyframe-interval", c.Intervals.Keyframe}, {"flush-interval", c.Intervals.Flush}, {"early-flush", c.Intervals.Early},
-		{"events", c.Collectors.ProcessEvents}, {"tcp", c.Collectors.TCP}, {"fd-mode", c.Collectors.Files}, {"proc-io", c.Collectors.ProcessIO},
+		{"events", c.Collectors.ProcessEvents}, {"tcp", c.Collectors.TCP}, {"fd-mode", c.Collectors.Files}, {"proc-io", c.Collectors.ProcessIO}, {"tcp-traffic", c.Collectors.TCPTraffic},
 		{"cpu-budget", c.CPUBudget}, {"gc-heap-target", c.GCHeapTarget}, {"max-cmdline", c.MaxCmdline}, {"max-files-per-process", c.MaxFiles}, {"memory-guard", c.MemoryGuard},
 		{"event-budget-processes", c.EventBudget.Processes}, {"event-budget-processes-max", c.EventBudget.ProcessesMax},
 		{"event-budget-cmdline", c.EventBudget.CmdlineBytes}, {"event-budget-connections", c.EventBudget.Connections},
@@ -143,7 +144,7 @@ func yamlName(flagName string) string {
 	for y, f := range map[string]string{"intervals.process": "interval", "intervals.system": "sys-interval", "intervals.files": "fd-interval",
 		"intervals.keyframe": "keyframe-interval", "intervals.flush": "flush-interval", "intervals.early_flush": "early-flush",
 		"collectors.process_events": "events", "collectors.tcp": "tcp", "collectors.files": "fd-mode",
-		"collectors.process_io": "proc-io", "event_budget.processes": "event-budget-processes",
+		"collectors.process_io": "proc-io", "collectors.tcp_traffic": "tcp-traffic", "event_budget.processes": "event-budget-processes",
 		"event_budget.processes_max": "event-budget-processes-max", "event_budget.cmdline_bytes": "event-budget-cmdline",
 		"event_budget.connections": "event-budget-connections",
 		"event_budget.retransmits": "event-budget-retransmits"} {

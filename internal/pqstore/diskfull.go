@@ -212,7 +212,7 @@ func (s *Store) heldBytes() int64 {
 		sliceBytes(s.sys) + sliceBytes(s.cpus) + sliceBytes(s.disks) + sliceBytes(s.netCounters) + sliceBytes(s.links) +
 		sliceBytes(s.ifAddrs) + sliceBytes(s.routing) + sliceBytes(s.kmsg) + sliceBytes(s.units) + sliceBytes(s.cgroups) +
 		sliceBytes(s.snapshots) + sliceBytes(s.blockDevs) + sliceBytes(s.neighs) + sliceBytes(s.fs) + sliceBytes(s.trans) +
-		chunkBytes(&s.keyframes) + sliceBytes(s.reconcile) + sliceBytes(s.retrans) + sliceBytes(s.stats) + sliceBytes(s.verify)
+		chunkBytes(&s.keyframes) + sliceBytes(s.reconcile) + sliceBytes(s.retrans) + sliceBytes(s.procNet) + sliceBytes(s.netPairs) + sliceBytes(s.stats) + sliceBytes(s.verify)
 }
 
 // dropHeld drops the sample rows held for the next flush: how many, and the
@@ -225,10 +225,10 @@ func (s *Store) dropHeld() (rows int, from, to int64) {
 	rows = len(s.samples) + len(s.procSamples.rows) + len(s.sockSamples.rows) + len(s.mounts) + len(s.sys) + len(s.cpus) +
 		len(s.disks) + len(s.netCounters) + len(s.links) + len(s.ifAddrs) + len(s.routing) + len(s.kmsg) + len(s.units) +
 		len(s.cgroups) + len(s.snapshots) + len(s.blockDevs) + len(s.neighs) + len(s.fs) + len(s.trans) + s.keyframes.len() +
-		len(s.reconcile) + len(s.retrans) + len(s.stats) + len(s.verify)
+		len(s.reconcile) + len(s.retrans) + len(s.procNet) + len(s.netPairs) + len(s.stats) + len(s.verify)
 	s.samples, s.mounts, s.sys, s.cpus, s.disks, s.netCounters, s.links, s.ifAddrs, s.routing = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	s.kmsg, s.units, s.cgroups, s.snapshots, s.blockDevs, s.neighs, s.fs, s.trans = nil, nil, nil, nil, nil, nil, nil, nil
-	s.reconcile, s.retrans, s.stats, s.verify = nil, nil, nil, nil
+	s.reconcile, s.retrans, s.stats, s.verify, s.procNet, s.netPairs = nil, nil, nil, nil, nil, nil
 	s.keyframes = rowBuf[store.KeyframeRow]{}
 	s.procSamples.reset()
 	s.sockSamples.reset()

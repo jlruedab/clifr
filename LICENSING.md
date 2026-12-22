@@ -78,6 +78,7 @@ clifr rebuilds the output of the real tools. Where matching them needed their ex
 | `iotop` (sizes, layout, sort, command); clifrd's I/O priorities | iotop 0.6 (Python) | GPL-2.0-or-later | GPLv3 |
 | `sar` (report layouts, values, averages, header repeats), `iostat` (reports, options) | sysstat 11.7.3 / 12.5 / 12.6.1 / 12.7.7 | GPL-2.0-or-later | GPLv3 |
 | `execsnoop`, `tcpconnect`, `tcpaccept`, `tcptracer` (layouts, collected arguments, quoting, filters) | BCC 0.18 / 0.25 / 0.29 / 0.35 / 0.36 (Python tools) | Apache-2.0 | as is, within the AGPL-3.0 work |
+| `nethogs` (screen layout, units, name truncation, sort, the processes a refresh lists, trace lines) | nethogs 0.8.6 / 0.8.7 / 0.8.8 | GPL-2.0-or-later | GPLv3 |
 | `htop` (meters, layout, column formats, sort, tree); 3.0.5's screen is from its output only (GPL-2.0-only) | htop 3.2.1 / 3.3.0 / 3.4.1 | GPL-2.0-or-later | GPLv3 |
 | `netstat -s` (sentences; section above); `netstat -i` (layout, flags, order of names); `netstat -ie` (ifconfig's format, hardware types, Ubuntu's units patch) | net-tools 2.10 and its 2018 snapshot | GPL, no version named; `netstat.c` GPL-2.0-or-later | GPLv3 |
 | clifrd's names of packet and raw sockets (`lsof`'s NODE and NAME) and the TYPE of files of no known type; `clifr lsof`'s lock letters | lsof 4.99 | Purdue (permissive) | as is |

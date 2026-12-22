@@ -451,6 +451,23 @@ func testTCP(o bpftcp.Options, check func(string, bool, string)) {
 	_, ok1 := find(sk["client"], func(e bpftcp.Event) bool { return e.Kind == bpftcp.TimeWaitStart })
 	_, ok2 := find(sk["server"], func(e bpftcp.Event) bool { return e.Kind == bpftcp.TimeWaitStart })
 	try("tcp: time-wait continuation", ok1 || ok2, "")
+	// The close brings the connection's traffic counters (nethogs): the
+	// client sent one byte ("x"; bytes_acked also counts its SYN), the
+	// server received it. By ports: the pointers are soon reused.
+	var cTr, sTr bpftcp.Event
+	for _, x := range evs {
+		if x.Kind == bpftcp.State && x.New == bpftcp.Close && x.HasTraffic {
+			switch {
+			case x.SPort == cport && x.DPort == port:
+				cTr = x
+			case x.SPort == port && x.DPort == cport:
+				sTr = x
+			}
+		}
+	}
+	try("tcp: close carries the traffic counters", cTr.HasTraffic && sTr.HasTraffic && cTr.Traffic.BytesAcked >= 1 &&
+		cTr.Traffic.SegsOut > 0 && sTr.Traffic.BytesReceived == 1 && sTr.Traffic.SegsIn > 0,
+		fmt.Sprintf("client %+v, server %+v", cTr.Traffic, sTr.Traffic))
 	_, ok = find(sk["rst"], func(e bpftcp.Event) bool { return e.Kind == bpftcp.ActiveReset })
 	try("tcp: reset sent (SO_LINGER 0)", ok, "")
 	// By port as well: the pointer may have belonged to an earlier socket of this test.

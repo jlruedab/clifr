@@ -133,6 +133,7 @@ func addSystemTools() {
 	addTool(atopTool())
 	addTool(iotopTool())
 	addTool(htopTool())
+	addTool(nethogsTool())
 	addTool(execsnoopTool())
 	addTool(tcpconnectTool())
 	addTool(tcpacceptTool())

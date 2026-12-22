@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -36,6 +37,18 @@ type Socket struct {
 	// 0 for the host's (sock_diag); set by the recorder for other namespaces,
 	// read from /proc/<pid>/net.
 	NetNS uint32
+	// Traffic: a TCP socket's counters from tcp_info (HasTraffic; not for
+	// time-wait and request sockets, nor from /proc/net).
+	Traffic    Traffic
+	HasTraffic bool
+}
+
+// Traffic is a TCP socket's byte and segment counters from struct tcp_info:
+// bytes sent and acknowledged, bytes received (Linux 4.1+), segments sent
+// and received (4.2+; pure ACKs and retransmits included).
+type Traffic struct {
+	BytesAcked, BytesReceived uint64
+	SegsOut, SegsIn           uint32
 }
 
 const (
@@ -43,7 +56,16 @@ const (
 	reqLen           = 16 + 56 // nlmsghdr + inet_diag_req_v2
 	msgLen           = 72      // inet_diag_msg without attributes
 	attrSKV6Only     = 11      // INET_DIAG_SKV6ONLY: one byte
+	attrInfo         = 2       // INET_DIAG_INFO: struct tcp_info
+	extInfo          = 1 << (attrInfo - 1)
 	allStates        = 0xffffffff
+	tcpDiagGetSock   = 18 // TCPDIAG_GETSOCK: struct inet_diag_req, any family
+	compatReqLen     = 16 + 60
+	// struct tcp_info offsets (include/uapi/linux/tcp.h).
+	infoBytesAcked    = 120
+	infoBytesReceived = 128
+	infoSegsOut       = 136
+	infoSegsIn        = 140
 )
 
 var stateNames = map[int]string{
@@ -98,8 +120,74 @@ func request(family, proto uint8, seq uint32) []byte {
 	ne.PutUint32(b[8:], seq)
 	b[16] = family
 	b[17] = proto
+	if proto == unix.IPPROTO_TCP {
+		b[18] = extInfo // the traffic counters (nethogs)
+	}
 	ne.PutUint32(b[20:], allStates)
 	return b
+}
+
+// trafficStates: the TCP states of a full socket that carries traffic
+// (time-wait, listening and request sockets have no tcp_info).
+const trafficStates = 1<<1 | 1<<2 | 1<<4 | 1<<5 | 1<<8 | 1<<9 | 1<<11
+
+// DumpTraffic returns the TCP sockets of both families that can carry
+// traffic, with their counters, in one walk of the kernel's connection
+// table: the compatibility request TCPDIAG_GETSOCK lists every family at once,
+// where SOCK_DIAG_BY_FAMILY walks the whole table once per family (the
+// table's size, not the socket count, sets the cost: 10 ms on a 64 GB machine
+// with a few sockets). It stops reading at deadline (a zero time: none) and
+// then reports complete false with the sockets read so far.
+func DumpTraffic(deadline time.Time, out []Socket) (_ []Socket, complete bool, err error) {
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, unix.NETLINK_SOCK_DIAG)
+	if err != nil {
+		return out, false, fmt.Errorf("netlink socket: %w", err)
+	}
+	defer unix.Close(fd)
+	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return out, false, err
+	}
+	const seq = 1
+	b := make([]byte, compatReqLen)
+	ne := binary.NativeEndian
+	ne.PutUint32(b[0:], compatReqLen)
+	ne.PutUint16(b[4:], tcpDiagGetSock)
+	ne.PutUint16(b[6:], unix.NLM_F_REQUEST|unix.NLM_F_DUMP)
+	ne.PutUint32(b[8:], seq)
+	// struct inet_diag_req: family (0: any), src_len, dst_len, ext, id (48
+	// bytes), states, dbs.
+	b[19] = extInfo
+	ne.PutUint32(b[16+52:], trafficStates)
+	if err := unix.Sendto(fd, b, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return out, false, fmt.Errorf("netlink send: %w", err)
+	}
+	if !deadline.IsZero() {
+		tv := unix.NsecToTimeval(max(time.Until(deadline), time.Millisecond).Nanoseconds())
+		if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
+			return out, false, err
+		}
+	}
+	buf := make([]byte, 1<<16)
+	for {
+		if !deadline.IsZero() && time.Now().After(deadline) {
+			return out, false, nil
+		}
+		n, _, err := unix.Recvfrom(fd, buf, 0)
+		if err != nil {
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
+			if errors.Is(err, unix.EAGAIN) {
+				return out, false, nil // the deadline passed while waiting
+			}
+			return out, false, fmt.Errorf("netlink recv: %w", err)
+		}
+		var done bool
+		out, done, err = ParseMessages(buf[:n], seq, unix.IPPROTO_TCP, out)
+		if err != nil || done {
+			return out, err == nil, err
+		}
+	}
 }
 
 func receive(fd int, buf []byte, seq uint32, proto uint8, out []Socket) ([]Socket, error) {
@@ -139,7 +227,7 @@ func ParseMessages(b []byte, seq uint32, proto uint8, out []Socket) ([]Socket, b
 					return out, true, nil
 				}
 				return out, false, fmt.Errorf("netlink: %w", unix.Errno(-code))
-			case sockDiagByFamily:
+			case sockDiagByFamily, tcpDiagGetSock:
 				if s, ok := parseDiagMsg(b[16:l], proto); ok {
 					out = append(out, s)
 				}
@@ -190,8 +278,17 @@ func parseDiagMsg(m []byte, proto uint8) (Socket, bool) {
 		if l < 4 || l > len(a) {
 			break
 		}
-		if ne.Uint16(a[2:]) == attrSKV6Only && l >= 5 {
-			s.V6Only = a[4] != 0
+		switch ne.Uint16(a[2:]) {
+		case attrSKV6Only:
+			if l >= 5 {
+				s.V6Only = a[4] != 0
+			}
+		case attrInfo:
+			if v := a[4:l]; len(v) >= infoSegsIn+4 {
+				s.Traffic = Traffic{BytesAcked: ne.Uint64(v[infoBytesAcked:]), BytesReceived: ne.Uint64(v[infoBytesReceived:]),
+					SegsOut: ne.Uint32(v[infoSegsOut:]), SegsIn: ne.Uint32(v[infoSegsIn:])}
+				s.HasTraffic = true
+			}
 		}
 		a = a[min((l+3)&^3, len(a)):]
 	}

@@ -19,8 +19,8 @@ Usage:
   clifr help COMMAND
 
 Supported commands:
-  ps, top, atop, iotop, htop, pstree, pidstat, sar, lsof, ss, netstat, vmstat, mpstat, iostat,
-  free, uptime, df, mount, findmnt, date, hostname, uname, who, w, last, nstat,
+  ps, top, atop, iotop, htop, nethogs, pstree, pidstat, sar, lsof, ss, netstat, vmstat, mpstat,
+  iostat, free, uptime, df, mount, findmnt, date, hostname, uname, who, w, last, nstat,
   ip, dmesg, systemctl, systemd-cgls, swapon, lsmod, lsblk, lslocks, ipcs, lsipc, lscpu, lsmem, lsns,
   sysctl, slabtop, numastat, conntrack, nfsstat, mountstats, execsnoop, tcpconnect, tcpaccept,
   tcptracer, tcpretrans
