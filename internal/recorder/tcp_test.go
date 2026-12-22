@@ -955,8 +955,8 @@ func TestTrafficSkip(t *testing.T) {
 	for _, c := range []struct {
 		d    time.Duration
 		want int
-	}{{0, 0}, {8 * time.Millisecond, 0}, {10 * time.Millisecond, 0}, {11 * time.Millisecond, 1}, {20 * time.Millisecond, 1},
-		{30 * time.Millisecond, 2}, {45 * time.Millisecond, 4}, {time.Second, trafficMaxSkip}} {
+	}{{0, 0}, {8 * time.Millisecond, 0}, {11 * time.Millisecond, 0}, {15 * time.Millisecond, 0}, {16 * time.Millisecond, 1},
+		{20 * time.Millisecond, 1}, {30 * time.Millisecond, 2}, {45 * time.Millisecond, 4}, {time.Second, trafficMaxSkip}} {
 		if got := trafficSkip(c.d); got != c.want {
 			t.Errorf("trafficSkip(%v) = %d, want %d", c.d, got, c.want)
 		}

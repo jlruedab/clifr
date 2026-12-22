@@ -30,8 +30,11 @@ import (
 
 // trafficSampleCost is what reading the counters may cost a sample on
 // average: a read walks the kernel's whole connection table (about 0.6 us a
-// socket: 30 ms with 40,000 connections), so where it takes longer the reads
-// are spaced out, at most trafficMaxSkip samples skipped between two. A
+// socket: 30 ms with 40,000 connections), so where one takes over
+// trafficSpaceFrom the reads are spaced out to that average, at most
+// trafficMaxSkip samples skipped between two. trafficSpaceFrom is above the
+// walk's fixed cost (7-10 ms with no connections on a 64 GB machine: the
+// table is sized by memory), so an idle host reads at every sample. A
 // connection's final counters still come with its close, so totals stay
 // exact; only a long-lived connection's traffic is put in coarser intervals
 // (recorder_stats tcp_traffic_reads says which samples read: clifr nethogs
@@ -40,6 +43,7 @@ import (
 // a running nethogs capture read at every sample.
 const (
 	trafficSampleCost = 10 * time.Millisecond
+	trafficSpaceFrom  = 15 * time.Millisecond
 	trafficMaxSkip    = 9
 )
 
@@ -243,9 +247,9 @@ func (r *Recorder) readTraffic(ts int64, keyframe []sockdiag.Socket, force bool,
 }
 
 // trafficSkip: the samples to skip after a read that took d, so that reads
-// cost a sample trafficSampleCost on average.
+// over trafficSpaceFrom cost a sample trafficSampleCost on average.
 func trafficSkip(d time.Duration) int {
-	if d <= trafficSampleCost {
+	if d <= trafficSpaceFrom {
 		return 0
 	}
 	return min(int((d-1)/trafficSampleCost), trafficMaxSkip)

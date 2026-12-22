@@ -518,7 +518,7 @@ const nethogsReadSlackMS = 600_000
 
 // NethogsUnread reports how many of the bounds ts (process samples) were
 // samples at which the recorder did not read the open connections' traffic
-// counters (clifrd spaces the reads out where one costs more than 10 ms: a
+// counters (clifrd spaces the reads out where one costs more than 15 ms: a
 // connection's traffic then falls in the interval of the next read or its
 // close), and the longest time between two reads among the bounds' samples
 // (ms), reads up to nethogsReadSlackMS around the bounds included. Zero where

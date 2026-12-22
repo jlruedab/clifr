@@ -86,7 +86,7 @@ func run(args []string) error {
 	fs.DurationVar(&c.FDInterval, "fd-interval", 120*time.Second, "full open-file walk interval")
 	fs.Var((*stringList)(&c.Redact), "redact", "regular expression to mask in command lines before they are stored (repeatable; with capture groups only the groups are masked)")
 	fs.BoolVar(&c.ProcIO, "proc-io", true, "read each process's I/O counters (/proc/<pid>/io) when it used CPU, and at fd walks")
-	fs.BoolVar(&c.TCPTraffic, "tcp-traffic", true, "with TCP events: each process's TCP traffic per network device and address pair, the connections' counters read at samples (fewer where a read takes over 10 ms: many connections) and at their close (nethogs)")
+	fs.BoolVar(&c.TCPTraffic, "tcp-traffic", true, "with TCP events: each process's TCP traffic per network device and address pair, the connections' counters read at samples (fewer where a read takes over 15 ms: many connections) and at their close (nethogs)")
 	fs.DurationVar(&c.Duration, "duration", 0, "stop after this long (0 = until SIGINT/SIGTERM)")
 	fs.StringVar(&c.ProcRoot, "proc-root", "/proc", "proc filesystem root (for fixtures)")
 	budget := fs.String("cpu-budget", "2%", "recorder CPU budget, percent of one core")
