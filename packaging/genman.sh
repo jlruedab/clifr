@@ -20,7 +20,12 @@ pre() {
 	echo ".SH DESCRIPTION"
 	"$clifr" --help | pre
 	echo ".SH COMMANDS"
-	for c in ps lsof ss netstat vmstat mpstat iostat free uptime df mount events life oom mounts pstore diff; do
+	# Every command (TestManCommands checks this list against clifr's).
+	for c in ps top atop iotop htop nethogs pstree pidstat sar lsof ss netstat vmstat mpstat \
+		iostat free uptime df mount findmnt date hostname uname who w last nstat ip dmesg \
+		systemctl systemd-cgls swapon lsmod lsblk lslocks ipcs lsipc lscpu lsmem lsns sysctl \
+		slabtop numastat conntrack nfsstat mountstats execsnoop tcpconnect tcpaccept tcptracer \
+		tcpretrans events life oom mounts containers pstore diff; do
 		echo ".SS $c"
 		"$clifr" help "$c" | pre
 	done
@@ -40,6 +45,8 @@ pre() {
 	"$clifrd" --help 2>&1 | pre
 	echo ".SH BUNDLE"
 	"$clifrd" bundle --help 2>&1 | pre
+	echo ".SH ACCESS TOKENS"
+	"$clifrd" token --help 2>&1 | pre
 	echo ".SH SEALING"
 	"$clifrd" seal-setup --help 2>&1 | pre
 	echo ".SH FILE PROTECTION"

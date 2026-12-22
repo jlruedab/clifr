@@ -30,6 +30,11 @@ func tokenCmd(args []string) error {
 		return errors.New("clifrd token: want new, list or revoke")
 	}
 	verb := args[0]
+	if verb == "-h" || verb == "-help" || verb == "--help" {
+		fs.SetOutput(os.Stdout)
+		fs.Usage()
+		return nil
+	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}

@@ -141,7 +141,7 @@ wait for the user's go-ahead.
   `--test-ebpf` x3, e2e and truth from prebuilt test binaries (`CLIFR_TEST_BIN`), sos.
 - `packaging/` — `build.sh` (.deb/.rpm of clifr and clifrd into `dist/`; clifr built in a
   Rocky 8 container for glibc 2.28), `test.sh` (install test in containers), man pages from
-  the help texts (`genman.sh`), bash completion (clifr's checked by `TestCompletion`).
+  the help texts (`genman.sh`: every command, its list checked by `TestManCommands`), bash completion (clifr's checked by `TestCompletion`).
 - `deploy/` — systemd unit. `bench/` — load generator, benchmark runner, report. `test/e2e/` — end-to-end test.
 - `test/truth/` — ground-truth test (found/expected per check; `truthproc/` is its helper binary).
 
