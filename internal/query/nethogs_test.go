@@ -193,3 +193,21 @@ func TestNethogsScreen(t *testing.T) {
 		t.Errorf("61 columns: %q", b.String())
 	}
 }
+
+// A process cannot forge another one's line with line breaks and tabs in its
+// name or arguments.
+func TestNethogsForgedLine(t *testing.T) {
+	forged := "x\n/usr/sbin/sshd/1/0\t9\t9\ny"
+	for _, st := range []ToolStyle{{}, {Nethogs: "0.8.5"}} {
+		for _, o := range []NethogsOpts{{Trace: true, Mode: 2}, {Trace: true, Cmdline: true}, {}, {Cmdline: true}} {
+			lines := func(name string) int {
+				var sb strings.Builder
+				PrintNethogs(&sb, []NethogsScreen{{Lines: []NethogsLine{{PID: 5, Program: name, Args: name, hasArgs: true}}}}, o, st, 200)
+				return strings.Count(sb.String(), "\n")
+			}
+			if got, want := lines(forged), lines("x"); got != want {
+				t.Errorf("%+v %+v: %d lines, want %d", st, o, got, want)
+			}
+		}
+	}
+}

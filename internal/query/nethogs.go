@@ -391,12 +391,24 @@ func PrintNethogs(w io.Writer, screens []NethogsScreen, o NethogsOpts, st ToolSt
 func printNethogsTrace(w io.Writer, s NethogsScreen, o NethogsOpts) {
 	fmt.Fprint(w, "\nRefreshing:\n")
 	for _, l := range s.Lines {
-		name := l.Program
+		name := nethogsOneLine(l.Program)
 		if o.Cmdline && l.hasArgs {
-			name += " " + l.Args
+			name += " " + nethogsOneLine(l.Args)
 		}
 		fmt.Fprintf(w, "%s/%d/%d\t%s\t%s\n", name, l.PID, l.UID, cppFloat(l.Sent), cppFloat(l.Received))
 	}
+}
+
+// nethogsOneLine replaces the line breaks and tabs of a name or command line
+// with '?': nethogs prints them as they are, so a process could forge another
+// one's line. (The other control characters are replaced on the way out.)
+func nethogsOneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || r == '\r' || r == '\v' || r == '\f' {
+			return '?'
+		}
+		return r
+	}, s)
 }
 
 // cppFloat is a float as C++'s ostream prints it by default (%g, 6 digits).
@@ -480,7 +492,8 @@ func printNethogsScreen(w io.Writer, s NethogsScreen, o NethogsOpts, st ToolStyl
 // mvaddstr_truncate_leading, which drops the first two characters and cuts
 // the end).
 func nethogsProgram(c *nethogsCanvas, col int, l NethogsLine, o NethogsOpts, maxLen, release int) {
-	prog := l.Program
+	prog := nethogsOneLine(l.Program)
+	l.Args = nethogsOneLine(l.Args)
 	if release == 85 {
 		if len(prog) < maxLen {
 			c.put(col, prog)
