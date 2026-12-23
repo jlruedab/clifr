@@ -951,6 +951,22 @@ func TestTraffic(t *testing.T) {
 	}
 }
 
+// One slow read does not space the reads out; trafficSlowReads in a row do,
+// and a fast one ends it.
+func TestTrafficSpace(t *testing.T) {
+	s := newTrafficSums()
+	const fast, slow = 8 * time.Millisecond, 30 * time.Millisecond
+	for i, c := range []struct {
+		d    time.Duration
+		want int
+	}{{fast, 0}, {slow, 0}, {fast, 0}, {slow, 0}, {slow, 0}, {fast, 0}, {slow, 0}, {slow, 0}, {slow, 2}, {slow, 2},
+		{45 * time.Millisecond, 4}, {fast, 0}, {slow, 0}} {
+		if s.space(c.d); s.every != c.want || s.skip != c.want {
+			t.Errorf("read %d (%v): every %d, skip %d, want %d", i, c.d, s.every, s.skip, c.want)
+		}
+	}
+}
+
 func TestTrafficSkip(t *testing.T) {
 	for _, c := range []struct {
 		d    time.Duration

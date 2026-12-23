@@ -147,7 +147,7 @@ func nethogsTool() *tool {
 				}
 				c.header("nethogs: TCP in the host's network namespace only; packet sizes estimated (payload + headers per segment)")
 				if n, gap := query.NethogsUnread(c.db, ts); n > 0 {
-					c.header("nethogs: %d of %d interval bounds without a read of the open connections' counters (clifrd reads them %.0f s apart here: a read costs more with many connections): their traffic shows in the interval of the next read or of their close",
+					c.header("nethogs: %d of %d interval bounds without a read of the open connections' counters (clifrd reads them %.0f s apart here: reads are spaced out where they are slow, as with many connections): their traffic shows in the interval of the next read or of their close",
 						n, len(ts), float64(gap)/1000)
 				}
 				if o.Mode == 0 || o.Mode == 4 || o.Mode == 5 {

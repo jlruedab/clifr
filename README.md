@@ -419,7 +419,7 @@ Every setting, the configuration file and the unit's limits are explained in the
 | `--cpu-budget` | 2% | of one core over `--budget-window` (5m); above it the fd interval doubles (up to 1h) if the fd walks are at least a quarter of the recorder's CPU, and either way a guard event is recorded |
 | `--events` | auto | process events: eBPF, else the kernel proc connector (OOM kills then from the kernel log), else none |
 | `--tcp` | auto | TCP from eBPF events, else a socket dump every interval |
-| `--tcp-traffic` | true | each process's TCP traffic for `nethogs` (schema 21): the kernel's byte and segment counters of every connection, read at process samples (one socket dump for IPv4 and IPv6, at most 150 ms; spaced out where a read takes over 15 ms, keyframes' dumps reused) and at its close (eBPF), put on its owner and on the device it is routed through |
+| `--tcp-traffic` | true | each process's TCP traffic for `nethogs` (schema 21): the kernel's byte and segment counters of every connection, read at process samples (one socket dump for IPv4 and IPv6, at most 150 ms; spaced out where reads keep taking over 15 ms, keyframes' dumps reused) and at its close (eBPF), put on its owner and on the device it is routed through |
 | `--fd-mode` | held | open files held across two walks and deleted files; `all` = every fd |
 | `--verify-every` | off | also save the real tools' output at checkpoints, for `clifr verify` |
 | `--bpf-stats` | off | measure the eBPF programs' own run time (shown by `clifr info`) |
@@ -900,7 +900,7 @@ chooses one; a line on stderr says when a style other than current is used.
   at process samples and at each close, so short connections count too (nethogs
   itself often misses them: gone before it finds their process, they land in
   `unknown TCP`). A read walks the kernel's whole connection table (about 30 ms with
-  40,000 connections): where it takes over 15 ms clifrd spaces the reads out to cost
+  40,000 connections): where reads keep taking over 15 ms (three in a row) clifrd spaces the reads out to cost
   10 ms a sample on average (every fourth or fifth sample at the busy load), and
   keyframes reuse their own dump. Totals stay exact (a closing connection brings its
   last counters); a long-lived connection's traffic then falls in the interval of the

@@ -546,7 +546,7 @@ wait for the user's go-ahead.
   tcp_info's bytes_acked (counts the SYN and FIN as a byte each), bytes_received, segs_out/in (pure ACKs too), read
   by `sockdiag.DumpTraffic` at every process sample (one compat TCPDIAG_GETSOCK walk for both families, deadline
   `trafficReadBudget` 150 ms, `traffic_read_cut` guard event; ~8 ms idle desktop, 31 ms at the busy load; spaced out to
-  `trafficSampleCost` 10 ms a sample on average once a read takes over `trafficSpaceFrom` 15 ms (an empty walk is 7-10 ms on 64 GB: idle hosts read every sample), at most `trafficMaxSkip` 9 skipped (`trafficSkip`; 2026-12-22: the read
+  `trafficSampleCost` 10 ms a sample on average once `trafficSlowReads` 3 reads in a row take over `trafficSpaceFrom` 15 ms (2026-12-23: one slow read used to do it, and an idle desktop skipped 1 sample in 4) (an empty walk is 7-10 ms on 64 GB: idle hosts read every sample), at most `trafficMaxSkip` 9 skipped (`trafficSkip`; 2026-12-22: the read
   was +0.2 point of one core at the busy load, the kernel's per-socket walk, an iter/tcp prototype only 25% cheaper; spaced: +0.07 point, 2.31 vs 2.24%, traffic-ab-20261222b);
   a keyframe's dump (tcp_info already asked) is the read then; verify checkpoints and a running nethogs capture force
   one; recorder_stats `tcp_traffic_reads` per sample says which read, `query.NethogsUnread` puts a header) and at

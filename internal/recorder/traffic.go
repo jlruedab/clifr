@@ -30,9 +30,11 @@ import (
 
 // trafficSampleCost is what reading the counters may cost a sample on
 // average: a read walks the kernel's whole connection table (about 0.6 us a
-// socket: 30 ms with 40,000 connections), so where one takes over
-// trafficSpaceFrom the reads are spaced out to that average, at most
-// trafficMaxSkip samples skipped between two. trafficSpaceFrom is above the
+// socket: 30 ms with 40,000 connections), so once trafficSlowReads in a row
+// took over trafficSpaceFrom the reads are spaced out to that average, at
+// most trafficMaxSkip samples skipped between two. One slow read says nothing
+// about the table: on an idle desktop 1 in 8 took 20-38 ms (a CPU at a low
+// clock, a preemption), and each cost the next samples their read. trafficSpaceFrom is above the
 // walk's fixed cost (7-10 ms with no connections on a 64 GB machine: the
 // table is sized by memory), so an idle host reads at every sample. A
 // connection's final counters still come with its close, so totals stay
@@ -45,6 +47,7 @@ const (
 	trafficSampleCost = 10 * time.Millisecond
 	trafficSpaceFrom  = 15 * time.Millisecond
 	trafficMaxSkip    = 9
+	trafficSlowReads  = 3
 )
 
 // trafficReadBudget bounds one read of the counters (a socket dump walks the
@@ -104,8 +107,9 @@ type trafficSums struct {
 	reads, cuts int64 // cumulative, for recorder_stats
 	readUS      int64
 	// skip: samples still to pass before the next read; every: the samples
-	// skipped after each read, from the last read's duration.
-	skip, every int
+	// skipped after each read, from the last read's duration; slow: the reads
+	// in a row over trafficSpaceFrom, up to the last.
+	skip, every, slow int
 }
 
 func newTrafficSums() *trafficSums {
@@ -223,8 +227,7 @@ func (r *Recorder) readTraffic(ts int64, keyframe []sockdiag.Socket, force bool,
 	d := time.Since(t0)
 	s.readUS += d.Microseconds()
 	s.reads++
-	s.every = trafficSkip(d)
-	s.skip = s.every
+	s.space(d)
 	if cap(list) > 4*max(len(list), 1024) {
 		s.dump = nil // after a peak: do not keep it forever
 	} else {
@@ -244,6 +247,21 @@ func (r *Recorder) readTraffic(ts int64, keyframe []sockdiag.Socket, force bool,
 		}
 	}
 	r.countRead(ts, list)
+}
+
+// space sets the samples to skip after a read that took d: none until
+// trafficSlowReads reads in a row were slow.
+func (s *trafficSums) space(d time.Duration) {
+	if d <= trafficSpaceFrom {
+		s.slow = 0
+	} else {
+		s.slow++
+	}
+	s.every = 0
+	if s.slow >= trafficSlowReads {
+		s.every = trafficSkip(d)
+	}
+	s.skip = s.every
 }
 
 // trafficSkip: the samples to skip after a read that took d, so that reads

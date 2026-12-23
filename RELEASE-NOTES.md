@@ -1,5 +1,79 @@
 # Release notes
 
+## clifr 0.6.0 (pre-release), 2026-12
+
+`clifr nethogs`: which process used the network, how much and on which device, at a past moment or over a period.
+
+### Downloads
+
+| File | What |
+|---|---|
+| [`clifrd_0.6.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.6.0/clifrd_0.6.0_amd64.deb), [`clifrd-0.6.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.6.0/clifrd-0.6.0-1.x86_64.rpm) | the recorder: a static Go binary, the systemd unit, the sos plugin |
+| [`clifr_0.6.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.6.0/clifr_0.6.0_amd64.deb), [`clifr-0.6.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.6.0/clifr-0.6.0-1.x86_64.rpm) | the query tool (needs glibc 2.28 or later) |
+| [`SHA256SUMS`](https://github.com/jlruedab/clifr/releases/download/v0.6.0/SHA256SUMS), [`SHA256SUMS.asc`](https://github.com/jlruedab/clifr/releases/download/v0.6.0/SHA256SUMS.asc) | checksums, and their signature |
+
+Check the download before installing, with the same release key as before ([`KEYS`](https://raw.githubusercontent.com/jlruedab/clifr/v0.6.0/KEYS), fingerprint `2AD0 6804 EA2D 2396 1971  79AC 6336 C307 D721 2C5F`):
+
+```sh
+gpg --import KEYS                       # once: the release key, from the repository
+gpg --verify SHA256SUMS.asc SHA256SUMS  # must say "Good signature"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+### Upgrading from 0.5.0
+
+```sh
+sudo apt install ./clifrd_0.6.0_amd64.deb ./clifr_0.6.0_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./clifrd-0.6.0-1.x86_64.rpm ./clifr-0.6.0-1.x86_64.rpm  # RHEL, Rocky, Alma
+```
+
+- **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. 0.6.0 records schema 21 (0.5.0: schema 20), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
+- **The existing recording stays readable.** It has no per-process traffic from before the upgrade: there `clifr nethogs` says so and stops.
+- **clifrd records each process's TCP traffic from the upgrade on**, without any change to `clifrd.yml`. `tcp_traffic: false` under `collectors:` (or `--tcp-traffic=false`) turns it off. It needs no new capability, no new eBPF hook and no change to the unit.
+- **Going back to 0.5.0**: if you added `tcp_traffic` to your `clifrd.yml`, delete the line first (0.5.0 refuses settings it does not know). Keep clifr 0.6.0 to read the recording: it reads both versions' data. clifrd 0.5.0 does not expire the two new tables' files, which stay until you delete them. <!-- TODO(release): run the way back with the packages -->
+- From 0.4.0 or older, read "Upgrading" of 0.5.0 below too: clifrd now protects its files against deletion.
+
+### What's new
+
+**`clifr nethogs`**: each process's TCP traffic, sent and received, per network device:
+
+```sh
+clifr --at "2026-12-22 14:30" "nethogs"                       # kB/s over the sample interval before that moment
+clifr --since 14:00 --until 15:00 "nethogs -v 3 -d 60"        # MB since 14:00, a screen a minute
+clifr --since 14:00 --until 15:00 "nethogs -t -v 2"           # nethogs's trace lines, in bytes
+```
+
+- It prints as the recorded host's nethogs does, from 0.8.5 (RHEL 8) to 0.8.8 (RHEL 10, Debian 13), with `-t`, `-v`, `-s`, `-l`, `-b`, `-a`, `-d`, `-c`, `-P` and device names; 0.8.5 has fewer options.
+- **Short connections count too.** clifrd takes the kernel's own counters of each connection, at the process samples and once more when it closes. nethogs often finds a short connection's process already gone and puts its traffic under `unknown TCP`: in one test it did so with a script's 50 connections, which clifr put on the script.
+- Checked against the real nethogs on the desktop and in six virtual machines (Rocky Linux 8, AlmaLinux 9 and 10, Ubuntu 22.04 and 24.04, Debian 13): every process within 10%, every screen laid out the same. `clifr verify` now makes this comparison as well.
+- Where reading the counters keeps taking over 15 ms, clifrd reads them less often, to keep its cost down: with 40,000 connections, at every fourth or fifth sample. The totals stay exact; a long-lived connection's traffic can then show in a later interval, and a header line says so.
+
+**A `nethogs` pane in `clifr tui`**, after `iotop`: the traffic of each process at the cursor.
+
+**The man pages are complete**: `man clifr` has the help of every command (it had 17 of 57), and `man clifrd` explains the access tokens of `--serve`.
+
+**Fixed:**
+- `clifrd token --help` printed its help and then failed with an "unknown" error and exit status 1.
+
+**Documentation:** the user guide is also [a web page](https://jlruedab.github.io/clifr/). The README now gives the eBPF programs' own run time at the busy load (see "What it costs").
+
+### Tested on
+
+<!-- TODO(release): the VM round (seven systems, packages of the release commit's code): kernels, checks passed, ground truth; the upgrade from 0.5.0 -->
+
+### What it costs
+
+At the busy-server benchmark (80,000 PostgreSQL transactions a second, 40,000 connections), the new traffic recording adds **0.07 point of one core**: 2.31% with it, 2.24% without (2026-12-22, three pairs of runs; in one of them the run with it was left out, as the hourly compaction fell in it). Memory averages 305–315 MiB with it and 302–305 without, at most 359 against 341 MiB. What clifrd writes to disk did not change measurably; on the development desktop the two new tables take a few KB an hour.
+
+These figures are the recorder's own. The eBPF programs run inside the observed processes' system calls and are charged to them: 0.85% of one core at the same load, in the one run that measured it (2026-11-20, before this release).
+
+### Known limitations
+
+As in 0.5.0 and before (below), and:
+- `clifr nethogs` shows TCP in the host's own network namespace only: no UDP, no forwarded traffic, no containers with their own network.
+- Packet sizes are estimated from the connections' payload and segment counts: within 1% on the transfers measured, but large uploads through a network card's segmentation offload came out about 4.5% high.
+- Per-process traffic needs clifrd's eBPF TCP events: with `--tcp sample`, or where eBPF is not available, it is not recorded.
+
 ## clifr 0.5.0 (pre-release), 2026-12
 
 An accidental `rm -rf` no longer takes the recording with it, and clifr prints as the tools of Debian 13 and RHEL 10 do.
