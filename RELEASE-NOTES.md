@@ -30,7 +30,7 @@ sudo dnf install ./clifrd-0.6.0-1.x86_64.rpm ./clifr-0.6.0-1.x86_64.rpm  # RHEL,
 - **Upgrade clifr wherever you read recordings**, not only on the recorded hosts. 0.6.0 records schema 21 (0.5.0: schema 20), and an older clifr refuses a newer recording ("recorded by a newer clifrd … update clifr"), a bundle or `--host` included.
 - **The existing recording stays readable.** It has no per-process traffic from before the upgrade: there `clifr nethogs` says so and stops.
 - **clifrd records each process's TCP traffic from the upgrade on**, without any change to `clifrd.yml`. `tcp_traffic: false` under `collectors:` (or `--tcp-traffic=false`) turns it off. It needs no new capability, no new eBPF hook and no change to the unit.
-- **Going back to 0.5.0**: if you added `tcp_traffic` to your `clifrd.yml`, delete the line first (0.5.0 refuses settings it does not know). Keep clifr 0.6.0 to read the recording: it reads both versions' data. clifrd 0.5.0 does not expire the two new tables' files, which stay until you delete them. <!-- TODO(release): run the way back with the packages -->
+- **Going back to 0.5.0**: first `sudo systemctl stop clifrd && sudo clifrd unprotect`, while 0.6.0 is still installed, then install clifrd 0.5.0. If you added `tcp_traffic` to your `clifrd.yml`, delete the line (0.5.0 refuses settings it does not know). Keep clifr 0.6.0 to read the recording: it reads both versions' data. clifrd 0.5.0 neither expires the two new tables (`d80f73ea` and `a4e82025` in `/var/lib/clifr`) nor can unprotect them: after the `unprotect` you can delete those two directories.
 - From 0.4.0 or older, read "Upgrading" of 0.5.0 below too: clifrd now protects its files against deletion.
 
 ### What's new
@@ -59,7 +59,19 @@ clifr --since 14:00 --until 15:00 "nethogs -t -v 2"           # nethogs's trace 
 
 ### Tested on
 
-<!-- TODO(release): the VM round (seven systems, packages of the release commit's code): kernels, checks passed, ground truth; the upgrade from 0.5.0 -->
+| Distribution | Kernel | How |
+|---|---|---|
+| Ubuntu 26.04 | 7.0 | the development desktop, bare metal: daily use, the benchmarks |
+| Ubuntu 24.04 | 6.8 | KVM virtual machine |
+| Ubuntu 22.04 | 5.15 | KVM virtual machine |
+| Debian 13 | 6.12 | KVM virtual machine |
+| Rocky Linux 8.10 | 4.18 (cgroup v1) | KVM virtual machine, SELinux enforcing |
+| AlmaLinux 9.9 | 5.14 | KVM virtual machine, SELinux enforcing |
+| AlmaLinux 10.3 | 6.12 | KVM virtual machine, SELinux enforcing |
+
+In each virtual machine, updated to its distribution's current packages, the packages (snapshots of the release commit's code, 2026-12-23) pass the installed-service checks, eBPF in all three program modes, the end-to-end test, the ground-truth test (43 of 43 checks), the network features (`--metrics`, `--serve`, TLS) and the sos plugin: 23 of 23 checks on Rocky 8, AlmaLinux 9 and 10 (with SELinux), 21 of 21 on Ubuntu and Debian.
+
+In each of them also, with the packages: the upgrade from the published 0.5.0 (its recording still reads, and the traffic recorded from then on shows in `clifr nethogs`), then the way back to clifrd 0.5.0 with clifr 0.6.0 reading both parts, and `clifr verify --integrity` over all of it.
 
 ### What it costs
 
