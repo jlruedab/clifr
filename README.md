@@ -44,7 +44,7 @@ It comes in two parts:
 
 It complements those tools: Prometheus tells you *when* something happened, clifr tells you *what* happened.
 
-**Status:** 0.5.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8 and Alma 9 and 10; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.5.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
+**Status:** 0.6.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8 and Alma 9 and 10; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.6.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
 
 ## What commands can I see with clifr?
 
