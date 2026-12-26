@@ -209,7 +209,7 @@ The details are in [Results](#results).
 ## About this project
 
 **Documentation:** [installation guide](install.md) (Debian/Ubuntu, RHEL/AlmaLinux/Rocky) ·
-[user guide](userguide.md) (usage, querying from an AI agent, 14 use cases, Prometheus, configuration, architecture; also as a web page: [jlruedab.github.io/clifr](https://jlruedab.github.io/clifr/)).
+[user guide](userguide.md) (usage, querying from an AI agent, 15 use cases, Prometheus, configuration, architecture; also as a web page: [jlruedab.github.io/clifr](https://jlruedab.github.io/clifr/)).
 This README is the project's technical record: build, design, tests, benchmark results and limitations.
 
 `clifrd` continuously records which processes existed, which TCP

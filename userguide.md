@@ -31,6 +31,7 @@ To install clifr, see the [installation guide](install.md).
    12. [High load average, but little CPU use and no disk wait](#use-case-12-high-load-average-but-little-cpu-use-and-no-disk-wait)
    13. [Did any of it go through the office VPN?](#use-case-13-did-any-of-it-go-through-the-office-vpn)
    14. [Filesystem Suddenly Becomes Read-Only](#use-case-14-filesystem-suddenly-becomes-read-only)
+   15. [Is malware running on this host?](#use-case-15-is-malware-running-on-this-host)
 5. [Active monitoring with Prometheus](#5-active-monitoring-with-prometheus): [clifrd as a metrics source](#clifrd-as-a-metrics-source-metrics)
 6. [Configuration](#6-configuration): [clifrd's file](#clifrd-the-configuration-file), [clifrd's options](#clifrd-command-line-options), [the systemd unit](#the-systemd-unit), [clifr's options](#clifr-command-line-options)
 7. [Architecture](#7-architecture): [local](#local), [centralized analysis](#centralized-analysis), [data and security](#data-and-security)
@@ -1748,6 +1749,108 @@ This example was reproduced in a VM (AlmaLinux 9, kernel 5.14) with clifrd runni
 - The read-only state itself. An ext4 error remount does not change the mount table (checked on kernels 5.14 and 6.8): the kernel log is the record.
 - Why the device failed. clifr has what the kernel logged (SCSI sense data, NVMe resets and multipath messages appear in `dmesg` on real hardware), but no SMART data: `smartctl` and the controller's or storage array's logs.
 - Failed I/O in `iostat`. Requests that end in an error are not in `/proc/diskstats`; a failing device shows as slow I/O before it fails and as no I/O after.
+
+### Use case 15. Is malware running on this host?
+
+**Question.** Nothing has crashed and no alert has fired, but you want to know whether something is running that should not be: a cryptominer, a backdoor, a program that hides its file.
+
+**Background.** clifr is not a malware scanner: it has no signatures and raises no alarms. It lets you hunt by *behaviour*, over the whole recording and not only this instant: programs that ran for milliseconds, connections already closed, and who started what. If you already have the time of an alert, start with [use case 2](#use-case-2-cybersecurity-check-for-suspicious-activity-an-hour-ago).
+
+The outputs of steps 1 and 3 are real, from harmless stand-ins: a copy of Python started from `/dev/shm` whose file was then deleted (`.kworkd`), another started from memory only (`memfd`), and a script connecting to the same address every 5 seconds.
+
+**Steps.**
+
+1. Programs started from places where programs do not belong, however short they ran:
+
+   ```console
+   $ clifr --since today "execsnoop -T -U -l '^/tmp/|^/var/tmp/|^/dev/shm/|^/proc/self/fd/|^/dev/fd/'"
+   TIME     UID   COMM             PID     PPID    RET ARGS
+   15:40:51 1000  .kworkd          59867   59832     0 /dev/shm/.kworkd -c import time;time.sleep(60)
+   15:40:51 1000  3                59868   59832     0 /proc/self/fd/3 -c import time;time.sleep(60)
+   ```
+
+   And programs running at a moment whose file was deleted, is in a temporary directory, or never was on disk:
+
+   ```console
+   $ clifr --at "15:41:37" lsof | grep -E ' txt .*(\(deleted\)|/tmp/|/dev/shm/|memfd:)'
+   .kworkd     59867 alice                 txt      REG            /dev/shm/.kworkd (deleted)
+   3           59868 alice                 txt      REG            /memfd:x (deleted)
+   ```
+
+   Not every line is malware: a package update leaves the old program `(deleted)` until it is restarted, and installers and build tools run programs from `/tmp`.
+
+2. Suspicious commands, and who started them. A shell or an interpreter under a web server or a database is a classic sign:
+
+   ```sh
+   clifr --since today "life --name 'curl|wget|ncat|socat|base64|bash -i|/dev/tcp'"
+   clifr --at "15:41" "ps auxf"
+   ```
+
+3. The network: ports that were not listening before, the peers contacted most, and the bytes each process sent (data leaving the host):
+
+   ```sh
+   clifr diff --at "14:10" --at "15:30" "ss -ltnp"
+   clifr --since today "tcpconnect -c"
+   clifr --since today "nethogs -t -v 2"
+   ```
+
+   Malware often calls its control server at regular intervals. This lists the programs that opened at least 10 connections to the same address and port at a steady pace (5 seconds apart or more):
+
+   ```console
+   $ clifr --json --since today --list "ss -tnp" | jq -rs '
+       map(select(.opened_ms>0 and .owners[0]!=null)) | group_by([.owners[0].comm,.peer,.rport])[]
+       | select(length>=10) | (map(.opened_ms)|sort) as $t
+       | [range(1;$t|length)|($t[.]-$t[.-1])/1000] as $g | ($g|add/length) as $m
+       | (($g|map((.-$m)*(.-$m))|add/length)|sqrt) as $sd | select($m>=5 and $sd<0.3*$m)
+       | "\(.[0].owners[0].comm) \(.[0].peer):\(.[0].rport) n=\(length) every \($m|round)s"'
+   python3 127.0.0.1:18099 n=12 every 5s
+   ```
+
+   Browsers, monitoring agents and update checkers do the same: judge by the program and the address. A connection that stays open, or a program that varies its interval widely, is not listed.
+
+4. Cryptominers: a steady high `%CPU` from a program you do not know. One line per command, with its peak:
+
+   ```sh
+   clifr --since today "ps aux"
+   ```
+
+5. Kernel modules and services: what was added since the host was known to be good. A module can be a rootkit, and a new service is how malware survives a reboot. For this, take a `sos report` while the host is healthy, and another one now:
+
+   ```sh
+   sudo sos report --batch
+   ```
+
+   Each report holds the output of `lsmod` (`sos_commands/kernel/lsmod`), details of each module (`sos_commands/kernel/modinfo_ALL_MODULES`) and the systemd units (`sos_commands/systemd/`). With the [clifr plugin](install.md#sos-report-plugin) it also holds the last 6 hours of the recording. The first report is a baseline that can be months old; clifr's recording goes back 72 hours by default. Keep it off the host, where an intruder cannot change it.
+
+   Compare the two with [sos-vault](https://sos-vault.com), a self-hosted sosreport analysis tool by the author of clifr:
+
+   1. Upload both reports.
+   2. In **View Fleet**, open the host: its reports are listed in date order. Open one with **Browse**.
+   3. Find `sos_commands/kernel/lsmod`, click its **Compare** icon and choose the other report. **File Compare** shows the two `lsmod` outputs side by side.
+   4. Do the same with `sos_commands/systemd/systemctl_list-unit-files`. **Compare** on the host's page compares the two whole reports instead, and lists every file that differs.
+
+   Look for module names in only one of the two. Differences in the `Size` and `Used by` columns, or in the order of the lines, are normal, and so are new modules after a kernel update or when a device was plugged in. Look up an unknown name in `modinfo_ALL_MODULES`: a module without a signature, or with a file outside `/lib/modules`, needs an explanation.
+
+   Without an earlier report, compare two moments of the recording, by module name:
+
+   ```sh
+   diff <(clifr --at "14:10" lsmod | awk '{print $1}' | sort) <(clifr --at "15:30" lsmod | awk '{print $1}' | sort)
+   ```
+
+**If you find something.** Save the evidence before you kill the process or reboot, and copy it off the host:
+
+```sh
+sudo clifrd bundle --last 6h -o evidence.tar
+```
+
+Then examine the program's file with a scanner (ClamAV, YARA rules). If the file was deleted but the process still runs, `sudo cp /proc/PID/exe FILE` recovers it.
+
+**What clifr cannot tell.**
+
+- Whether a program is malicious. File contents and hashes are not recorded; an empty result in every step is not proof of a clean host.
+- DNS queries, files read or written briefly, and UDP between two keyframes (5 minutes).
+- What a kernel rootkit hides. It can hide its processes from clifrd, and its module from `lsmod`, so from the sosreport too: if you suspect one, examine the disk from another system. Root can also stop clifrd or change its files; [sealing](#sealing-showing-that-a-recording-was-not-altered) shows changes to what was recorded before.
+- The last minutes: up to 5 are not on disk yet.
 
 ## 5. Active monitoring with Prometheus
 
