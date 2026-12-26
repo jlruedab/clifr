@@ -2242,7 +2242,7 @@ Environment: `CLIFR_DATA_DIR`, `CLIFR_TZ`, `CLIFR_STYLE`, `CLIFR_AT`, `CLIFR_SIN
 Everything happens on the recorded host. clifrd collects from the kernel and keeps the current state in memory: open processes, connections and files. It writes a row when something starts, ends or changes, not a full copy at every sample. clifr reads the files only when you ask.
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph kernel["Linux kernel"]
     ebpf["eBPF programs<br/>fork, exec, exit, OOM kill<br/>TCP state changes, owners"]
     nl["netlink<br/>sock_diag (socket dumps)<br/>rtnetlink (links, addresses, routes)<br/>uevents (block devices)"]
