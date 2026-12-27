@@ -2,6 +2,7 @@ package sockdiag
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -225,5 +226,51 @@ func TestDumpTraffic(t *testing.T) {
 	}
 	if client.Traffic.SegsOut == 0 || server.Traffic.SegsIn == 0 {
 		t.Errorf("no segments: client %+v server %+v", client.Traffic, server.Traffic)
+	}
+}
+
+// TestDumpDoneError: a dump the kernel cannot do (no CONFIG_INET_UDP_DIAG)
+// ends with the error in NLMSG_DONE, not with an empty list.
+func TestDumpDoneError(t *testing.T) {
+	for _, c := range []struct {
+		code int32
+		want error
+	}{{0, nil}, {-int32(unix.ENOENT), unix.ENOENT}} {
+		b := make([]byte, 20)
+		ne := binary.NativeEndian
+		ne.PutUint32(b[0:], 20)
+		ne.PutUint16(b[4:], unix.NLMSG_DONE)
+		ne.PutUint32(b[8:], 5)
+		ne.PutUint32(b[16:], uint32(c.code))
+		_, done, err := ParseMessages(b, 5, unix.IPPROTO_UDP, nil)
+		if !errors.Is(err, c.want) || done != (c.want == nil) {
+			t.Errorf("code %d: done %v, %v", c.code, done, err)
+		}
+	}
+}
+
+// TestDumpUDPFromProc: without inet_diag for UDP, Dump takes the UDP sockets
+// from /proc/net.
+func TestDumpUDPFromProc(t *testing.T) {
+	c, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	port := c.LocalAddr().(*net.UDPAddr).Port
+	noUDPDiag.Store(true)
+	defer noUDPDiag.Store(false)
+	socks, err := Dump()
+	if err != nil {
+		t.Skip(err)
+	}
+	n := 0
+	for _, s := range socks {
+		if s.Proto == "udp" && s.LPort == port {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the UDP socket is listed %d times", n)
 	}
 }

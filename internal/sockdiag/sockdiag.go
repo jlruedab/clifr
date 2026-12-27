@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -82,6 +83,14 @@ func StateName(state int) string {
 	return fmt.Sprintf("UNKNOWN-%d", state)
 }
 
+// noUDPDiag: the kernel is built without CONFIG_INET_UDP_DIAG (Raspberry Pi
+// OS). Remembered, as each request would make it look for the module again.
+var noUDPDiag atomic.Bool
+
+// UDPFromProc: Dump reads the UDP sockets from /proc/net/udp and udp6, the
+// kernel having no inet_diag for them.
+func UDPFromProc() bool { return noUDPDiag.Load() }
+
 // Dump returns all TCP and UDP sockets, IPv4 and IPv6.
 func Dump() ([]Socket, error) {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, unix.NETLINK_SOCK_DIAG)
@@ -96,16 +105,30 @@ func Dump() ([]Socket, error) {
 	var out []Socket
 	seq := uint32(0)
 	for _, proto := range []uint8{unix.IPPROTO_TCP, unix.IPPROTO_UDP} {
+		if proto == unix.IPPROTO_UDP && noUDPDiag.Load() {
+			break
+		}
 		for _, fam := range []uint8{unix.AF_INET, unix.AF_INET6} {
 			seq++
 			if err := unix.Sendto(fd, request(fam, proto, seq), 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
 				return nil, fmt.Errorf("netlink send: %w", err)
 			}
 			out, err = receive(fd, buf, seq, proto, out)
+			if proto == unix.IPPROTO_UDP && errors.Is(err, unix.ENOENT) {
+				noUDPDiag.Store(true)
+				break
+			}
 			if err != nil {
 				return nil, err
 			}
 		}
+	}
+	if noUDPDiag.Load() {
+		udp, err := ReadProcNetProtos("/proc", false, true)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, udp...)
 	}
 	return out, nil
 }
@@ -220,6 +243,13 @@ func ParseMessages(b []byte, seq uint32, proto uint8, out []Socket) ([]Socket, b
 		if ne.Uint32(b[8:]) == seq {
 			switch typ {
 			case unix.NLMSG_DONE:
+				// A dump that failed at once ends with the error here
+				// (ENOENT: the kernel has no inet_diag for the protocol).
+				if l >= 20 {
+					if code := int32(ne.Uint32(b[16:])); code < 0 {
+						return out, false, fmt.Errorf("netlink dump: %w", unix.Errno(-code))
+					}
+				}
 				return out, true, nil
 			case unix.NLMSG_ERROR:
 				code := int32(ne.Uint32(b[16:]))
