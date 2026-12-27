@@ -1,5 +1,17 @@
 # Release notes
 
+## Unreleased (after 0.6.0)
+
+On `master`, not yet in a package.
+
+**Fixed:**
+- **Failed commands with an empty argument lost the rest of their arguments**: `prog "one arg" "" three` was recorded as `prog "one arg"` (`clifr execsnoop -x`). Seen on the kernels of RHEL 8 and 9 and Ubuntu 22.04 and 24.04 (4.18, 5.14, 5.15, 6.8), not on 7.0. Commands that started were not affected. Existing recordings stay as they are: the missing arguments were never stored.
+- **clifrd said "proc connector" where the kernel sends no process events.** On a kernel with neither BTF nor the proc connector (Raspberry Pi OS), the log, `clifrd doctor` and `clifr info` named it as the source although no event ever came. They now say that there are none: processes that start and end between two samples are missed.
+- **UDP sockets were missing, without a warning, where the kernel cannot list them over netlink** (built without `CONFIG_INET_UDP_DIAG`, as Raspberry Pi OS). clifrd now reads them from `/proc/net/udp` and `udp6`.
+- Without BTF, `clifrd doctor` and the log give the reason once, not once per variant of the eBPF programs.
+
+**arm64, from source** (there are no arm64 packages): on Ubuntu 22.04 and 24.04 (GitHub's runners, kernels 6.8 and 7.0) the unit tests, the eBPF self-test in all three modes and the end-to-end test pass. Raspberry Pi OS (Trixie, kernel 6.18, tested in QEMU, without systemd) is recorded by sampling only: short-lived processes and connections, those between two samples, are lost.
+
 ## clifr 0.6.0 (pre-release), 2026-12
 
 `clifr nethogs`: which process used the network, how much and on which device, at a past moment or over a period.
