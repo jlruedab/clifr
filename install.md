@@ -19,19 +19,20 @@ Once it is installed, continue with the [user guide](userguide.md).
 2. [Getting the packages](#2-getting-the-packages)
 3. [Debian and Ubuntu](#3-debian-and-ubuntu)
 4. [RHEL, AlmaLinux and Rocky Linux](#4-rhel-almalinux-and-rocky-linux)
-5. [Installing without packages](#5-installing-without-packages)
-6. [After installing](#6-after-installing)
-7. [Upgrading](#7-upgrading)
-8. [Uninstalling](#8-uninstalling)
-9. [Troubleshooting](#9-troubleshooting)
+5. [openSUSE Leap 16](#5-opensuse-leap-16)
+6. [Installing without packages](#6-installing-without-packages)
+7. [After installing](#7-after-installing)
+8. [Upgrading](#8-upgrading)
+9. [Uninstalling](#9-uninstalling)
+10. [Troubleshooting](#10-troubleshooting)
 
 ## 1. Requirements
 
 | | Requirement |
 |---|---|
-| Architecture | x86_64 (the packages). arm64 builds from source but has never been run. |
-| Kernel | Linux with BTF type information, i.e. the file `/sys/kernel/btf/vmlinux` exists. That is the case on RHEL 8.2 and later, RHEL 9, Ubuntu 22.04 and later, and current Debian. |
-| Distributions tested | Ubuntu 26.04 (kernel 7.0, bare metal, weeks of use), and in VMs on 2026-10-20: Rocky Linux 8.10 (kernel 4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, SELinux enforcing), Ubuntu 22.04.5 (5.15). |
+| Architecture | x86_64 (the packages). arm64 has no packages; built from source it passes the unit tests, the eBPF self-test and the end-to-end test on Ubuntu 22.04 and 24.04. |
+| Kernel | Linux with BTF type information, i.e. the file `/sys/kernel/btf/vmlinux` exists. That is the case on RHEL 8.2 and later, RHEL 9, Ubuntu 22.04 and later, current Debian, and openSUSE Leap 16. |
+| Distributions tested | Ubuntu 26.04 (kernel 7.0, bare metal, weeks of use), and in VMs on 2026-10-20: Rocky Linux 8.10 (kernel 4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, SELinux enforcing), Ubuntu 22.04.5 (5.15); later also AlmaLinux 10, Debian 13, Ubuntu 24.04 and openSUSE Leap 16.0 (6.12, SELinux enforcing, 2026-12-27). |
 | systemd | Required by the packages (the recorder runs as a service). |
 | glibc | 2.28 or later for `clifr` (RHEL 8 has 2.28). `clifrd` is a static binary with no library dependency. |
 | Disk | By default clifrd keeps 72 hours and never more than 2 GB in `/var/lib/clifr`. A typical desktop or quiet server uses 15–25 MB per day; a server with hundreds of new connections per second about 180 MB per hour, so it reaches the 2 GB cap in about 11 hours. Both limits can be changed (see [Configuration](userguide.md#6-configuration)). |
@@ -59,7 +60,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS   # must say "Good signature"
 sha256sum -c --ignore-missing SHA256SUMS # each downloaded package: OK
 ```
 
-`gpg --verify` must report the key `2AD06804EA2D2396197179AC6336C307D7212C5F`; compare it with the fingerprint in `KEYS` and in the release notes. A warning that the key "is not certified with a trusted signature" only means you have not signed it yourself; "BAD signature", or a `sha256sum` line that does not say `OK`, means the files were changed: do not install them. There is no apt or dnf repository yet: upgrades are downloaded and installed the same way.
+`gpg --verify` must report the key `2AD06804EA2D2396197179AC6336C307D7212C5F`; compare it with the fingerprint in `KEYS` and in the release notes. A warning that the key "is not certified with a trusted signature" only means you have not signed it yourself; "BAD signature", or a `sha256sum` line that does not say `OK`, means the files were changed: do not install them. There is no apt, dnf or zypper repository yet: upgrades are downloaded and installed the same way.
 
 ### From the source
 
@@ -119,7 +120,7 @@ sudoedit /etc/clifr/clifrd.yml
 sudo systemctl start clifrd
 ```
 
-If you use `sos report` (`sosreport` package), the clifr plugin is found automatically; see [section 6](#sos-report-plugin).
+If you use `sos report` (`sosreport` package), the clifr plugin is found automatically; see [section 7](#sos-report-plugin).
 
 Now [check the installation](#check-the-installation).
 
@@ -166,7 +167,31 @@ Notes for these distributions:
 
 Now [check the installation](#check-the-installation).
 
-## 5. Installing without packages
+## 5. openSUSE Leap 16
+
+Install the same `.rpm` packages with zypper. They are not signed themselves (the release's `SHA256SUMS` is), so zypper refuses them without `--allow-unsigned-rpm`: [check the download](#from-a-release) first.
+
+```sh
+sudo zypper install --allow-unsigned-rpm ./clifrd-*.x86_64.rpm ./clifr-*.x86_64.rpm
+```
+
+The service is not started automatically. Enable and start it:
+
+```sh
+sudo systemctl enable --now clifrd
+```
+
+Notes for openSUSE:
+
+- **SELinux** is enforcing on Leap 16. There were no denials for clifrd in the tested VM; check on your host as in [section 4](#4-rhel-almalinux-and-rocky-linux).
+- **`clifrd --test-ebpf` of 0.6.0** reports one false failure there, "oom kill: victim and its RSS": the test's limit was too low, the recorded value is right. Fixed after 0.6.0.
+- **Output.** After 0.6.0, clifr prints `df`, `who`, `last` and `uptime` as Leap 16's own tools do; 0.6.0 prints them in its default style.
+- **sos report.** openSUSE has no `sos` package (it has `supportutils`, for which clifr has no plugin). To hand a recording to someone else, use `sudo clifrd bundle -o FILE.tar`.
+- Leap 15, Tumbleweed and SUSE Linux Enterprise have not been tested. `sudo clifrd doctor` shows what clifrd can record there.
+
+Now [check the installation](#check-the-installation).
+
+## 6. Installing without packages
 
 On another architecture, or to try clifr without packages, build the binaries and install them by hand. You need Go 1.26 or later (the source pins its exact toolchain, which `go` downloads by itself) and, for `clifr`, a C++ compiler (`g++`):
 
@@ -198,7 +223,7 @@ sudo ./clifr --data-dir "$D" --at "-90s" "ps aux"
 
 Running as root, clifrd refuses a data directory that belongs to another user or that others can write (a fixed name in `/tmp` someone else created first, say): that user could redirect what it writes and deletes there.
 
-## 6. After installing
+## 7. After installing
 
 ### Check the installation
 
@@ -301,19 +326,19 @@ sudo systemctl restart clifrd
 
 A restart starts a new *run*. Nothing is lost except what was not flushed yet; clifrd writes its buffers on a clean stop.
 
-## 7. Upgrading
+## 8. Upgrading
 
-Install the newer packages the same way (`apt install ./...deb` or `dnf upgrade ./...rpm`). The service is restarted by the package. Recordings made by older versions stay readable by the newer `clifr`; a recording made by a *newer* clifrd than the `clifr` reading it is refused with a message to upgrade clifr. `/etc/clifr/clifrd.yml` is kept if you changed it (on Debian, dpkg asks when the packaged default changed too; on RPM, the new default is saved as `clifrd.yml.rpmnew`).
+Install the newer packages the same way (`apt install ./...deb`, `dnf upgrade ./...rpm`, or `zypper install --allow-unsigned-rpm ./...rpm`). The service is restarted by the package. Recordings made by older versions stay readable by the newer `clifr`; a recording made by a *newer* clifrd than the `clifr` reading it is refused with a message to upgrade clifr. `/etc/clifr/clifrd.yml` is kept if you changed it (on Debian, dpkg asks when the packaged default changed too; on RPM, the new default is saved as `clifrd.yml.rpmnew`).
 
 **From 0.4.0 or older to 0.5.0:** clifrd now makes its finished files immutable, so an accidental `rm -rf` leaves the recording ([user guide](userguide.md#protecting-the-recording-from-an-accidental-rm)). This is on without any change to `clifrd.yml`; `protect_files: false` turns it off. To delete files in `/var/lib/clifr` yourself, or to go back to an older version, stop clifrd and run `sudo clifrd unprotect` first.
 
-## 8. Uninstalling
+## 9. Uninstalling
 
 | Command | Service | `/etc/clifr` | Recording in `/var/lib/clifr` |
 |---|---|---|---|
 | `sudo apt remove clifrd clifr` | stopped and disabled | kept | kept |
 | `sudo apt purge clifrd clifr` | stopped and disabled | deleted | **deleted** |
-| `sudo dnf remove clifrd clifr` | stopped and disabled | kept if changed (`.rpmsave`) | kept; delete by hand: `sudo rm -rf /var/lib/clifr` |
+| `sudo dnf remove clifrd clifr`, `sudo zypper remove clifrd clifr` | stopped and disabled | kept if changed (`.rpmsave`) | kept; delete by hand: `sudo rm -rf /var/lib/clifr` |
 
 To keep a recording before purging, bundle it first:
 
@@ -323,7 +348,7 @@ sudo clifrd bundle -o /root/clifr-final.tar
 
 The `clifr` group is left in place (systemd-sysusers groups are not removed on uninstall); remove it with `sudo groupdel clifr` if you want.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|

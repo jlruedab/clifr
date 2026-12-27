@@ -352,7 +352,7 @@ and has not been tested:
    [Build](#build) and the [installation guide](install.md)), under the
    AGPL-3.0 ([License](#license)). They are published as GitHub releases
    with signed checksums ([release notes](RELEASE-NOTES.md)); there is no
-   apt or dnf repository yet, so updates are installed by hand.
+   apt, dnf or zypper repository yet, so updates are installed by hand.
 
 Not tested yet: a recording on a production server checked with
 `clifr verify`. Reports from anyone running it are welcome (open an issue).
@@ -383,7 +383,8 @@ Ubuntu 22.04 and 24.04 and Rocky Linux 8 and 9 containers and checks them
 (versions, files, the clifr group, the sos plugin, `clifrd doctor` on this
 kernel, a query of BUNDLE, removal); the service itself is not run there.
 The .deb enables and starts clifrd on install (Debian's convention), the
-.rpm does not (presets: `systemctl enable --now clifrd`); purging the .deb
+.rpm does not (presets: `systemctl enable --now clifrd`; on openSUSE install it
+with `zypper install --allow-unsigned-rpm`); purging the .deb
 deletes the recording. Licenses: `AGPL-3.0-only` (clifrd also `GPL-2.0-only OR
 BSD-2-Clause` for its eBPF programs, whose sources it ships); each package has
 `LICENSE`, `LICENSING.md` and `THIRD_PARTY_NOTICES` (from what the binary links:
@@ -392,12 +393,13 @@ BSD-2-Clause` for its eBPF programs, whose sources it ships); each package has
 
 Tested kernels (packages in KVM guests, 2026-10-20, `packaging/vm.sh`):
 Rocky Linux 8.10 (4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, enforcing),
-Ubuntu 22.04.5 (5.15), and the development machine's 7.0: `--test-ebpf` 21/21 in all
+Ubuntu 22.04.5 (5.15), and the development machine's 7.0 (openSUSE Leap 16.0,
+6.12, on 2026-12-27: see [Status](#status)): `--test-ebpf` 21/21 in all
 three attach modes, e2e and the small ground truth pass (43/43), the service records
 with no SELinux denials (clifrd runs unconfined: no policy module is needed).
 
 Kernel: Linux with BTF at `/sys/kernel/btf/vmlinux` (RHEL 8.2+/9, Ubuntu
-22.04+). The eBPF objects are committed and load unchanged on any such kernel
+22.04+, openSUSE Leap 16). The eBPF objects are committed and load unchanged on any such kernel
 (CO-RE); clang is needed only after editing a `.bpf.c` file
 (`go generate ./internal/bpfproc ./internal/bpftcp`; apt packages clang-18,
 llvm-18, libbpf-dev).
