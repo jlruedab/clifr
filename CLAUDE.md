@@ -742,7 +742,10 @@ wait for the user's go-ahead.
   too, with `DFListAll` and `AtopCutNames`; debian-13 also `WhoGNULogind`, rhel-10 util-linux 2.40's `Lsipc` and htop 3.3;
   "opensuse-leap-16" (2026-12-27, a VM; `VM_BOOT=uefi`): `DFListAll`, `WhoGNULogind`, `AtopCutNames`, `UptimeGNU` (GNU coreutils'
   uptime: `PrintUptimeGNU`, users as who lists them: `UptimeUsersAt`) and `Wtmpdb` (`last` is wtmpdb's, `wtmpdbLine`, written
-  from its output only; it looks at no process and lists no session without a terminal). Per-run values (hostname, uname,
+  from its output only; it looks at no process and lists no session without a terminal);
+  "opensuse-tumbleweed" (snapshot 20261225, the same day): Leap 16's and `UptimeGNU912`, `WNoTTY`, `WIdleWrites` (procps 4.0.7:
+  the later of atime and mtime; ctime stands for the mtime), `PSInitTree`, `NetTools314`, `LsofUDPState`; atop 2.13's columns, lscpu's
+  "Microcode version" and lsmem's "Memmap on memory parameter" (not recorded) are not followed. Per-run values (hostname, uname,
   boots for `last`) are read from the meta files by `query.MetaAt` / `query.Boots`, not the
   latest-wins table. `sys_samples` also holds /proc/net/sockstat and sockstat6 (schema 3; NULL
   before) for `ss -s`. `processes.argv0_len`: length of argv[0] in `cmdline` (0/NULL unknown; netstat names).

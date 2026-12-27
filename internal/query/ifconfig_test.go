@@ -44,7 +44,7 @@ func TestNetstatIfaceLongLayout(t *testing.T) {
 	}
 	gre.TxBytes = 168
 	var b strings.Builder
-	PrintNetstatIfaceLong(&b, lines, UnitsIEC)
+	PrintNetstatIfaceLong(&b, lines, UnitsIEC, false)
 	want := `Kernel Interface table
 dummy2: flags=195<UP,BROADCAST,RUNNING,NOARP>  mtu 1500
         inet 10.97.0.1  netmask 255.255.255.0  broadcast 0.0.0.0

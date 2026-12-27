@@ -34,7 +34,9 @@ type IfaceLine struct {
 	FlagStr string `json:"flg"`
 	// With -e (IfaceExtend): ifconfig's lines.
 	*IfaceExt
-	link store.LinkRow // the interface's (an alias label's: its parent's)
+	// addRxErr: what net-tools after 2.10 adds to RX-ERR (the frame errors).
+	addRxErr int64
+	link     store.LinkRow // the interface's (an alias label's: its parent's)
 }
 
 // Interface flags (linux/if.h), as SIOCGIFFLAGS returns them (16 bits);
@@ -99,9 +101,23 @@ func NetstatIface(db *store.DB, t int64, all bool) ([]IfaceLine, int64, error) {
 	slices.SortStableFunc(out, func(a, b IfaceLine) int { return nstrcmp(a.Name, b.Name) })
 	out = slices.CompactFunc(out, func(a, b IfaceLine) bool { return nstrcmp(a.Name, b.Name) == 0 })
 	kept := out[:0]
+	v314 := StyleAt(db, t).NetTools314
 	for _, l := range out {
 		if all || l.Flags&iffUp != 0 {
 			l.FlagStr = ifaceFlags(l.Flags)
+			if v314 {
+				if s := l.link.Stats; l.Stats { // /proc/net/dev's frame column
+					l.addRxErr = s[stRxLength] + s[stRxOver] + s[stRxCRC] + s[stRxFrame]
+				}
+				if l.Flags&iffPtP != 0 { // "p", no longer "P" as promiscuous
+					l.FlagStr = ifaceFlags(l.Flags &^ iffPtP)
+					i := strings.IndexAny(l.FlagStr+"s", "smRU")
+					if l.Flags == iffPtP {
+						l.FlagStr, i = "", 0
+					}
+					l.FlagStr = l.FlagStr[:i] + "p" + l.FlagStr[i:]
+				}
+			}
 			kept = append(kept, l)
 		}
 	}
@@ -214,7 +230,7 @@ func PrintNetstatIface(w io.Writer, lines []IfaceLine, old bool) {
 		fmt.Fprintf(&b, name, l.Name)
 		fmt.Fprintf(&b, "%5d ", l.MTU)
 		if l.Stats {
-			fmt.Fprintf(&b, "%8d %6d %6d %-6d ", l.RxOK, l.RxErr, l.RxDrp, l.RxOvr)
+			fmt.Fprintf(&b, "%8d %6d %6d %-6d ", l.RxOK, l.RxErr+l.addRxErr, l.RxDrp, l.RxOvr)
 			fmt.Fprintf(&b, "%8d %6d %6d %6d ", l.TxOK, l.TxErr, l.TxDrp, l.TxOvr)
 		} else {
 			fmt.Fprintf(&b, "%-56s", "     - no statistics available -")

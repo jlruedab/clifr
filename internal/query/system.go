@@ -237,11 +237,15 @@ func PrintUptime(w io.Writer, rows []UptimeRow) {
 
 // PrintUptimeGNU formats rows as GNU coreutils' uptime does (openSUSE; checked
 // with 9.6): " 10:18:58  up   0:23,  1 user,  load average: 0.00, 0.00, 0.00".
-func PrintUptimeGNU(w io.Writer, rows []UptimeRow) {
+// v912: 9.12's " up  0:23" (one space less).
+func PrintUptimeGNU(w io.Writer, rows []UptimeRow, v912 bool) {
 	for _, r := range rows {
 		min := r.UptimeS / 60
 		days, hours, min := min/1440, min/60%24, min%60
 		up := " "
+		if v912 {
+			up = ""
+		}
 		switch {
 		case days == 1:
 			up = "1 day "
@@ -261,8 +265,8 @@ func PrintUptimeGNU(w io.Writer, rows []UptimeRow) {
 
 // PrintUptimeAt prints rows as the uptime of the host recorded at t does.
 func PrintUptimeAt(w io.Writer, db *store.DB, t int64, rows []UptimeRow) {
-	if StyleAt(db, t).UptimeGNU {
-		PrintUptimeGNU(w, rows)
+	if st := StyleAt(db, t); st.UptimeGNU {
+		PrintUptimeGNU(w, rows, st.UptimeGNU912)
 		return
 	}
 	PrintUptime(w, rows)

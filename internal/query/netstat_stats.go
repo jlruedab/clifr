@@ -3,6 +3,8 @@ package query
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -277,6 +279,25 @@ var (
 	stat6Sections = map[string]statSection{"Ip6": {ip6Stats, "raw"}, "Icmp6": {icmp6Stats, "raw"}, "Udp6": {udp6Stats, "udp"}, "Tcp6": {tcpStats, "tcp"}}
 )
 
+// sections314 are the sections of net-tools after 2.10 (statistics.c at commit
+// 4f5bfb2): Ip's table sorted, so that the search finds Forwarding (a setting,
+// not printed), and Udp's checksum and Udp6's buffer and checksum counters.
+func sections314() (v4, v6 map[string]statSection) {
+	v4, v6 = maps.Clone(statSections), maps.Clone(stat6Sections)
+	sorted := func(t []statEntry, more ...statEntry) []statEntry {
+		t = append(slices.Clone(t), more...)
+		slices.SortFunc(t, func(a, b statEntry) int { return strings.Compare(a.name, b.name) })
+		return t
+	}
+	const sum = "%d packets with invalid checksum"
+	v4["Ip"] = statSection{sorted(ipStats), "raw"}
+	v4["Udp"] = statSection{sorted(udpStats, statEntry{"InCsumErrors", sum, statNumber, false}), "udp"}
+	v6["Udp6"] = statSection{sorted(udp6Stats, statEntry{"Udp6InCsumErrors", sum, statNumber, false},
+		statEntry{"Udp6RcvbufErrors", "%d receive buffer errors", statNumber, false},
+		statEntry{"Udp6SndbufErrors", "%d send buffer errors", statNumber, false}), "udp"}
+	return v4, v6
+}
+
 // statFind is C's bsearch over the table as written (strcmp order).
 func statFind(table []statEntry, name string) (statEntry, bool) {
 	lo, hi := 0, len(table)
@@ -349,6 +370,10 @@ func NetstatStats(db *store.DB, t int64, o NetstatStatsOptions) (string, int64, 
 	shown := func(filter string) bool {
 		return all6 || filter == "raw" && o.Raw || filter == "tcp" && o.TCP || filter == "udp" && o.UDP
 	}
+	sections, sections6 := statSections, stat6Sections
+	if StyleAt(db, t).NetTools314 {
+		sections, sections6 = sections314()
+	}
 	var sb strings.Builder
 	p := statPrinter{w: &sb, shown: shown}
 	if o.V6 {
@@ -361,14 +386,14 @@ func NetstatStats(db *store.DB, t int64, o NetstatStatsOptions) (string, int64, 
 				} else {
 					title = c.field
 				}
-				p.section(stat6Sections, title)
+				p.section(sections6, title)
 			}
 			p.value(c.field, c.value)
 		}
 		for _, c := range snmp {
 			if c.section == "Tcp" {
 				if p.cur != "Tcp" {
-					p.section(statSections, "Tcp")
+					p.section(sections, "Tcp")
 				}
 				p.value(c.field, c.value)
 			}
@@ -377,7 +402,7 @@ func NetstatStats(db *store.DB, t int64, o NetstatStatsOptions) (string, int64, 
 	}
 	for _, c := range snmp {
 		if c.section != p.cur {
-			p.section(statSections, c.section)
+			p.section(sections, c.section)
 		}
 		p.value(c.field, c.value)
 	}

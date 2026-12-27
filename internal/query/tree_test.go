@@ -53,7 +53,7 @@ func TestPstree(t *testing.T) {
 
 func TestPSForest(t *testing.T) {
 	var got []string
-	for _, r := range PSForest(treeRows()) {
+	for _, r := range PSForest(treeRows(), false) {
 		got = append(got, r.forest+r.Command)
 	}
 	want := []string{"kthreadd", ` \_ kworker/0:0`, ` \_ rcu_gp`, "systemd",
@@ -62,5 +62,16 @@ func TestPSForest(t *testing.T) {
 		"NetworkManager", "ModemManager", "postgres", ` \_ postgres`, ` \_ postgres`}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	got = nil
+	for _, r := range PSForest(treeRows(), true) {
+		got = append(got, r.forest+r.Command)
+	}
+	want = []string{"kthreadd", ` \_ kworker/0:0`, ` \_ rcu_gp`, "systemd",
+		` \_ sshd`, ` |   \_ sshd`, ` |   |   \_ bash`, ` |   |       \_ vim`, ` |   \_ sshd`,
+		` \_ avahi-daemon`, ` |   \_ avahi-daemon`, ` \_ chronyd-starter`, ` |   \_ chronyd`, ` |       \_ chronyd`,
+		` \_ NetworkManager`, ` \_ ModemManager`, ` \_ postgres`, `     \_ postgres`, `     \_ postgres`}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("init's tree: got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

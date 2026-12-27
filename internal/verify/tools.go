@@ -1004,7 +1004,9 @@ func compareTree(db *store.DB, snap snapshot) (Result, error) {
 		}
 	} else {
 		real = parseForest(snap.output)
-		rec = parseForest(render(func(sb *strings.Builder) { query.PrintPS(sb, query.PSForest(rows)) }))
+		rec = parseForest(render(func(sb *strings.Builder) {
+			query.PrintPS(sb, query.PSForest(rows, query.StyleAt(db, snap.ts).PSInitTree))
+		}))
 	}
 	for pid := range snap.ignore {
 		if _, ok := real[pid]; ok {
@@ -1439,7 +1441,7 @@ func compareNetstatIface(db *store.DB, snap snapshot) (Result, error) {
 	}
 	rec, recRank := parseIfaces(render(func(sb *strings.Builder) {
 		if long {
-			query.PrintNetstatIfaceLong(sb, lines, st.Ifconfig)
+			query.PrintNetstatIfaceLong(sb, lines, st.Ifconfig, st.NetTools314)
 		} else {
 			query.PrintNetstatIface(sb, lines, st.NetstatIfaceOld)
 		}

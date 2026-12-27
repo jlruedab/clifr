@@ -10,9 +10,11 @@ On `master`, not yet in a package.
 - **UDP sockets were missing, without a warning, where the kernel cannot list them over netlink** (built without `CONFIG_INET_UDP_DIAG`, as Raspberry Pi OS). clifrd now reads them from `/proc/net/udp` and `udp6`.
 - Without BTF, `clifrd doctor` and the log give the reason once, not once per variant of the eBPF programs.
 
-- `clifrd --test-ebpf` reported a false failure ("oom kill: victim and its RSS") on openSUSE Leap 16: its limit left out the pages of the clifrd binary itself. The recorded value was right.
+- `clifrd --test-ebpf` reported a false failure ("oom kill: victim and its RSS") on openSUSE Leap 16 and Tumbleweed: its limit left out the pages of the clifrd binary itself. The recorded value was right.
 
 **openSUSE Leap 16**: the 0.6.0 packages install with `zypper install --allow-unsigned-rpm` and record at the full level (tested in a VM, SELinux enforcing). clifr now prints as its tools do (`--style opensuse-leap-16`, chosen by itself for a recording made there): `df` with devtmpfs, GNU coreutils' `who` and `uptime`, and `wtmpdb`'s `last`.
+
+**openSUSE Tumbleweed** (snapshot 20261225, kernel 7.3): tested the same way. The style `opensuse-tumbleweed` also follows its newer `w`, `ps auxf`, `netstat -s`, `-i` and `-ie`, and `lsof`. Not followed: the columns of `atop` 2.13 and the new lines of `lscpu` and `lsmem`.
 
 **arm64, from source** (there are no arm64 packages): on Ubuntu 22.04 and 24.04 (GitHub's runners, kernels 6.8 and 7.0) the unit tests, the eBPF self-test in all three modes and the end-to-end test pass. Raspberry Pi OS (Trixie, kernel 6.18, tested in QEMU, without systemd) is recorded by sampling only: short-lived processes and connections, those between two samples, are lost.
 

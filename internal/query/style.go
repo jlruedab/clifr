@@ -136,6 +136,24 @@ type ToolStyle struct {
 	// UptimeGNU: uptime is GNU coreutils' (openSUSE), not procps's: another
 	// layout, and the users counted as who lists them.
 	UptimeGNU bool
+	// UptimeGNU912: coreutils 9.12's (Tumbleweed): one space after "up", not
+	// two, in the first day.
+	UptimeGNU912 bool
+	// WNoTTY: openSUSE Tumbleweed's w (procps 4.0.7) leaves the TTY column
+	// blank, whatever the session's terminal (IDLE, WHAT are the terminal's).
+	WNoTTY bool
+	// WIdleWrites: procps 4.0.7's w: IDLE since the terminal's last read or
+	// write, whichever is later (older versions: the last read).
+	WIdleWrites bool
+	// PSInitTree: procps 4.0.7's ps f draws init's children as a tree below
+	// it (older versions do not indent them).
+	PSInitTree bool
+	// NetTools314: net-tools after 2.10 (Tumbleweed's 3.14~alpha): netstat -s
+	// knows more counters, netstat -ie's spacing.
+	NetTools314 bool
+	// LsofUDPState: lsof 4.99.7: a connected UDP socket's NAME ends in
+	// "(ESTABLISHED)".
+	LsofUDPState bool
 	// Wtmpdb: last is wtmpdb's (openSUSE Leap 16), not util-linux's.
 	Wtmpdb bool
 	// Procps3: procps-ng 3.3's w and uptime, which read utmp (procps 4 reads
@@ -194,6 +212,11 @@ var Styles = map[string]ToolStyle{
 	// patches (uname -p prints the machine, uptime is its own) and wtmpdb's last.
 	"opensuse-leap-16": {Name: "opensuse-leap-16", Nethogs: "0.8.8", IPRoute: "6.12", DmesgCaller: true, DFListAll: true, AtopCutNames: true, WhoGNULogind: true,
 		UptimeGNU: true, Wtmpdb: true},
+	// openSUSE Tumbleweed, snapshot 20261225 (2026-12-27, as above): newer tools
+	// than "current"'s; it moves on, so a later snapshot may differ. Not
+	// followed: atop 2.13's columns, lscpu's and lsmem's new lines (util-linux 2.42).
+	"opensuse-tumbleweed": {Name: "opensuse-tumbleweed", Nethogs: "0.9.0", DmesgCaller: true, DFListAll: true, WhoGNULogind: true,
+		UptimeGNU: true, UptimeGNU912: true, Wtmpdb: true, WNoTTY: true, WIdleWrites: true, PSInitTree: true, NetTools314: true, LsofUDPState: true},
 }
 
 // StyleOverride, if set (clifr --style), is used instead of the recorded
@@ -214,6 +237,8 @@ func StyleName(id, version, like string) string {
 		name = id + "-" + version
 	case id == "opensuse-leap":
 		name = id + "-" + major
+	case id == "opensuse-tumbleweed": // its version is the snapshot's date
+		name = id
 	}
 	if _, ok := Styles[name]; ok {
 		return name

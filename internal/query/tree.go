@@ -33,13 +33,16 @@ func children(rows []PSRow) (kids map[int][]int, roots []int) {
 // prefix: init's children are not indented (the kernel reparents orphans to
 // it), so the top level is pid 1, its children and the kernel threads' tree,
 // kthreadd first; below them " \_ " marks a child, " |  " a level that has
-// more siblings below.
-func PSForest(rows []PSRow) []PSRow {
+// more siblings below. initTree (procps 4.0.7, ToolStyle.PSInitTree): init's
+// children are indented below it as any other's.
+func PSForest(rows []PSRow, initTree bool) []PSRow {
 	kids, roots := children(rows)
-	for _, i := range kids[pidIndex(rows, 1)] {
-		roots = append(roots, i)
+	if !initTree {
+		for _, i := range kids[pidIndex(rows, 1)] {
+			roots = append(roots, i)
+		}
+		delete(kids, pidIndex(rows, 1))
 	}
-	delete(kids, pidIndex(rows, 1))
 	slices.SortFunc(roots, func(a, b int) int {
 		ka, kb := rows[a].PID, rows[b].PID
 		if ka == 2 && rows[a].PPID == 0 { // kthreadd's tree first, as procps prints it

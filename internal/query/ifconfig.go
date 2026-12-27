@@ -401,7 +401,12 @@ func ifaceLongFlags(f int64) string {
 }
 
 // PrintNetstatIfaceLong prints netstat -ie (iface_info, ife_print_long).
-func PrintNetstatIfaceLong(w io.Writer, lines []IfaceLine, units string) {
+// v314: net-tools after 2.10 (ToolStyle.NetTools314).
+func PrintNetstatIfaceLong(w io.Writer, lines []IfaceLine, units string, v314 bool) {
+	rxComp, txOvr := "RX compressed:", " "
+	if v314 {
+		rxComp, txOvr = "RX compressed ", "  "
+	}
 	io.WriteString(w, "Kernel Interface table\n")
 	var b strings.Builder
 	for _, l := range lines {
@@ -455,15 +460,15 @@ func PrintNetstatIfaceLong(w io.Writer, lines []IfaceLine, units string) {
 			compress := e.hw == hwTypes[arphrdCSlip] || e.hw == hwTypes[arphrdCSlip6]
 			fmt.Fprintf(&b, "        RX packets %d  bytes %d (%s)\n", l.RxOK, e.RxBytes, shortBytes(e.RxBytes, units))
 			if compress {
-				fmt.Fprintf(&b, "        RX compressed:%d\n", e.RxComp)
+				fmt.Fprintf(&b, "        %s%d\n", rxComp, e.RxComp)
 			}
 			fmt.Fprintf(&b, "        RX errors %d  dropped %d  overruns %d  frame %d\n", l.RxErr, l.RxDrp, l.RxOvr, e.RxFrame)
 			fmt.Fprintf(&b, "        TX packets %d  bytes %d (%s)\n", l.TxOK, e.TxBytes, shortBytes(e.TxBytes, units))
 			if compress {
 				fmt.Fprintf(&b, "        TX compressed %d\n", e.TxComp)
 			}
-			fmt.Fprintf(&b, "        TX errors %d  dropped %d overruns %d  carrier %d  collisions %d\n",
-				l.TxErr, l.TxDrp, l.TxOvr, e.TxCarrier, e.Collisions)
+			fmt.Fprintf(&b, "        TX errors %d  dropped %d%soverruns %d  carrier %d  collisions %d\n",
+				l.TxErr, l.TxDrp, txOvr, l.TxOvr, e.TxCarrier, e.Collisions)
 		}
 		if e.MapIRQ != 0 || e.MapMem != 0 || e.MapDMA != 0 || e.MapBase >= 0x100 {
 			b.WriteString("        device ")

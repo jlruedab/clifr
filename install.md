@@ -19,7 +19,7 @@ Once it is installed, continue with the [user guide](userguide.md).
 2. [Getting the packages](#2-getting-the-packages)
 3. [Debian and Ubuntu](#3-debian-and-ubuntu)
 4. [RHEL, AlmaLinux and Rocky Linux](#4-rhel-almalinux-and-rocky-linux)
-5. [openSUSE Leap 16](#5-opensuse-leap-16)
+5. [openSUSE](#5-opensuse)
 6. [Installing without packages](#6-installing-without-packages)
 7. [After installing](#7-after-installing)
 8. [Upgrading](#8-upgrading)
@@ -31,8 +31,8 @@ Once it is installed, continue with the [user guide](userguide.md).
 | | Requirement |
 |---|---|
 | Architecture | x86_64 (the packages). arm64 has no packages; built from source it passes the unit tests, the eBPF self-test and the end-to-end test on Ubuntu 22.04 and 24.04. |
-| Kernel | Linux with BTF type information, i.e. the file `/sys/kernel/btf/vmlinux` exists. That is the case on RHEL 8.2 and later, RHEL 9, Ubuntu 22.04 and later, current Debian, and openSUSE Leap 16. |
-| Distributions tested | Ubuntu 26.04 (kernel 7.0, bare metal, weeks of use), and in VMs on 2026-10-20: Rocky Linux 8.10 (kernel 4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, SELinux enforcing), Ubuntu 22.04.5 (5.15); later also AlmaLinux 10, Debian 13, Ubuntu 24.04 and openSUSE Leap 16.0 (6.12, SELinux enforcing, 2026-12-27). |
+| Kernel | Linux with BTF type information, i.e. the file `/sys/kernel/btf/vmlinux` exists. That is the case on RHEL 8.2 and later, RHEL 9, Ubuntu 22.04 and later, current Debian, and openSUSE Leap 16 and Tumbleweed. |
+| Distributions tested | Ubuntu 26.04 (kernel 7.0, bare metal, weeks of use), and in VMs on 2026-10-20: Rocky Linux 8.10 (kernel 4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, SELinux enforcing), Ubuntu 22.04.5 (5.15); later also AlmaLinux 10, Debian 13, Ubuntu 24.04 and openSUSE Leap 16.0 (6.12) and Tumbleweed (snapshot 20261225, 7.3), both SELinux enforcing, 2026-12-27. |
 | systemd | Required by the packages (the recorder runs as a service). |
 | glibc | 2.28 or later for `clifr` (RHEL 8 has 2.28). `clifrd` is a static binary with no library dependency. |
 | Disk | By default clifrd keeps 72 hours and never more than 2 GB in `/var/lib/clifr`. A typical desktop or quiet server uses 15–25 MB per day; a server with hundreds of new connections per second about 180 MB per hour, so it reaches the 2 GB cap in about 11 hours. Both limits can be changed (see [Configuration](userguide.md#6-configuration)). |
@@ -167,9 +167,9 @@ Notes for these distributions:
 
 Now [check the installation](#check-the-installation).
 
-## 5. openSUSE Leap 16
+## 5. openSUSE
 
-Install the same `.rpm` packages with zypper. They are not signed themselves (the release's `SHA256SUMS` is), so zypper refuses them without `--allow-unsigned-rpm`: [check the download](#from-a-release) first.
+For Leap 16 and Tumbleweed. Install the same `.rpm` packages with zypper. They are not signed themselves (the release's `SHA256SUMS` is), so zypper refuses them without `--allow-unsigned-rpm`: [check the download](#from-a-release) first.
 
 ```sh
 sudo zypper install --allow-unsigned-rpm ./clifrd-*.x86_64.rpm ./clifr-*.x86_64.rpm
@@ -183,11 +183,11 @@ sudo systemctl enable --now clifrd
 
 Notes for openSUSE:
 
-- **SELinux** is enforcing on Leap 16. There were no denials for clifrd in the tested VM; check on your host as in [section 4](#4-rhel-almalinux-and-rocky-linux).
+- **SELinux** is enforcing on Leap 16 and Tumbleweed. There were no denials for clifrd in the tested VMs; check on your host as in [section 4](#4-rhel-almalinux-and-rocky-linux).
 - **`clifrd --test-ebpf` of 0.6.0** reports one false failure there, "oom kill: victim and its RSS": the test's limit was too low, the recorded value is right. Fixed after 0.6.0.
-- **Output.** After 0.6.0, clifr prints `df`, `who`, `last` and `uptime` as Leap 16's own tools do; 0.6.0 prints them in its default style.
+- **Output.** After 0.6.0, clifr prints `df`, `who`, `last` and `uptime` as Leap 16's own tools do, and for Tumbleweed also `w`, `ps auxf`, `netstat` and `lsof`; 0.6.0 prints them in its default style. Tumbleweed moves on: a later snapshot's tools may differ from the one checked (20261225).
 - **sos report.** openSUSE has no `sos` package (it has `supportutils`, for which clifr has no plugin). To hand a recording to someone else, use `sudo clifrd bundle -o FILE.tar`.
-- Leap 15, Tumbleweed and SUSE Linux Enterprise have not been tested. `sudo clifrd doctor` shows what clifrd can record there.
+- Leap 15 and SUSE Linux Enterprise have not been tested. `sudo clifrd doctor` shows what clifrd can record there.
 
 Now [check the installation](#check-the-installation).
 

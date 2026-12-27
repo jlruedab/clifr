@@ -172,6 +172,13 @@ func LsofAt(db *store.DB, t int64, o LsofOptions) (rows []LsofRow, s, sfd int64,
 			}
 		}
 	}
+	if err == nil && StyleAt(db, t).LsofUDPState {
+		for i := range rows {
+			if rows[i].Node == "UDP" && strings.Contains(rows[i].Name, "->") {
+				rows[i].Name += " (ESTABLISHED)"
+			}
+		}
+	}
 	return rows, s, sfd, err
 }
 

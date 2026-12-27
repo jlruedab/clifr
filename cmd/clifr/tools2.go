@@ -188,7 +188,7 @@ func runPS(c *runCtx, sel func(*query.PSRow) bool, ctrSpec string, f query.PSFor
 		rows = kept
 	}
 	if forest {
-		rows = query.PSForest(rows)
+		rows = query.PSForest(rows, query.StyleAt(c.db, w.At).PSInitTree)
 	}
 	c.header("ps at %s, reconstructed from sample at %s (%d processes)", query.FormatMS(w.At), query.FormatMS(s), len(rows))
 	// OOM kills soon after T are not in the sample; point them out.
@@ -747,7 +747,7 @@ func prepareNetstatIface(p parsed, c *runCtx) (func() error, error) {
 				c.header("no \"device\" lines: the interfaces' resources (IFLA_MAP) are recorded since schema 18")
 			}
 			sampled = append(sampled, "rx_bytes", "rx_frame", "tx_bytes", "tx_carrier", "collisions")
-			print = func(w io.Writer) { query.PrintNetstatIfaceLong(w, lines, st.Ifconfig) }
+			print = func(w io.Writer) { query.PrintNetstatIfaceLong(w, lines, st.Ifconfig, st.NetTools314) }
 		}
 		return c.emit(lines, func(int) rowMeta { return rowMeta{TS: c.w.At, SampleTS: ts, Sampled: sampled} }, print)
 	}, nil

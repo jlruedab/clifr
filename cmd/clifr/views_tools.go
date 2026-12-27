@@ -39,7 +39,7 @@ func psView(c *runCtx, sel func(*query.PSRow) bool, f query.PSFormat, forest boo
 		},
 		print: func(w io.Writer, rows []query.PSRow) {
 			if forest {
-				rows = query.PSForest(rows)
+				rows = query.PSForest(rows, query.StyleAt(c.db, c.w.To).PSInitTree)
 			}
 			if f == nil {
 				query.PrintPS(w, rows)

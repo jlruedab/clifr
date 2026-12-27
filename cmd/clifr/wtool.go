@@ -59,6 +59,7 @@ func wTool() *tool {
 				procps3 := query.Procps3(c.db, t)
 				st := query.StyleAt(c.db, t)
 				o.NoFromDefault, o.LogindTTY = st.WNoFrom, st.WLogindTTY
+				o.NoTTY, o.IdleWrites = st.WNoTTY, st.WIdleWrites
 				if procps3 && o.PIDs {
 					return errors.New("w: -p is procps 4's (the recorded host has procps 3.3)")
 				}

@@ -44,7 +44,7 @@ It comes in two parts:
 
 It complements those tools: Prometheus tells you *when* something happened, clifr tells you *what* happened.
 
-**Status:** 0.6.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8, Alma 9 and 10 and openSUSE Leap 16; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.6.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
+**Status:** 0.6.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8, Alma 9 and 10, openSUSE Leap 16 and Tumbleweed; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.6.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
 
 ## What commands can I see with clifr?
 
@@ -331,7 +331,9 @@ and has not been tested:
    the end-to-end test and the small ground truth pass (43/43 in two runs of
    three; in the first the kernel skipped two runs of the TCP programs, with no
    connection missed); 0.6.0's own `--test-ebpf` reports one false failure there
-   (its limit for the OOM victim's RSS, since raised). openSUSE has no sos
+   (its limit for the OOM victim's RSS, since raised). openSUSE Tumbleweed
+   (snapshot 20261225, kernel 7.3.10, the same day) passes the same tests
+   (ground truth 43/43), with the same false failure. openSUSE has no sos
    package. arm64: built from source on GitHub's
    runners (Ubuntu 22.04 and 24.04, kernels 6.8 and 7.0, 2026-12-27), the unit
    tests, `--test-ebpf` in all three modes and the end-to-end test pass. There
@@ -399,7 +401,7 @@ three attach modes, e2e and the small ground truth pass (43/43), the service rec
 with no SELinux denials (clifrd runs unconfined: no policy module is needed).
 
 Kernel: Linux with BTF at `/sys/kernel/btf/vmlinux` (RHEL 8.2+/9, Ubuntu
-22.04+, openSUSE Leap 16). The eBPF objects are committed and load unchanged on any such kernel
+22.04+, openSUSE Leap 16 and Tumbleweed). The eBPF objects are committed and load unchanged on any such kernel
 (CO-RE); clang is needed only after editing a `.bpf.c` file
 (`go generate ./internal/bpfproc ./internal/bpftcp`; apt packages clang-18,
 llvm-18, libbpf-dev).
@@ -823,9 +825,12 @@ socket state, `vmstat`'s since-boot rates per CPU-second, `iostat` in
 sysstat 11's layout), RHEL 9 (`df` and `vmstat` as RHEL 8, the rest current)
 and Ubuntu 22.04 (`free`/`top`, `lsof` and `vmstat` as RHEL 8), Ubuntu
 24.04, Debian 13 and RHEL 10 (`df` as RHEL 8, `uname -p` "unknown"), and
-openSUSE Leap 16 (`df` as RHEL 8, GNU coreutils' `uptime`, `wtmpdb`'s `last`). Other
+openSUSE Leap 16 (`df` as RHEL 8, GNU coreutils' `uptime`, `wtmpdb`'s `last`) and
+Tumbleweed (snapshot 20261225: as Leap 16, and its newer `w`, `ps f`,
+`netstat -s`/`-i`/`-ie` and `lsof`; not `atop` 2.13's columns or the new lines of
+`lscpu` and `lsmem`). Other
 distributions, and recordings made before 2026-10-21, get the current tools'
-style. `--style rhel-8|rhel-9|rhel-10|ubuntu-22.04|ubuntu-24.04|debian-13|opensuse-leap-16|current` (or `CLIFR_STYLE`)
+style. `--style rhel-8|rhel-9|rhel-10|ubuntu-22.04|ubuntu-24.04|debian-13|opensuse-leap-16|opensuse-tumbleweed|current` (or `CLIFR_STYLE`)
 chooses one; a line on stderr says when a style other than current is used.
 
 - `ps aux`, or `-e`/`-p`/`-u`/`-C` with the default format, `-f` or

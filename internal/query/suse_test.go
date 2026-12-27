@@ -17,14 +17,17 @@ func TestPrintUptimeGNU(t *testing.T) {
 	for _, c := range []struct {
 		up    int64
 		users *int
+		v912  bool
 		want  string
 	}{
-		{23 * 60, &one, " 10:18:58  up   0:23,  1 user,  load average: 0.15, 0.03, 0.01\n"},
-		{86400 + 3*3600, &two, " 10:18:58  up 1 day  3:00,  2 users,  load average: 0.15, 0.03, 0.01\n"},
-		{12*86400 + 13*3600 + 60, nil, " 10:18:58  up 12 days 13:01,  load average: 0.15, 0.03, 0.01\n"},
+		{8 * 60, &two, true, " 10:18:58  up  0:08,  2 users,  load average: 0.15, 0.03, 0.01\n"},
+		{86400 + 60, &two, true, " 10:18:58  up 1 day  0:01,  2 users,  load average: 0.15, 0.03, 0.01\n"},
+		{23 * 60, &one, false, " 10:18:58  up   0:23,  1 user,  load average: 0.15, 0.03, 0.01\n"},
+		{86400 + 3*3600, &two, false, " 10:18:58  up 1 day  3:00,  2 users,  load average: 0.15, 0.03, 0.01\n"},
+		{12*86400 + 13*3600 + 60, nil, false, " 10:18:58  up 12 days 13:01,  load average: 0.15, 0.03, 0.01\n"},
 	} {
 		var b strings.Builder
-		PrintUptimeGNU(&b, []UptimeRow{{TS: at, UptimeS: c.up, Users: c.users, Load1: 0.15, Load5: 0.03, Load15: 0.01}})
+		PrintUptimeGNU(&b, []UptimeRow{{TS: at, UptimeS: c.up, Users: c.users, Load1: 0.15, Load5: 0.03, Load15: 0.01}}, c.v912)
 		if b.String() != c.want {
 			t.Errorf("got  %q\nwant %q", b.String(), c.want)
 		}
@@ -107,4 +110,60 @@ $
 wtmpdb begins Tue Dec 22 00:43:20 2026$
 `)
 	check("1", old, LastOptions{Names: []string{"1"}}, "$\nwtmpdb begins Tue Dec 22 00:43:20 2026$\n")
+}
+
+// TestWTumbleweed: procps 4.0.7's w on openSUSE Tumbleweed (2026-12-27): no
+// terminal shown, IDLE since the later of the last read and the last write.
+func TestWTumbleweed(t *testing.T) {
+	const now = 1798369656 // the tty2 login: read at ...487, written at ...519
+	s := &Sessions{HaveLogind: true, TTY: map[string]TTYInfo{"tty2": {AtimeMS: 1798369487_000, TTYNr: 4<<8 | 2, CtimeUS: 1798369519_000000}},
+		Logind: []UtmpEntry{{User: "tester", UID: 1000, TTY: "tty2", Class: "user", Leader: 1454, TimeMS: 1798369519_000}}}
+	procs := []wProc{{pid: 1454, tty: 4<<8 | 2, tpgid: 1457, pgrp: 1454, cmd4: "login"},
+		{pid: 1457, ppid: 1454, tty: 4<<8 | 2, euid: 1000, ruid: 1000, tpgid: 1457, pgrp: 1457, start: 1, cmd4: "-bash"}}
+	for _, c := range []struct {
+		style, tty string
+		idle       int64
+	}{{"opensuse-tumbleweed", "        ", 137}, {"opensuse-leap-16", "tty2    ", 169}} {
+		st := Styles[c.style]
+		o := WOptions{NoHeader: true, NoTTY: st.WNoTTY, IdleWrites: st.WIdleWrites}
+		lines := wLines(s, procs, now*1000, false, o)
+		if len(lines) != 1 || lines[0].IdleS != c.idle {
+			t.Fatalf("%s: %+v, want idle %d", c.style, lines, c.idle)
+		}
+		var b strings.Builder
+		PrintW(&b, &WReport{Lines: lines, Now: now * 1000}, o)
+		if want := "tester   " + c.tty + " "; !strings.HasPrefix(b.String(), want) || !strings.HasSuffix(b.String(), "-bash\n") {
+			t.Errorf("%s: %q", c.style, b.String())
+		}
+	}
+}
+
+// TestNetstatStats314: net-tools after 2.10: Forwarding is found (and not
+// printed), the checksum and Udp6 buffer counters have sentences.
+func TestNetstatStats314(t *testing.T) {
+	v4, v6 := sections314()
+	for _, c := range []struct {
+		sections map[string]statSection
+		title    string
+		name     string
+		old, now string
+	}{
+		{v4, "Ip", "Forwarding", "    Forwarding: 2\n", ""},
+		{v4, "Udp", "InCsumErrors", "    InCsumErrors: 2\n", "    2 packets with invalid checksum\n"},
+		{v6, "Udp6", "Udp6SndbufErrors", "    Udp6SndbufErrors: 2\n", "    2 send buffer errors\n"},
+	} {
+		old := statSections
+		if c.title == "Udp6" {
+			old = stat6Sections
+		}
+		for want, sec := range map[string]map[string]statSection{c.old: old, c.now: c.sections} {
+			var b strings.Builder
+			p := statPrinter{w: &b, shown: func(string) bool { return true }}
+			p.section(sec, c.title)
+			p.value(c.name, 2)
+			if got := strings.TrimPrefix(b.String(), c.title+":\n"); got != want {
+				t.Errorf("%s %s: %q, want %q", c.title, c.name, got, want)
+			}
+		}
+	}
 }

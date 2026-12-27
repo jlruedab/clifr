@@ -33,6 +33,8 @@ type WOptions struct {
 	Columns                                                        int  // $COLUMNS, 0: unset (w into a pipe: 512)
 	NoFromDefault                                                  bool // built without W_SHOWFROM (RHEL 9 and 10)
 	LogindTTY                                                      bool // ToolStyle.WLogindTTY
+	NoTTY                                                          bool // ToolStyle.WNoTTY
+	IdleWrites                                                     bool // ToolStyle.WIdleWrites
 }
 
 // WLine is one line of w.
@@ -201,7 +203,11 @@ func wLines(s *Sessions, procs []wProc, t int64, procps3 bool, o WOptions) []WLi
 	nowS := t / 1000
 	idle := func(tty string) int64 {
 		if ti, ok := s.TTY[tty]; ok && ti.AtimeMS > 0 {
-			return nowS - ti.AtimeMS/1000
+			last := ti.AtimeMS / 1000
+			if o.IdleWrites { // a write sets mtime and ctime; the mtime is not recorded
+				last = min(max(last, ti.CtimeUS/1e6), nowS)
+			}
+			return nowS - last
 		}
 		return 0 // w: stat failed
 	}
@@ -624,6 +630,9 @@ func PrintW(w io.Writer, r *WReport, o WOptions) {
 		tty := l.TTY
 		if len(tty) > 8 {
 			tty = tty[:8]
+		}
+		if o.NoTTY {
+			tty = ""
 		}
 		fmt.Fprintf(&b, "%-*s%-9s", userlen+1, user, tty)
 		if from {
