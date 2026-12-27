@@ -329,8 +329,10 @@ and has not been tested:
    come from the recorded kernel log. arm64: built from source on GitHub's
    runners (Ubuntu 22.04 and 24.04, kernels 6.8 and 7.0, 2026-12-27), the unit
    tests, `--test-ebpf` in all three modes and the end-to-end test pass. There
-   are no arm64 packages; not tested there: a kernel without BTF (Raspberry Pi
-   OS), the ground truth, long recordings and cost.
+   are no arm64 packages; not tested there: the ground truth, long recordings
+   and cost. Raspberry Pi OS (Trixie, kernel 6.18, 2026-12-27, in QEMU, without
+   systemd): its kernel has neither BTF nor the proc connector, so clifrd only
+   samples: processes and connections that live between two samples are missed.
 3. **Synthetic load only**: pgbench and a load generator over loopback; no
    real server with many peers and containers.
 4. **Known open issues**: see [Limitations](#limitations).
