@@ -197,19 +197,26 @@ c.close(); a.close(); l.close()`, port)
 			t.Fatalf("unshare: %v: %s", err, out)
 		}
 		var re []Event
+		all, seconds := 0, map[uint64]bool{} // every socket's retransmits
 		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
 			e, err := s.Read(200 * time.Millisecond)
-			if err != nil || e.Kind != Retrans || e.DPort != port {
+			if err != nil || e.Kind != Retrans {
 				continue
 			}
-			re = append(re, e)
+			all++
+			seconds[e.MonoNS/1e9] = true
+			if e.DPort == port {
+				re = append(re, e)
+			}
 		}
 		name := s.Buffer + "+" + s.Probes
 		if o.RetransPerSec == 1 {
-			// The cap: at most one a second (the 1.6 s may span two).
-			if len(re) == 0 || len(re) > 2 || s.RetransShed() == 0 {
-				t.Errorf("%s: cap 1/s: %d events, %d shed", name, len(re), s.RetransShed())
+			// The cap: at most one a second (one more where a second changes),
+			// of all sockets: the earlier runs' may take this one's place.
+			if all == 0 || all > len(seconds)+1 || s.RetransShed() == 0 {
+				t.Errorf("%s: cap 1/s: %d events in %d seconds (%d of this socket), %d shed", name, all, len(seconds), len(re), s.RetransShed())
 			}
+			t.Logf("%s: cap 1/s: %d events in %d seconds (%d of this socket), %d shed", name, all, len(seconds), len(re), s.RetransShed())
 			s.Close()
 			continue
 		}
