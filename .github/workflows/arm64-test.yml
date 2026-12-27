@@ -81,11 +81,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: sudo env "PATH=$PATH" "HOME=$HOME" go test -count=1 ./internal/bpfproc ./internal/bpftcp
 
-      # Temporary: goes away with internal/bpfproc/diag_test.go.
-      - name: Diagnostic, empty arguments (root)
-        if: ${{ !cancelled() }}
-        run: sudo env "PATH=$PATH" "HOME=$HOME" go test -count=1 -v -run TestDiag ./internal/bpfproc
-
       - name: End-to-end test (root)
         if: ${{ !cancelled() && steps.clifr.outcome == 'success' }}
         run: sudo env "PATH=$PATH" "HOME=$HOME" go test -tags e2e -count=1 -timeout 20m ./test/e2e
