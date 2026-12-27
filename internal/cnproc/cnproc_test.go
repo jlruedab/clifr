@@ -2,7 +2,12 @@ package cnproc
 
 import (
 	"encoding/binary"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
+	"time"
 )
 
 func msg(what uint32, ts uint64, data ...uint32) []byte {
@@ -55,5 +60,59 @@ func TestExitStatus(t *testing.T) {
 		if code, sig := (Event{Kind: Exit, ExitCode: c.status}).ExitStatus(); code != c.code || sig != c.sig {
 			t.Errorf("status %#x: code %d signal %d, want %d %d", c.status, code, sig, c.code, c.sig)
 		}
+	}
+}
+
+func TestListed(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "connector")
+	if !listed(f) {
+		t.Error("no file: not known, so not refused")
+	}
+	for text, want := range map[string]bool{
+		"Name            ID\ncn_proc         1:1\n":                       true,
+		"Name            ID\n":                                            false, // Raspberry Pi OS
+		"Name            ID\ncn_other        11:1\nw1              3:1\n": false,
+	} {
+		os.WriteFile(f, []byte(text), 0o644)
+		if got := listed(f); got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
+// TestListenLive (root): the kernel acknowledges, and a process's events come.
+func TestListenLive(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root (CAP_NET_ADMIN)")
+	}
+	t0 := time.Now()
+	l, err := Listen()
+	if errors.Is(err, ErrUnsupported) {
+		t.Skip(err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if d := time.Since(t0); d > time.Second {
+		t.Errorf("Listen took %v", d)
+	}
+	cmd := exec.Command("/bin/sh", "-c", "exit 3")
+	cmd.Run()
+	got := map[Kind]bool{}
+	buf := make([]byte, 64<<10)
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline) && len(got) < 3; {
+		evs, err := l.Read(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range evs {
+			if e.PID == cmd.Process.Pid {
+				got[e.Kind] = true
+			}
+		}
+	}
+	if len(got) < 3 {
+		t.Errorf("events of the child: %v", got)
 	}
 }

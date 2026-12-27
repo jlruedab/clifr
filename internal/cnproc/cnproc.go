@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -50,7 +51,28 @@ type Listener struct {
 	Lost int
 }
 
-// Listen subscribes to proc events.
+// ErrUnsupported: the kernel has no proc connector.
+var ErrUnsupported = errors.New("the kernel sends no process events (built without CONFIG_PROC_EVENTS)")
+
+// listed reports whether the kernel's list of connectors (/proc/net/connector:
+// "cn_proc 1:1") has the proc connector. Without the file: true, not known.
+func listed(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return true
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) >= 2 && f[len(f)-1] == "1:1" {
+			return true
+		}
+	}
+	return false
+}
+
+// Listen subscribes to proc events. Where the connector is a module
+// (CONFIG_CONNECTOR=m, Raspberry Pi OS) the socket and the subscription work
+// although no event ever comes: ErrUnsupported then. (The kernel's
+// acknowledgement is no test: Linux 7.0 often sends none.)
 func Listen() (*Listener, error) {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, unix.NETLINK_CONNECTOR)
 	if err != nil {
@@ -71,6 +93,10 @@ func Listen() (*Listener, error) {
 	if err := l.control(procCnMcastListen); err != nil {
 		unix.Close(fd)
 		return nil, err
+	}
+	if !listed("/proc/net/connector") { // read now: the socket loads the module
+		unix.Close(fd)
+		return nil, ErrUnsupported
 	}
 	return l, nil
 }
