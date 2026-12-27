@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/btf"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/perf"
 	"github.com/cilium/ebpf/ringbuf"
@@ -139,6 +140,9 @@ type Source struct {
 func Open(o Options) (*Source, error) {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("memlock rlimit: %w", err)
+	}
+	if _, err := btf.LoadKernelSpec(); errors.Is(err, btf.ErrNotFound) {
+		return nil, errors.New("the kernel has no BTF (/sys/kernel/btf/vmlinux)") // every variant would fail with it
 	}
 	var errs []error
 	for _, perfBuf := range []bool{false, true} {

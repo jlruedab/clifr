@@ -98,7 +98,11 @@ func doctor(dataDir, configPath string) error {
 		line("TCP events", "none ("+err.Error()+"): sockets are sampled every interval (short connections are missed)", false)
 	}
 	if socks, err := sockdiag.Dump(); err == nil {
-		line("socket dumps", fmt.Sprintf("sock_diag (%d sockets now)", len(socks)), true)
+		d := fmt.Sprintf("sock_diag (%d sockets now)", len(socks))
+		if sockdiag.UDPFromProc() {
+			d += "; UDP from /proc/net (the kernel has no inet_diag for it)"
+		}
+		line("socket dumps", d, true)
 	} else {
 		line("socket dumps", "/proc/net fallback (sock_diag: "+err.Error()+"; slower)", false)
 	}
