@@ -495,8 +495,12 @@ static __always_inline int exec_fail_event(void *ctx, struct exec_call *c, __s64
 		if (off > ARGS_MAX - EXEC_FAIL_ARGSIZE)
 			break;
 		long n = bpf_probe_read_user_str(&e->args[off], EXEC_FAIL_ARGSIZE, p);
-		if (n <= 0)
+		if (n < 0)
 			break;
+		if (n == 0) { // an empty argument: 4.18 to 6.8 return 0 (7.0: 1, its NUL)
+			e->args[off] = 0;
+			n = 1;
+		}
 		off += n;
 	}
 	if (i == EXEC_FAIL_ARGS) {
