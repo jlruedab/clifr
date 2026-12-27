@@ -1,0 +1,86 @@
+# Builds clifrd and clifr on arm64 and runs their tests there, eBPF included.
+# Tests only: release packages are built and signed elsewhere, never here.
+#
+# Started by a push to the arm64-test branch or by hand. Never add a
+# pull_request trigger: it would run code from forks. No secrets are used.
+name: arm64 test
+
+on:
+  push:
+    branches: [arm64-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-test-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: System
+        run: |
+          uname -srm
+          go version
+          nproc
+          getconf PAGESIZE
+          ls -l /sys/kernel/btf/vmlinux || echo "no BTF"
+
+      - name: Build clifrd (static)
+        run: CGO_ENABLED=0 go build -o clifrd ./cmd/clifrd
+
+      - name: Build clifr (cgo, DuckDB)
+        id: clifr
+        if: ${{ !cancelled() }}
+        run: CGO_ENABLED=1 go build -o clifr ./cmd/clifr
+
+      # The later steps run even if an earlier one failed: one run then
+      # shows everything that is wrong on arm64.
+      - name: clifrd doctor
+        if: ${{ !cancelled() }}
+        run: sudo ./clifrd doctor
+
+      - name: eBPF self-test
+        if: ${{ !cancelled() }}
+        run: sudo ./clifrd --config /dev/null --test-ebpf
+
+      - name: eBPF self-test, perf buffer and classic tracepoints
+        if: ${{ !cancelled() }}
+        run: sudo ./clifrd --config /dev/null --test-ebpf --ebpf-force-perf --ebpf-classic-fork
+
+      - name: eBPF self-test, kprobes
+        if: ${{ !cancelled() }}
+        run: sudo ./clifrd --config /dev/null --test-ebpf --ebpf-kprobes
+
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: go test -timeout 20m ./...
+
+      - name: eBPF unit tests (root)
+        if: ${{ !cancelled() }}
+        run: sudo env "PATH=$PATH" "HOME=$HOME" go test -count=1 ./internal/bpfproc ./internal/bpftcp
+
+      - name: End-to-end test (root)
+        if: ${{ !cancelled() && steps.clifr.outcome == 'success' }}
+        run: sudo env "PATH=$PATH" "HOME=$HOME" go test -tags e2e -count=1 -timeout 20m ./test/e2e
