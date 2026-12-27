@@ -18,6 +18,9 @@ func TestStyle(t *testing.T) {
 		{"ubuntu", "26.04", "debian", ""},
 		{"debian", "13", "", "debian-13"},
 		{"debian", "12", "", ""},
+		{"opensuse-leap", "16.0", "suse opensuse", "opensuse-leap-16"},
+		{"opensuse-leap", "15.6", "suse opensuse", ""},
+		{"opensuse-tumbleweed", "20261220", "opensuse suse", ""},
 		{"", "", "", ""},
 	} {
 		if got := StyleName(c.id, c.version, c.like); got != c.want {
@@ -88,7 +91,7 @@ func TestUname(t *testing.T) {
 // since 2.12; 2.7.1, 2.10.0 and 2.11.1 (Debian 13, RHEL 10) cut it.
 func TestAtopCutNames(t *testing.T) {
 	for name, want := range map[string]bool{"current": false, "rhel-8": true, "rhel-9": true, "ubuntu-22.04": true,
-		"ubuntu-24.04": true, "debian-13": true, "rhel-10": true} {
+		"ubuntu-24.04": true, "debian-13": true, "rhel-10": true, "opensuse-leap-16": true} {
 		var a AtopSys
 		a.SetStyle(Styles[name])
 		if a.CutNames != want {

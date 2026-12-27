@@ -78,7 +78,7 @@ func near(real, clifr string, rel, abs float64) bool {
 	return d <= abs+1e-9 || d <= rel*math.Max(math.Abs(a), math.Abs(b))
 }
 
-var uptimeRe = regexp.MustCompile(`up\s+(?:(\d+) days?,\s+)?(?:(\d+):(\d+)|(\d+) min),.*load average: ([\d.]+), ([\d.]+), ([\d.]+)`)
+var uptimeRe = regexp.MustCompile(`up\s+(?:(\d+) days?,?\s+)?(?:(\d+):(\d+)|(\d+) min),.*load average: ([\d.]+), ([\d.]+), ([\d.]+)`)
 
 var uptimeUsersRe = regexp.MustCompile(`,\s+(\d+) users?,`)
 
@@ -130,8 +130,8 @@ func compareSystem(db *store.DB, snap snapshot) (Result, error) {
 			if err != nil {
 				return nil, err
 			}
-			rows[0].Users = query.UsersAt(db, ts, query.Procps3(db, ts))
-			return parseUptime(render(func(sb *strings.Builder) { query.PrintUptime(sb, rows) })), nil
+			rows[0].Users = query.UptimeUsersAt(db, ts)
+			return parseUptime(render(func(sb *strings.Builder) { query.PrintUptimeAt(sb, db, ts, rows) })), nil
 		case "vmstat":
 			rows, err := query.VMStat(db, spans)
 			if err != nil {

@@ -739,7 +739,10 @@ wait for the user's go-ahead.
   ubuntu-22.04; current otherwise; `--style` overrides); each flag was confirmed in a VM. `UnameUnknown` (uutils coreutils, Ubuntu 25.10+:
   `uname -p`/`-i` print "unknown", left out of `-a`) is set by `StyleAt` from the distribution, not a style; "debian-13"
   and "rhel-10" (2026-12-13, AlmaLinux 10.3) have it
-  too, with `DFListAll` and `AtopCutNames`; debian-13 also `WhoGNULogind`, rhel-10 util-linux 2.40's `Lsipc` and htop 3.3. Per-run values (hostname, uname,
+  too, with `DFListAll` and `AtopCutNames`; debian-13 also `WhoGNULogind`, rhel-10 util-linux 2.40's `Lsipc` and htop 3.3;
+  "opensuse-leap-16" (2026-12-27, a VM; `VM_BOOT=uefi`): `DFListAll`, `WhoGNULogind`, `AtopCutNames`, `UptimeGNU` (GNU coreutils'
+  uptime: `PrintUptimeGNU`, users as who lists them: `UptimeUsersAt`) and `Wtmpdb` (`last` is wtmpdb's, `wtmpdbLine`, written
+  from its output only; it looks at no process and lists no session without a terminal). Per-run values (hostname, uname,
   boots for `last`) are read from the meta files by `query.MetaAt` / `query.Boots`, not the
   latest-wins table. `sys_samples` also holds /proc/net/sockstat and sockstat6 (schema 3; NULL
   before) for `ss -s`. `processes.argv0_len`: length of argv[0] in `cmdline` (0/NULL unknown; netstat names).

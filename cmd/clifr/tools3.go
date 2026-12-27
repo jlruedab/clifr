@@ -317,6 +317,8 @@ func lastTool() *tool {
 			"logged in\" while its process ran at T, else \"gone - no logout\". --at T: the records up to T,",
 			"as last -t T; a range: those in it, as last -s A -t B. \"wtmp begins\": the earliest record, the",
 			"start of the recording or a boot or login before it. Not supported: -x, -d, -f, --time-format.",
+			"openSUSE Leap 16's last is wtmpdb's: its layout, only sessions with a terminal, and a login",
+			"without a logout is \"still logged in\" whether or not its process ran.",
 		},
 		examples: []string{`clifr --at now last`, `clifr --at now "last -F reboot"`, `clifr --since "-2d" --until now "last alice"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
@@ -334,6 +336,7 @@ func lastTool() *tool {
 				if c.w.IsRange() {
 					t, o.Since = c.w.To, c.w.From
 				}
+				o.Wtmpdb = query.StyleAt(c.db, t).Wtmpdb
 				boots, err := query.Boots(c.db, t)
 				if err != nil {
 					return err

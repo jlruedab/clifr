@@ -423,6 +423,37 @@ func UsersAt(db *store.DB, t int64, procps3 bool) *int {
 	return &n
 }
 
+// UptimeUsersAt is the number of users uptime prints at t (nil: logins not
+// recorded): procps's count, or GNU coreutils' where uptime is its (the user
+// records who lists, those whose process is gone left out).
+func UptimeUsersAt(db *store.DB, t int64) *int {
+	st := StyleAt(db, t)
+	if !st.UptimeGNU {
+		return UsersAt(db, t, st.Procps3)
+	}
+	s, err := SessionsAt(db, t, 0)
+	if err != nil {
+		return nil
+	}
+	var pids []int
+	for _, e := range s.Entries {
+		if e.Type == UtUserProcess && e.User != "" {
+			pids = append(pids, e.PID)
+		}
+	}
+	alive, err := PIDsAliveAt(db, t, pids)
+	if err != nil {
+		return nil
+	}
+	n := 0
+	for _, pid := range pids {
+		if pid <= 0 || alive[pid] {
+			n++
+		}
+	}
+	return &n
+}
+
 // ival7 is w's print_time_ival7.
 func ival7(t int64, centi int64, old bool) string {
 	if t < 0 {

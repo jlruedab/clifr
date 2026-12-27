@@ -68,6 +68,11 @@ type LastOptions struct {
 	Max                              int      // -n: at most this many lines (0: all)
 	Names                            []string // users, terminals or "reboot"
 	Since                            int64    // range: records from this time (0: all)
+	// Wtmpdb: as wtmpdb's last (openSUSE Leap 16; written from the output of
+	// 0.74.0, not from its code): only sessions with a terminal, a login
+	// without a logout "still logged in" whether or not its process runs, one
+	// open at a shutdown ended at it.
+	Wtmpdb bool
 }
 
 // snapHistory is a snapshot source's states up to t: each time it changed,
@@ -305,6 +310,9 @@ func LastAt(recs []WtmpRec, t, bootMS int64, o LastOptions, alive func(pid int) 
 		if r.TimeMS/1000 > t/1000 || o.Since > 0 && r.TimeMS/1000 < o.Since/1000 {
 			continue
 		}
+		if o.Wtmpdb && r.Line == "?" { // no terminal, seat or display: not in wtmpdb
+			continue
+		}
 		down := false
 		switch r.Type {
 		case wtShutdown:
@@ -342,7 +350,9 @@ func LastAt(recs []WtmpRec, t, bootMS int64, o LastOptions, alive func(pid int) 
 				what := whydown
 				if lastboot == 0 {
 					what = rNow
-					if r.TimeMS/1000 < bootMS/1000 || alive == nil || !alive(r.PID) {
+					if o.Wtmpdb {
+						// wtmpdb looks at no process
+					} else if r.TimeMS/1000 < bootMS/1000 || alive == nil || !alive(r.PID) {
 						what = rPhantom
 					}
 				}
@@ -383,6 +393,17 @@ func PrintLast(w io.Writer, rows []LastRow, begins, t int64, o LastOptions) {
 	ctime := func(ms int64) string { return time.Unix(ms/1000, 0).Format("Mon Jan _2 15:04:05 2006") }
 	n := 0
 	for _, r := range rows {
+		if o.Wtmpdb {
+			if len(o.Names) > 0 && !slices.Contains(o.Names, r.User) && !slices.Contains(o.Names, r.Line) {
+				continue
+			}
+			fmt.Fprintln(w, careful(wtmpdbLine(r, o)))
+			if n++; o.Max > 0 && n >= o.Max {
+				begins = r.LoginMS // wtmpdb's "begins" is the last entry it read
+				break
+			}
+			continue
+		}
 		if len(o.Names) > 0 && !slices.ContainsFunc(o.Names, func(s string) bool {
 			return s == r.User || s == r.Line || strings.HasPrefix(r.Line, "tty") && r.Line[3:] == s
 		}) {
@@ -463,7 +484,59 @@ func PrintLast(w io.Writer, rows []LastRow, begins, t int64, o LastOptions) {
 			break
 		}
 	}
-	fmt.Fprintf(w, "\nwtmp begins %s\n", ctime(begins))
+	file := "wtmp"
+	if o.Wtmpdb {
+		file = "wtmpdb"
+	}
+	fmt.Fprintf(w, "\n%s begins %s\n", file, ctime(begins))
+}
+
+// wtmpdbLine is one line of wtmpdb's last (spaces at its end included).
+func wtmpdbLine(r LastRow, o LastOptions) string {
+	short, outLen := "15:04", 5
+	login := time.Unix(r.LoginMS/1000, 0)
+	in := login.Format("Mon Jan _2 15:04")
+	if o.Full {
+		short, outLen = "Mon Jan _2 15:04:05 2006", 24
+		in = login.Format(short)
+	}
+	var out, length string
+	switch r.End {
+	case "crash":
+		out = "crash"
+	case "still logged in", "still running":
+		out = r.End
+		if !o.Full {
+			out, length, _ = strings.Cut(r.End, " ")
+		}
+	default:
+		out = time.Unix(r.LogoutMS/1000, 0).Format(short)
+		mins := max(r.LogoutMS-r.LoginMS, 0) / 60_000
+		if d := mins / 1440; d > 0 {
+			length = fmt.Sprintf("(%d+%02d:%02d)", d, mins/60%24, mins%60)
+		} else {
+			length = fmt.Sprintf(" (%02d:%02d)", mins/60, mins%60)
+		}
+	}
+	user, host := r.User, r.Host
+	if o.IP && r.addr != "" { // a name without a recorded address stays
+		if a, err := netip.ParseAddr(r.addr); err == nil {
+			host = a.Unmap().String()
+		}
+	}
+	if !o.Wide {
+		user = user[:min(len(user), 8)]
+	}
+	switch {
+	case o.HostLast:
+		return fmt.Sprintf("%-8s %-12s %s - %-*s %-12s %s", user, r.Line, in, outLen, out, length, host)
+	case o.NoHost:
+		return fmt.Sprintf("%-8s %-12s %s - %-*s %s", user, r.Line, in, outLen, out, length)
+	}
+	if !o.Wide {
+		host = host[:min(len(host), 16)]
+	}
+	return fmt.Sprintf("%-8s %-12s %-16s %s - %-*s %s", user, r.Line, host, in, outLen, out, length)
 }
 
 // careful is fputc_careful: unprintable characters as '*'.

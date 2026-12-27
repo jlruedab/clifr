@@ -83,7 +83,7 @@ func addSystemTools() {
 		name: "uptime", about: "time since boot and load averages", window: true,
 		notes: []string{"The number of logged-in users at the end of each interval, as procps counts them: utmp's",
 			"user records (procps 3.3: RHEL 8/9, Ubuntu 22.04), logind's user sessions (procps 4); left out",
-			"before 2026-11-20 (not recorded)."},
+			"before 2026-11-20 (not recorded). openSUSE's uptime is GNU coreutils': its layout and count."},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
 			if len(p.pos) > 0 {
 				return nil, fmt.Errorf("uptime: unexpected argument %q", p.pos[0])
@@ -94,14 +94,14 @@ func addSystemTools() {
 					return err
 				}
 				for i := range rows {
-					rows[i].Users = query.UsersAt(c.db, spans[i].To, query.Procps3(c.db, spans[i].To))
+					rows[i].Users = query.UptimeUsersAt(c.db, spans[i].To)
 				}
 				if !c.w.IsRange() { // uptime run at T: T's clock, the uptime at T
 					rows[0].At(c.w.At)
-					rows[0].Users = query.UsersAt(c.db, c.w.At, query.Procps3(c.db, c.w.At))
+					rows[0].Users = query.UptimeUsersAt(c.db, c.w.At)
 				}
 				return c.emit(rows, func(i int) rowMeta { return spanMeta(spans, rows[i].TS, rows[i]) },
-					func(w io.Writer) { query.PrintUptime(w, rows) })
+					func(w io.Writer) { query.PrintUptimeAt(w, c.db, spans[0].To, rows) })
 			})
 		},
 	})

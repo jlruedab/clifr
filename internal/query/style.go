@@ -133,6 +133,11 @@ type ToolStyle struct {
 	// WhoGNULogind: GNU who built with systemd (coreutils 9 on Debian 13): it
 	// reads logind's sessions itself where there is no utmp.
 	WhoGNULogind bool
+	// UptimeGNU: uptime is GNU coreutils' (openSUSE), not procps's: another
+	// layout, and the users counted as who lists them.
+	UptimeGNU bool
+	// Wtmpdb: last is wtmpdb's (openSUSE Leap 16), not util-linux's.
+	Wtmpdb bool
 	// Procps3: procps-ng 3.3's w and uptime, which read utmp (procps 4 reads
 	// logind's sessions first). WNoFrom: w without the FROM column unless -f
 	// (RHEL 9's 3.3.17 and 10's 4.0.4 are built without W_SHOWFROM; RHEL 8's
@@ -184,6 +189,11 @@ var Styles = map[string]ToolStyle{
 	// VM): the current ones but for atop 2.11.1 and coreutils without Ubuntu's
 	// patches.
 	"debian-13": {Name: "debian-13", IPRoute: "6.15", DmesgCaller: true, DFListAll: true, UnameUnknown: true, AtopCutNames: true, WhoGNULogind: true},
+	// openSUSE Leap 16.0 (2026-12-27, clifr verify and the real tools' output in
+	// a VM): the current tools but for atop 2.11.1, coreutils 9.6 without Ubuntu's
+	// patches (uname -p prints the machine, uptime is its own) and wtmpdb's last.
+	"opensuse-leap-16": {Name: "opensuse-leap-16", Nethogs: "0.8.8", IPRoute: "6.12", DmesgCaller: true, DFListAll: true, AtopCutNames: true, WhoGNULogind: true,
+		UptimeGNU: true, Wtmpdb: true},
 }
 
 // StyleOverride, if set (clifr --style), is used instead of the recorded
@@ -202,6 +212,8 @@ func StyleName(id, version, like string) string {
 		name = "rhel-" + major
 	case id == "ubuntu", id == "debian":
 		name = id + "-" + version
+	case id == "opensuse-leap":
+		name = id + "-" + major
 	}
 	if _, ok := Styles[name]; ok {
 		return name

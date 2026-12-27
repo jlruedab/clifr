@@ -44,7 +44,7 @@ It comes in two parts:
 
 It complements those tools: Prometheus tells you *when* something happened, clifr tells you *what* happened.
 
-**Status:** 0.6.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8 and Alma 9 and 10; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.6.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
+**Status:** 0.6.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8, Alma 9 and 10 and openSUSE Leap 16; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.6.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
 
 ## What commands can I see with clifr?
 
@@ -326,7 +326,13 @@ and has not been tested:
    there: cost (the benchmarks ran on one machine only). The proc
    connector fallback (process events without eBPF) passes the e2e test and
    the small ground truth (43/43) here and in the three VMs; OOM kills then
-   come from the recorded kernel log. arm64: built from source on GitHub's
+   come from the recorded kernel log. openSUSE Leap 16.0 (kernel 6.12,
+   SELinux enforcing, 2026-12-27): the 0.6.0 packages, the network features,
+   the end-to-end test and the small ground truth pass (43/43 in two runs of
+   three; in the first the kernel skipped two runs of the TCP programs, with no
+   connection missed); 0.6.0's own `--test-ebpf` reports one false failure there
+   (its limit for the OOM victim's RSS, since raised). openSUSE has no sos
+   package. arm64: built from source on GitHub's
    runners (Ubuntu 22.04 and 24.04, kernels 6.8 and 7.0, 2026-12-27), the unit
    tests, `--test-ebpf` in all three modes and the end-to-end test pass. There
    are no arm64 packages; not tested there: the ground truth, long recordings
@@ -814,9 +820,10 @@ free - buff/cache, `df` lists devtmpfs and squashfs, `lsof` without unix
 socket state, `vmstat`'s since-boot rates per CPU-second, `iostat` in
 sysstat 11's layout), RHEL 9 (`df` and `vmstat` as RHEL 8, the rest current)
 and Ubuntu 22.04 (`free`/`top`, `lsof` and `vmstat` as RHEL 8), Ubuntu
-24.04, and Debian 13 and RHEL 10 (`df` as RHEL 8, `uname -p` "unknown"). Other
+24.04, Debian 13 and RHEL 10 (`df` as RHEL 8, `uname -p` "unknown"), and
+openSUSE Leap 16 (`df` as RHEL 8, GNU coreutils' `uptime`, `wtmpdb`'s `last`). Other
 distributions, and recordings made before 2026-10-21, get the current tools'
-style. `--style rhel-8|rhel-9|rhel-10|ubuntu-22.04|ubuntu-24.04|debian-13|current` (or `CLIFR_STYLE`)
+style. `--style rhel-8|rhel-9|rhel-10|ubuntu-22.04|ubuntu-24.04|debian-13|opensuse-leap-16|current` (or `CLIFR_STYLE`)
 chooses one; a line on stderr says when a style other than current is used.
 
 - `ps aux`, or `-e`/`-p`/`-u`/`-C` with the default format, `-f` or
