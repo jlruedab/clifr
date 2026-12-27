@@ -30,7 +30,7 @@ Once it is installed, continue with the [user guide](userguide.md).
 
 | | Requirement |
 |---|---|
-| Architecture | x86_64 (the packages). arm64 has no packages; built from source it passes the unit tests, the eBPF self-test and the end-to-end test on Ubuntu 22.04 and 24.04. |
+| Architecture | x86_64 (the packages). arm64 has no packages; built from source it passes the unit tests, the eBPF self-test and the end-to-end test on Ubuntu 22.04 and 24.04. On Raspberry Pi OS (a Raspberry Pi 4) it records by sampling only, see below. |
 | Kernel | Linux with BTF type information, i.e. the file `/sys/kernel/btf/vmlinux` exists. That is the case on RHEL 8.2 and later, RHEL 9, Ubuntu 22.04 and later, current Debian, and openSUSE Leap 16 and Tumbleweed. |
 | Distributions tested | Ubuntu 26.04 (kernel 7.0, bare metal, weeks of use), and in VMs on 2026-10-20: Rocky Linux 8.10 (kernel 4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, SELinux enforcing), Ubuntu 22.04.5 (5.15); later also AlmaLinux 10, Debian 13, Ubuntu 24.04 and openSUSE Leap 16.0 (6.12) and Tumbleweed (snapshot 20261225, 7.3), both SELinux enforcing, 2026-12-27. |
 | systemd | Required by the packages (the recorder runs as a service). |
@@ -46,7 +46,7 @@ uname -r
 ls -l /sys/kernel/btf/vmlinux
 ```
 
-If `/sys/kernel/btf/vmlinux` is missing, clifrd still runs but without eBPF: it falls back to the kernel's process connector for process events and to sampling every 30 seconds for TCP connections. Short-lived connections are then missed.
+If `/sys/kernel/btf/vmlinux` is missing, clifrd still runs but without eBPF: it falls back to the kernel's process connector for process events and to sampling every 30 seconds for TCP connections. Short-lived connections are then missed. Raspberry Pi OS (Trixie, kernel 6.18) has neither BTF nor the process connector: there short-lived processes are missed too. `clifrd doctor` says what your kernel supports.
 
 ## 2. Getting the packages
 
@@ -207,6 +207,13 @@ sudo systemd-sysusers
 sudo install -m 0644 deploy/clifrd.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now clifrd
+```
+
+If a build stops with "no space left on device", `/tmp` is too small for Go's temporary files (on a Raspberry Pi with 2 GB of memory it is a tmpfs of about 100 MB). Use a directory on the disk, then run the build again:
+
+```sh
+mkdir -p ~/go-tmp
+export TMPDIR=~/go-tmp
 ```
 
 A `clifr` binary built this way needs the glibc of the machine it was built on (or later). That is why the packages build it in a Rocky Linux 8 container.

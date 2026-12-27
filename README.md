@@ -341,6 +341,9 @@ and has not been tested:
    and cost. Raspberry Pi OS (Trixie, kernel 6.18, 2026-12-27, in QEMU, without
    systemd): its kernel has neither BTF nor the proc connector, so clifrd only
    samples: processes and connections that live between two samples are missed.
+   The same on a real Raspberry Pi 4 (2 GB, the same kernel), where a user built
+   both programs and ran short recordings (2026-12-27,
+   [discussion #5](https://github.com/jlruedab/clifr/discussions/5)).
 3. **Synthetic load only**: pgbench and a load generator over loopback; no
    real server with many peers and containers.
 4. **Known open issues**: see [Limitations](#limitations).
