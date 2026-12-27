@@ -8,19 +8,27 @@ pass=0 fail=0
 ok() { echo "PASS $*"; pass=$((pass + 1)); }
 bad() { echo "FAIL $*"; fail=$((fail + 1)); }
 has() { [[ " $what " == *" $1 "* ]]; }
-rhel=false
+skip() { echo "SKIP $*"; }
+rhel=false suse=false
 command -v dnf >/dev/null && rhel=true
+command -v zypper >/dev/null && suse=true
+# SELinux denials for clifrd, from auditd's log or, without auditd, the kernel's.
+denials() { { cat /var/log/audit/audit.log 2>/dev/null; journalctl -k -b -o cat --no-pager; } | grep 'avc: *denied.*clifrd'; }
 echo "== $(. /etc/os-release; echo "$PRETTY_NAME"), kernel $(uname -r), SELinux $(getenforce 2>/dev/null || echo none)"
 
 if ! command -v clifrd >/dev/null; then
 	if $rhel; then
 		dnf -q -y install "$T"/pkg/*.rpm lsof sysstat sos >/dev/null 2>&1
 		systemctl enable --now clifrd
+	elif $suse; then # no sos package in openSUSE (it has supportutils)
+		out=$(zypper -n --gpg-auto-import-keys install --allow-unsigned-rpm "$T"/pkg/*.rpm lsof sysstat curl openssl 2>&1) ||
+			echo "$out" | tail -15
+		systemctl enable --now clifrd
 	else
 		apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "$T"/pkg/*.deb lsof sysstat sosreport >/dev/null 2>&1
 	fi
 	usermod -aG clifr tester
-elif $rhel; then # a VM kept from an earlier test: these packages, even if the version is the same
+elif $rhel || $suse; then # a VM kept from an earlier test: these packages, even if the version is the same
 	rpm -U --force --quiet "$T"/pkg/*.rpm && systemctl restart clifrd
 else
 	dpkg -i "$T"/pkg/*.deb >/dev/null && systemctl restart clifrd
@@ -28,10 +36,13 @@ fi
 # Nothing of the new run is on disk before its first flush (5 min by
 # default); until then the latest moment is the old run's shutdown, when
 # its connections were closed.
+# e2e and truth make their own recordings: no wait for them alone.
 t0=$(date +%s)
 recorded_to() { date -d "$(clifr info 2>/dev/null | awk '/^Recording:/ {print $5, $6}')" +%s 2>/dev/null || echo 0; }
-until [ "$(recorded_to)" -gt "$t0" ] || [ $(($(date +%s) - t0)) -gt 400 ]; do sleep 10; done
-echo "   first data of this run readable after $(($(date +%s) - t0)) s"
+if has service || has tls || has sos; then
+	until [ "$(recorded_to)" -gt "$t0" ] || [ $(($(date +%s) - t0)) -gt 400 ]; do sleep 10; done
+	echo "   first data of this run readable after $(($(date +%s) - t0)) s"
+fi
 command -v clifrd >/dev/null && ok "packages installed: $(clifrd --version)" || bad "packages not installed"
 
 if has service; then
@@ -50,9 +61,9 @@ if has service; then
 	n=$(echo "$out" | grep -vc '^#')
 	[ "$n" -gt 1 ] && ok "clifr as a member of the clifr group: ss -tan $n lines" || bad "clifr as the clifr group at $end: $(echo "$out" | tail -3)"
 	stat -c '%a %U:%G %n' /var/lib/clifr
-	if $rhel; then
-		d=$(grep -c 'avc: *denied.*clifrd' /var/log/audit/audit.log 2>/dev/null)
-		[ "${d:-0}" -eq 0 ] && ok "no SELinux denials for clifrd" || { bad "$d SELinux denials for clifrd"; grep 'avc: *denied.*clifrd' /var/log/audit/audit.log | sed 's/.*avc: *denied *//' | sort | uniq -c | head -20; }
+	if $rhel || $suse; then
+		d=$(denials | wc -l)
+		[ "${d:-0}" -eq 0 ] && ok "no SELinux denials for clifrd" || { bad "$d SELinux denials for clifrd"; denials | sed 's/.*avc: *denied *//' | sort | uniq -c | head -20; }
 	fi
 fi
 
@@ -150,8 +161,8 @@ if has tls; then
 	ready # the restart for --serve: 503 until the first sample (5-7 s on Alma 9; the checks above may take less)
 	c=$(scrape -u prom:vmtest-pw)
 	[ "$c" = 200 ] && ok "tls: metrics still 200 with both drop-ins" || bad "tls: metrics answered $c with both drop-ins"
-	if $rhel; then
-		n=$(grep -c 'avc: *denied.*clifrd' /var/log/audit/audit.log 2>/dev/null)
+	if $rhel || $suse; then
+		n=$(denials | wc -l)
 		[ "${n:-0}" -eq 0 ] && ok "tls: no SELinux denials" || bad "tls: $n SELinux denials"
 	fi
 	# Back to the shipped configuration.
@@ -161,7 +172,9 @@ if has tls; then
 	systemctl daemon-reload && systemctl restart clifrd
 fi
 
-if has sos; then
+if has sos && ! command -v sos >/dev/null && $suse; then
+	skip "sos: openSUSE has no sos package"
+elif has sos; then
 	rm -rf /var/tmp/sostest && mkdir -p /var/tmp/sostest
 	sos report -o clifr --batch -k clifr.window=10m --tmp-dir /var/tmp/sostest >/dev/null 2>&1
 	f=$(ls /var/tmp/sostest/sosreport-*.tar.xz 2>/dev/null | head -1)

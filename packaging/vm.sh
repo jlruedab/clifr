@@ -4,7 +4,9 @@
 #
 #   packaging/vm.sh up NAME IMAGE OSINFO   boot NAME from a cloud image in
 #                                          /var/lib/libvirt/images (copy on write);
-#                                          VM_BOOT=uefi: UEFI firmware (efi_pstore)
+#                                          VM_BOOT=uefi: UEFI firmware (efi_pstore;
+#                                          openSUSE Leap 16's cloud image needs it:
+#                                          with BIOS it hung before the network was up)
 #   packaging/vm.sh test NAME [WHAT]       install dist/'s packages and test;
 #                                          WHAT: service ebpf e2e truth tls sos (default all);
 #                                          CLIFR_TEST_RECORDER_ARGS: extra recorder
@@ -99,7 +101,7 @@ down)
 	sudo rm -f "$images/clifr-$n.qcow2" "$images/clifr-$n-seed.iso"
 	;;
 *)
-	sed -n '2,13p' "$0"
+	sed -n '2,15p' "$0"
 	exit 2
 	;;
 esac
