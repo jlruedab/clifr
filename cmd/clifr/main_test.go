@@ -70,7 +70,7 @@ func TestRunErrors(t *testing.T) {
 		{[]string{"--at", "now", "sar"}, "use --since and --until"},
 		{[]string{"ps", "aux", "--at", "now"}, "go before the command"},
 		{[]string{"--at", "now", "ps aux", "extra"}, "unexpected \"extra\""},
-		{[]string{"ps aux"}, "--at or --since is required"},
+		{[]string{"ps aux"}, "--at, --since or --now is required"},
 		{[]string{"--at", "now", "--since", "today", "ps aux"}, "either --at or --since"},
 		{[]string{"--at", "soon", "ps aux"}, "bad time"},
 		{[]string{"--since", "today", "--until", "yesterday", "ps aux"}, "is not after"},

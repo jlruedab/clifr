@@ -103,7 +103,24 @@ With `--host` the `# remote:` line names the host instead. A moment (`--at`) aft
 # warning: the recording ends at 2026-11-05 13:15:02, 4m33s before the end of the range (2026-11-05 13:19:35): nothing later is in this answer. clifrd writes to disk every 5m0s, ...
 ```
 
-clifrd keeps the newest samples in memory and writes them every flush interval (`intervals.flush`, 5 minutes by default), so the last minutes before now are not on disk yet: ask again after the next flush.
+clifrd keeps the newest samples in memory and writes them every flush interval (`intervals.flush`, 5 minutes by default), so the last minutes before now are not on disk yet. On the recorded host itself, `--now` has them written at once.
+
+**The present: `--now`** (since 0.7.0)
+
+```sh
+clifr --now "ps aux"                        # this moment, also kept in the recording
+clifr --now "ss -tnp"
+clifr --now "lsof -p 1234"
+clifr --now --since "10 minutes ago" events # a range that ends now
+```
+
+clifrd takes a sample, writes it with everything still in memory, and clifr shows that sample: in all about 0.3 s on a desktop, 1 to 2 s on a busy server. For `lsof`, `ss` and `netstat` it also reads every process's open files or every socket at that moment, as needed.
+
+- **Where.** On the recorded host, as root or a member of the `clifr` group, with clifrd 0.7.0 or later running as the service. Not with `--at`, `--until`, `--host`, a bundle, `clifr diff` or `clifr tui`.
+- **At most one sample every 10 s** (up to a minute apart where a sample is slow). A command within that time shows the same sample, and a `#` line gives its age. So several commands in a row describe one moment.
+- **Refused** while clifrd is above its event budget or near its memory limit, or cannot write. You then get the last sample on disk, with a warning that says so.
+- **A little older than now:** what clifrd reads once a minute (`sysctl`, `slabtop`, `lsblk`, `lsipc`, `lscpu`…) and `df`'s usage (up to one sample old).
+- Each new sample is a log line in clifrd's journal, with the user and process that asked.
 
 ### What is recorded: `clifr info`
 
@@ -853,6 +870,8 @@ clifr free
 ```
 
 A time on the command line replaces the variables of the other form: `--at` ignores `CLIFR_SINCE` and `CLIFR_UNTIL`, and `--since` or `--until` ignores `CLIFR_AT` (with only one of `--since` and `--until` given, the variable fills the other). With no time on the command line, `CLIFR_AT` together with `CLIFR_SINCE` or `CLIFR_UNTIL` is an error.
+
+`--now` ignores all three. `CLIFR_LIVE_SOCKET` is the socket `--now` asks on, if not `/run/clifr/live.sock`.
 
 `sudo` drops these variables. Run clifr as a member of the `clifr` group, or pass them through: `sudo --preserve-env=CLIFR_SINCE,CLIFR_UNTIL clifr vmstat`.
 
@@ -2203,6 +2222,7 @@ Options on the command line override the file. `CLIFR_DATA_DIR` in the environme
 |---|---|---|---|
 | `-C`, `--config FILE` | | `/etc/clifr/clifrd.yml` | Configuration file. A missing default file is not an error. |
 | `-D`, `--data-dir DIR` | `data_dir` | `/var/lib/clifr` | Where the recording is kept. |
+| `--live-socket WHERE` | `live_socket` | `auto` | The local socket of `clifr --now`: `auto` (`/run/clifr/live.sock` under the service), `off` or a path. |
 | `--retention DUR` | `retention` | `72h` | Delete data older than this (`0` = keep). |
 | `--max-size SIZE` | `max_size` | `2G` | Size cap; the oldest hours go first (`0` = none). |
 | `--protect-files` | `protect_files` | `true` | Make finished files immutable: an accidental `rm -rf` leaves them (`--protect-files=false`: off). |
@@ -2263,6 +2283,7 @@ Subcommands:
 | `ProtectSystem=strict`, `ProtectHome=read-only` | | Read-only everywhere except `/var/lib/clifr`. |
 | `RestrictAddressFamilies=AF_NETLINK AF_UNIX` | | No IP sockets: the recorder cannot send anything over the network. |
 | `SystemCallFilter=` | `@system-service bpf perf_event_open` | Only the system calls a service needs, plus the two for eBPF; anything else fails with `EPERM` (`SystemCallErrorNumber=EPERM`). |
+| `RuntimeDirectory=clifr`, `RuntimeDirectoryMode=0750` | | `/run/clifr/live.sock`, the socket of `clifr --now`: a local file, not a network port, for root and the `clifr` group. |
 | `Group=clifr`, `UMask=0027`, `StateDirectoryMode=0750` | | The recording is readable by root and the `clifr` group only. |
 
 Examples of drop-ins:

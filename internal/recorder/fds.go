@@ -83,7 +83,8 @@ func (r *Recorder) walkFDs(ts int64, all bool, b *store.Batch) int {
 	if all && r.heldMode() {
 		r.fdWalks++
 		every := r.cfg.FDFullEvery
-		full = every <= 1 || r.fdWalks%uint64(every) == 1
+		// clifr --now lsof: every process is read, none presumed unchanged.
+		full = every <= 1 || r.fdWalks%uint64(every) == 1 || r.nowReq.Files
 	}
 	walked, presumed := 0, 0
 	checked, refused := 0, 0 // work at the last memory check; processes refused this walk
@@ -276,13 +277,14 @@ func (r *Recorder) presumeFiles(p *procEntry, ts int64, names sockNames, b *stor
 }
 
 // storeHeld writes a held-mode entry once it qualifies: seen in two
-// consecutive walks, or a deleted file (at once).
+// consecutive walks, or a deleted file or a walk on request (at once: clifr
+// --now lsof lists what is open now).
 func (r *Recorder) storeHeld(p *procEntry, k fileKey, e *fileEntry, names sockNames, b *store.Batch) {
 	if !r.heldMode() || e.id != 0 {
 		return
 	}
 	deleted := strings.HasSuffix(k.target, " (deleted)")
-	if e.walks < 2 && !deleted {
+	if e.walks < 2 && !deleted && !r.nowReq.Files {
 		return
 	}
 	// Each new held file costs a stat, an fdinfo read and a row: 2.4

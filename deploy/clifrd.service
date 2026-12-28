@@ -28,6 +28,9 @@ RestartSec=30s
 Group=clifr
 StateDirectory=clifr
 StateDirectoryMode=0750
+# /run/clifr/live.sock (clifr --now), for the same readers.
+RuntimeDirectory=clifr
+RuntimeDirectoryMode=0750
 UMask=0027
 
 # Resource limits: the recorder must never compete with the real workload.

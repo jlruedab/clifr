@@ -1,5 +1,10 @@
 # Release notes
 
+## Unreleased (0.7.0)
+
+- **`clifr --now "COMMAND"`** shows the present: clifrd takes a sample, writes it to disk at once and clifr shows it. Every recorded command that takes a moment works, and `--now --since T` is a range that ends now. On the recorded host only, as root or a member of the `clifr` group; at most one sample every 10 s. See the user guide, "Time".
+- clifrd's service now has a local socket for it, `/run/clifr/live.sock` (root and the `clifr` group). It opens no network port. `live_socket: off` in `clifrd.yml` turns it off; remove that line before going back to 0.6.1 or older, which refuses settings it does not know.
+
 ## clifr 0.6.1 (pre-release), 2026-12
 
 Packages for arm64, a repository for apt, dnf and zypper, openSUSE, and a fix for failed commands recorded without all their arguments.

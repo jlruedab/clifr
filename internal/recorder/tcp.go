@@ -791,7 +791,7 @@ func (r *Recorder) prepareKeyframe(ts int64) bool {
 	t := r.tcp
 	since := time.Since(t.lastKeyframe)
 	lost := t.lostEvents()
-	if t.keyframes > 0 && since < r.cfg.KeyframeInterval {
+	if t.keyframes > 0 && since < r.cfg.KeyframeInterval && !r.nowReq.Sockets {
 		if lost == t.lostAtKeyframe || since < keyframeAfterLoss {
 			return false
 		}

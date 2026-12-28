@@ -1,7 +1,9 @@
 package pqstore
 
 import (
+	"errors"
 	"strings"
+	"time"
 
 	"clifr/internal/store"
 )
@@ -11,6 +13,31 @@ import (
 func (s *Store) RequestFlush(reason string) {
 	s.requested.Store(&reason)
 }
+
+// FlushNow writes what the store holds, right after a sample was written to
+// it (clifr --now); unlike Flush it returns a failure. It does not try while
+// an earlier one waits for its retry. For the goroutine that calls Write.
+func (s *Store) FlushNow() error {
+	if len(s.samples) == 0 {
+		return nil // that Write flushed
+	}
+	if !time.Now().Before(s.retryAt) {
+		if err := s.Flush(); err != nil {
+			return err
+		}
+	}
+	if time.Now().Before(s.retryAt) {
+		if s.writeErr != nil {
+			return s.writeErr
+		}
+		return errors.New("the disk is full")
+	}
+	return nil
+}
+
+// Flushed returns the last sample and the last fd walk on disk in this run
+// (unix ms; 0: none yet). For the goroutine that calls Write.
+func (s *Store) Flushed() (sample, files int64) { return s.flushedAny, s.flushedFD }
 
 // earlyKernel are kernel messages at error level that often come shortly
 // before a hang or a crash; any message at crit, alert or emerg level

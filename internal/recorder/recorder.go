@@ -19,6 +19,7 @@ import (
 
 	"clifr/internal/bpfproc"
 	"clifr/internal/bpftcp"
+	"clifr/internal/live"
 	"clifr/internal/metrics"
 	"clifr/internal/pqstore"
 	"clifr/internal/procfs"
@@ -175,6 +176,12 @@ type Recorder struct {
 	heapNow         func() uint64 // the heap with its uncollected garbage (heapObjects)
 	lastCmdlineCut  int64         // of those, already reported
 	afterSample     func()        // test hook
+	// clifr --now (now.go): requests for the loop; what the sample being
+	// taken must read; the last answer; closed when Run ends.
+	nowCh   chan nowCall
+	nowReq  live.Request
+	nowLast atomic.Pointer[nowState]
+	stopped chan struct{}
 	// With cfg.Metrics: the next snapshot, built by the sampling loop, and
 	// the published one, read by /metrics (never changed once published).
 	live metrics.Snapshot
@@ -251,6 +258,7 @@ func New(cfg Config, logger *Logger) (*Recorder, error) {
 	}
 	r := &Recorder{cfg: cfg, fs: fs, db: db, log: logger, redact: redact, heapLive: liveHeap, heapNow: heapObjects, boot: preciseBootMS(fs, btime), sys: newSysSampler(cfg.ProcRoot),
 		procs: map[procKey]*procEntry{}, ids: map[string]int64{},
+		nowCh: make(chan nowCall, 16), stopped: make(chan struct{}),
 		socks: map[sockKey]*sockEntry{}, byInode: map[uint64]*sockEntry{}, owners: map[ownKey]*ownEntry{},
 		evProcs: map[procKey]*evProc{}, evByPID: map[int]procKey{}, byPID: map[int]*procEntry{}, cgroups: map[string]cgroupSeen{}}
 	rp = r
@@ -466,6 +474,7 @@ func (r *Recorder) nextID(table string) int64 {
 // The store's Close error (rows it could not write at the stop) is returned.
 func (r *Recorder) Run(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, r.db.Close()) }()
+	defer close(r.stopped)
 	stopEvents, err := r.startEvents(ctx)
 	if err != nil {
 		return err
@@ -541,6 +550,18 @@ func (r *Recorder) Run(ctx context.Context) (err error) {
 			select {
 			case <-ctx.Done():
 				return r.shutdown()
+			case c := <-r.nowCh:
+				sampled, walked, err := r.serveNow(c)
+				if err != nil {
+					return fmt.Errorf("sample: %w", err)
+				}
+				if walked {
+					lastFD = time.Now()
+				}
+				if sampled {
+					nextSys = time.Now().Add(sysEvery) // the sample took them
+				}
+				continue
 			case <-time.After(d):
 			}
 			if r.tcp != nil && time.Until(next) > 0 {
@@ -731,7 +752,7 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 		}
 		// After the keyframe, which may adopt connections the events missed.
 		// Verify compares nethogs from a checkpoint to the sample at its end.
-		r.readTraffic(ts, dump, r.verifySample || r.bgRuns["nethogs"] != nil, &b)
+		r.readTraffic(ts, dump, r.verifySample || r.nowReq.Sockets || r.bgRuns["nethogs"] != nil, &b)
 		r.trafficRows(ts, &b)
 		r.flushTCP(ts, &b)
 		b.Stats = append(b.Stats, r.tcp.stats(ts)...)

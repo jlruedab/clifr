@@ -457,6 +457,7 @@ Every setting, the configuration file and the unit's limits are explained in the
 | `--event-budget-retransmits` | 1000 | TCP retransmits (and tail loss probes) a second recorded; above it only counted, in the kernel, in an `events_shed` guard event; `0` = no limit |
 | `--protect-files` | on | make finished files immutable (`chattr +i`; the integrity log append-only), so an accidental `rm -rf` leaves them, root's too; clifrd clears the flag before it compacts or expires a file. Checked with `rm -rf --no-preserve-root /` on ext4 and XFS (2026-12-13). Against accidents, not an intruder with root; `clifrd unprotect` undoes it, `--protect-files=false` turns it off; `clifrd unprotect` before going back to a version older than 0.5.0 |
 | `--redact` | none | regular expression masked (as `***`) in command lines before they are stored; repeatable; with capture groups only the groups are masked |
+| `--live-socket` | auto | Unix socket on which `clifr --now` asks for a sample: `auto` (`/run/clifr/live.sock` under the systemd unit, none when clifrd is run by hand), `off` or a path; mode 660, for root and the `clifr` group |
 | `--metrics` | off | serve Prometheus metrics at `ADDR/metrics` (e.g. `127.0.0.1:9100`; other addresses need TLS from `--metrics-tls-config`): Node Exporter's names for CPU, memory, load, disks, network interfaces, file systems and pressure, and `clifr_*` for the recorder itself; from the last sample (no file read per scrape). Under the systemd unit it also needs the drop-in `/usr/share/clifr/clifrd-metrics.conf`; if the port cannot be opened clifrd logs it and records without metrics |
 | `--metrics-tls-config` | none | TLS and basic authentication for `--metrics`, in Node Exporter's web configuration format (its `--web.config.file`: `tls_server_config`, `basic_auth_users`, `http_server_config.headers`); reloaded when the file or its certificates change |
 | `--serve` | off | serve the recording's files to `clifr --host` on another machine at `ADDR` (e.g. `:8443`): every request needs a token (`clifrd token new`), and TLS with clifrd's own self-signed certificate (made at first start, its fingerprint logged; clifr pins it) except on a loopback address. Under the systemd unit it also needs the drop-in `/usr/share/clifr/clifrd-serve.conf`; if it cannot serve (no token, the port) clifrd logs it and records anyway |
@@ -1387,6 +1388,18 @@ chooses one; a line on stderr says when a style other than current is used.
   source, guard-rail changes and the data kept per day recorded (finished hours
   only, time without samples left out).
 
+### The present: `clifr --now`
+
+`clifr --now "ss -tnp"` asks the clifrd of this host, over a local socket
+(`/run/clifr/live.sock`, root and the `clifr` group), for a sample that is
+written to disk at once, and shows it. For `lsof`, `ss` and `netstat` clifrd
+also reads every open file or socket then. With `--since` it is a range that
+ends now. clifrd takes at most one such sample every 10 s, and further apart
+where one takes more than half a second; commands in between share it and say
+its age. Measured on 2026-12-28 (22 CPUs): 0.05–0.16 s of CPU a request on a
+desktop; at the busy load, a client asking in a loop cost clifrd 0.12 of a
+core and no sample was skipped.
+
 ### Bundles and sos report
 
 `clifrd bundle` writes the recording, or what a window of it needs, as one
@@ -1860,7 +1873,8 @@ continuous eBPF tracer, not a metrics exporter.
 
 ## Limitations
 
-- **The latest minutes cannot be queried**: clifrd keeps rows in memory
+- **The latest minutes are not on disk** until the next flush; `clifr --now`
+  has them written at once (see "Querying"). Otherwise clifrd keeps rows in memory
   and writes them every `--flush-interval` (5 minutes), so a moment after
   the last flush is refused ("after the end of the recording ... clifrd
   writes to disk every 5m0s"), like a moment in a gap of the recording.
