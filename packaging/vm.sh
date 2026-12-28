@@ -43,10 +43,11 @@ bins)
 	rm -rf $b && mkdir -p $b/bin
 	CGO_ENABLED=0 go test -c -tags e2e -o $b/e2e.test ./test/e2e
 	# The truth test links DuckDB: built like the package's clifr (glibc 2.28).
+	builder=$(${DOCKER:-docker} images -q clifr-builder | head -1) # the newest: build.sh made it
+	[ -n "$builder" ] || { echo "no clifr-builder image: run packaging/build.sh first" >&2; exit 1; }
 	${DOCKER:-docker} run --rm -v "$PWD/dist/.cache/go:/usr/local/go:ro" -v "$(go env GOMODCACHE):/gomod:ro" -v "$PWD:/src" \
 		-e GOMODCACHE=/gomod -e GOFLAGS=-mod=mod -e GOCACHE=/src/dist/.cache/gocache -e GOTOOLCHAIN=local -e GOPROXY=off \
-		-w /src rockylinux:8 bash -euc "
-			dnf -q -y install gcc-toolset-13-gcc-c++ >/dev/null
+		-w /src "$builder" bash -euc "
 			source /opt/rh/gcc-toolset-13/enable
 			CGO_ENABLED=1 /usr/local/go/bin/go test -c -buildvcs=false -tags truth -o $b/truth.test ./test/truth
 			chown -R $(stat -c %u:%g .) dist"
