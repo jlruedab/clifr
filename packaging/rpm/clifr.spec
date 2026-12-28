@@ -10,7 +10,7 @@ Summary:        Shows what ps, ss, lsof, vmstat and others printed at a past mom
 License:        AGPL-3.0-only
 URL:            %{homepage}
 Packager:       Jorge L. Rueda B. <jlrueda@gmail.com>
-ExclusiveArch:  x86_64
+ExclusiveArch:  x86_64 aarch64
 
 %description
 clifr rebuilds the output of ps, lsof, ss, netstat, vmstat, mpstat, iostat,

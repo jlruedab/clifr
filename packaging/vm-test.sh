@@ -18,20 +18,20 @@ echo "== $(. /etc/os-release; echo "$PRETTY_NAME"), kernel $(uname -r), SELinux 
 
 if ! command -v clifrd >/dev/null; then
 	if $rhel; then
-		dnf -q -y install "$T"/pkg/*.rpm lsof sysstat sos >/dev/null 2>&1
+		dnf -q -y install "$T"/pkg/*."$(uname -m)".rpm lsof sysstat sos >/dev/null 2>&1
 		systemctl enable --now clifrd
 	elif $suse; then # no sos package in openSUSE (it has supportutils)
-		out=$(zypper -n --gpg-auto-import-keys install --allow-unsigned-rpm "$T"/pkg/*.rpm lsof sysstat curl openssl 2>&1) ||
+		out=$(zypper -n --gpg-auto-import-keys install --allow-unsigned-rpm "$T"/pkg/*."$(uname -m)".rpm lsof sysstat curl openssl 2>&1) ||
 			echo "$out" | tail -15
 		systemctl enable --now clifrd
 	else
-		apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "$T"/pkg/*.deb lsof sysstat sosreport >/dev/null 2>&1
+		apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "$T"/pkg/*_"$(dpkg --print-architecture)".deb lsof sysstat sosreport >/dev/null 2>&1
 	fi
 	usermod -aG clifr tester
 elif $rhel || $suse; then # a VM kept from an earlier test: these packages, even if the version is the same
-	rpm -U --force --quiet "$T"/pkg/*.rpm && systemctl restart clifrd
+	rpm -U --force --quiet "$T"/pkg/*."$(uname -m)".rpm && systemctl restart clifrd
 else
-	dpkg -i "$T"/pkg/*.deb >/dev/null && systemctl restart clifrd
+	dpkg -i "$T"/pkg/*_"$(dpkg --print-architecture)".deb >/dev/null && systemctl restart clifrd
 fi
 # Nothing of the new run is on disk before its first flush (5 min by
 # default); until then the latest moment is the old run's shutdown, when

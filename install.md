@@ -30,7 +30,7 @@ Once it is installed, continue with the [user guide](userguide.md).
 
 | | Requirement |
 |---|---|
-| Architecture | x86_64 (the packages). arm64 has no packages; built from source it passes the unit tests, the eBPF self-test and the end-to-end test on Ubuntu 22.04 and 24.04. On Raspberry Pi OS (a Raspberry Pi 4) it records by sampling only, see below. |
+| Architecture | x86_64 and arm64 (from 0.6.1). arm64 is tested less: its packages in an emulated Ubuntu 24.04 VM and, installed without starting the service, in Rocky Linux 8; the unit, eBPF and end-to-end tests on Ubuntu 22.04 and 24.04. On Raspberry Pi OS (a Raspberry Pi 4) it records by sampling only, see below. |
 | Kernel | Linux with BTF type information, i.e. the file `/sys/kernel/btf/vmlinux` exists. That is the case on RHEL 8.2 and later, RHEL 9, Ubuntu 22.04 and later, current Debian, and openSUSE Leap 16 and Tumbleweed. |
 | Distributions tested | Ubuntu 26.04 (kernel 7.0, bare metal, weeks of use), and in VMs on 2026-10-20: Rocky Linux 8.10 (kernel 4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, SELinux enforcing), Ubuntu 22.04.5 (5.15); later also AlmaLinux 10, Debian 13, Ubuntu 24.04 and openSUSE Leap 16.0 (6.12) and Tumbleweed (snapshot 20261225, 7.3), both SELinux enforcing, 2026-12-27. |
 | systemd | Required by the packages (the recorder runs as a service). |
@@ -64,24 +64,25 @@ sha256sum -c --ignore-missing SHA256SUMS # each downloaded package: OK
 
 ### From the source
 
-Packages are built from the source tree with `packaging/build.sh`, which needs Docker (the CLI is built in a Rocky Linux 8 container so it runs on glibc 2.28):
+Packages are built from the source tree with `packaging/build.sh`, on an x86_64 machine with Docker (the CLI is built in a Rocky Linux 8 container so it runs on glibc 2.28; the arm64 packages are cross-compiled there). The first build makes that container image, which takes a few minutes:
 
 ```sh
 git clone https://github.com/jlruedab/clifr && cd clifr
 packaging/build.sh                         # or: DOCKER="sudo docker" packaging/build.sh
+                                           # x86_64 only: ARCHES=amd64 packaging/build.sh
 ls dist/
 ```
 
-`dist/` then holds four files. Built at a release tag (`git checkout v0.6.0`), they carry that version (`clifrd_0.6.0_amd64.deb`, `clifrd-0.6.0-1.x86_64.rpm`). Otherwise the version is a snapshot of the next release, taken from the last git commit: its time in UTC (date and time to the second), then its hash, so a package built from a later commit always installs as an upgrade, and the release itself as an upgrade of its snapshots:
+`dist/` then holds eight files: a `.deb` and an `.rpm` of each program for x86_64 (`amd64`, `x86_64` in the names) and for arm64 (`arm64`, `aarch64`). Built at a release tag (`git checkout v0.6.1`), they carry that version (`clifrd_0.6.1_amd64.deb`, `clifrd-0.6.1-1.x86_64.rpm`). Otherwise the version is a snapshot of the next release, taken from the last git commit: its time in UTC (date and time to the second), then its hash, so a package built from a later commit always installs as an upgrade, and the release itself as an upgrade of its snapshots:
 
 ```
-clifr_0.6.0~git20261105.142233.6f30dcebea9e_amd64.deb
-clifrd_0.6.0~git20261105.142233.6f30dcebea9e_amd64.deb
-clifr-0.6.0-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
-clifrd-0.6.0-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
+clifr_0.6.1~git20261105.142233.6f30dcebea9e_amd64.deb
+clifrd_0.6.1~git20261105.142233.6f30dcebea9e_amd64.deb
+clifr-0.6.1-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
+clifrd-0.6.1-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
 ```
 
-Copy the two files for your distribution to the host.
+Copy the two files for your distribution and architecture to the host (`uname -m`: `x86_64` or `aarch64`).
 
 What the packages contain:
 
@@ -103,7 +104,7 @@ What the packages contain:
 Install both packages with apt, which also installs their dependencies:
 
 ```sh
-sudo apt install ./clifrd_*_amd64.deb ./clifr_*_amd64.deb
+sudo apt install ./clifrd_*_amd64.deb ./clifr_*_amd64.deb   # on arm64: ..._arm64.deb
 ```
 
 What the installation does:
@@ -129,7 +130,7 @@ Now [check the installation](#check-the-installation).
 Install both packages with dnf:
 
 ```sh
-sudo dnf install ./clifrd-*.x86_64.rpm ./clifr-*.x86_64.rpm
+sudo dnf install ./clifrd-*.x86_64.rpm ./clifr-*.x86_64.rpm   # on arm64: ....aarch64.rpm
 ```
 
 On RPM-based distributions a newly installed service is **not** started automatically (the distribution's presets decide). Enable and start it:

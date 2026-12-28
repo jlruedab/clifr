@@ -9,14 +9,14 @@ if command -v apt-get >/dev/null; then
 	export DEBIAN_FRONTEND=noninteractive
 	install_sos() { apt-get -qq install -y sosreport >/dev/null 2>&1; }
 	remove_sos() { apt-get -qq purge -y sosreport 2>&1 | grep -i 'warning' || true; }
-	apt-get -qq install -y /dist/*.deb >/dev/null 2>&1
+	apt-get -qq install -y /dist/*_"$(dpkg --print-architecture)".deb >/dev/null 2>&1
 	files() { dpkg -L clifr clifrd; }
 	sos_dirs() { ls -d /usr/lib/python3/dist-packages/sos 2>/dev/null || true; }
 	plugins_dir() { echo /usr/lib/python3/dist-packages/sos/report/plugins; }
 else
 	install_sos() { dnf -q -y install sos >/dev/null 2>&1; }
 	remove_sos() { dnf -q -y remove sos 2>&1 | grep -i 'warning\|error' || true; }
-	dnf -q -y install /dist/*.rpm >/dev/null 2>&1
+	dnf -q -y install /dist/*."$(uname -m)".rpm >/dev/null 2>&1
 	files() { rpm -ql clifr clifrd; }
 	sos_dirs() { ls -d /usr/lib/python3*/site-packages/sos 2>/dev/null || true; }
 	plugins_dir() { rpm -ql sos | sed -n 's|/__init__.py$||p' | grep 'report/plugins$'; }

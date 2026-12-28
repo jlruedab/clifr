@@ -336,8 +336,9 @@ and has not been tested:
    (ground truth 43/43), with the same false failure. openSUSE has no sos
    package. arm64: built from source on GitHub's
    runners (Ubuntu 22.04 and 24.04, kernels 6.8 and 7.0, 2026-12-27), the unit
-   tests, `--test-ebpf` in all three modes and the end-to-end test pass. There
-   are no arm64 packages; not tested there: the ground truth, long recordings
+   tests, `--test-ebpf` in all three modes and the end-to-end test pass. The
+   arm64 packages (from 0.6.1) are tested in an emulated Ubuntu 24.04 VM and, without
+   the service, in Rocky Linux 8 (2026-12-28); not tested there: the ground truth, long recordings
    and cost. Raspberry Pi OS (Trixie, kernel 6.18, 2026-12-27, in QEMU, without
    systemd): its kernel has neither BTF nor the proc connector, so clifrd only
    samples: processes and connections that live between two samples are missed.
@@ -352,7 +353,7 @@ and has not been tested:
    release; on small machines it can be lowered by hand (see the user guide,
    [Memory: what to expect and how to use less](userguide.md#memory-what-to-expect-and-how-to-use-less)),
    and a measured low-memory profile is planned.
-6. **Packages, but no repository.** The .deb and .rpm packages (x86_64),
+6. **Packages, but no repository.** The .deb and .rpm packages (x86_64; arm64 from 0.6.1),
    the bundle and the sos plugin are tested in containers and VMs (see
    [Build](#build) and the [installation guide](install.md)), under the
    AGPL-3.0 ([License](#license)). They are published as GitHub releases

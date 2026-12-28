@@ -16,7 +16,7 @@ On `master`, not yet in a package.
 
 **openSUSE Tumbleweed** (snapshot 20261225, kernel 7.3): tested the same way. The style `opensuse-tumbleweed` also follows its newer `w`, `ps auxf`, `netstat -s`, `-i` and `-ie`, and `lsof`. Not followed: the columns of `atop` 2.13 and the new lines of `lscpu` and `lsmem`.
 
-**arm64, from source** (there are no arm64 packages): on Ubuntu 22.04 and 24.04 (GitHub's runners, kernels 6.8 and 7.0) the unit tests, the eBPF self-test in all three modes and the end-to-end test pass. Raspberry Pi OS (Trixie, kernel 6.18, tested in QEMU, without systemd) is recorded by sampling only: short-lived processes and connections, those between two samples, are lost.
+**arm64 packages**: `.deb` (`arm64`) and `.rpm` (`aarch64`) beside the x86_64 ones, for glibc 2.28 or later as those. Tested in an emulated Ubuntu 24.04 VM (the service, recording at the full level) and, without the service, in Rocky Linux 8. On Ubuntu 22.04 and 24.04 (GitHub's runners, kernels 6.8 and 7.0) the unit tests, the eBPF self-test in all three modes and the end-to-end test pass. Raspberry Pi OS (Trixie, kernel 6.18, tested in QEMU, without systemd) is recorded by sampling only: short-lived processes and connections, those between two samples, are lost.
 
 ## clifr 0.6.0 (pre-release), 2026-12
 
