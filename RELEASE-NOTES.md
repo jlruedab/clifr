@@ -1,22 +1,53 @@
 # Release notes
 
-## Unreleased (after 0.6.0)
+## clifr 0.6.1 (pre-release), 2026-12
 
-On `master`, not yet in a package.
+Packages for arm64, a repository for apt, dnf and zypper, openSUSE, and a fix for failed commands recorded without all their arguments.
+
+### Install or upgrade from the repository
+
+New: apt, dnf and zypper can install clifr and keep it up to date. The [installation guide](https://github.com/jlruedab/clifr/blob/master/install.md#from-the-repository) has the commands for each distribution. If you installed downloaded packages before, add the repository and install again: it upgrades them, and the recording and `/etc/clifr/clifrd.yml` stay.
+
+### Downloads
+
+| File | What |
+|---|---|
+| x86_64: [`clifrd_0.6.1_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifrd_0.6.1_amd64.deb), [`clifrd-0.6.1-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifrd-0.6.1-1.x86_64.rpm)<br>arm64: [`clifrd_0.6.1_arm64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifrd_0.6.1_arm64.deb), [`clifrd-0.6.1-1.aarch64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifrd-0.6.1-1.aarch64.rpm) | the recorder: a static Go binary, the systemd unit, the sos plugin |
+| x86_64: [`clifr_0.6.1_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifr_0.6.1_amd64.deb), [`clifr-0.6.1-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifr-0.6.1-1.x86_64.rpm)<br>arm64: [`clifr_0.6.1_arm64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifr_0.6.1_arm64.deb), [`clifr-0.6.1-1.aarch64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/clifr-0.6.1-1.aarch64.rpm) | the query tool (needs glibc 2.28 or later) |
+| [`SHA256SUMS`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/SHA256SUMS), [`SHA256SUMS.asc`](https://github.com/jlruedab/clifr/releases/download/v0.6.1/SHA256SUMS.asc) | checksums, and their signature |
+
+Check the download before installing, with the same release key as before ([`KEYS`](https://raw.githubusercontent.com/jlruedab/clifr/v0.6.1/KEYS), fingerprint `2AD0 6804 EA2D 2396 1971  79AC 6336 C307 D721 2C5F`):
+
+```sh
+gpg --import KEYS                       # once: the release key, from the repository
+gpg --verify SHA256SUMS.asc SHA256SUMS  # must say "Good signature"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+### Upgrading from 0.6.0
+
+```sh
+sudo apt install ./clifrd_0.6.1_amd64.deb ./clifr_0.6.1_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./clifrd-0.6.1-1.x86_64.rpm ./clifr-0.6.1-1.x86_64.rpm  # RHEL, Rocky, Alma
+sudo zypper install --allow-unsigned-rpm ./clifrd-0.6.1-1.x86_64.rpm ./clifr-0.6.1-1.x86_64.rpm  # openSUSE
+```
+
+- The recording's format is the same (schema 21): 0.6.0 and 0.6.1 read each other's recordings, and either clifrd can be installed over the other. Nothing changes in `clifrd.yml` or the unit.
+- From 0.5.0 or older, read "Upgrading" of 0.6.0 (and of 0.5.0) below first.
+- Tested in virtual machines with Rocky Linux 8, AlmaLinux 9 and 10, Ubuntu 22.04 and 24.04, Debian 13, openSUSE Leap 16 and Tumbleweed: the upgrade from 0.6.0, back to it and again; the service, the eBPF self-test in three modes, the end-to-end test and the ground truth (43 of 43 checks in each).
+
+### What's new
+
+**arm64 packages**: `.deb` (`arm64`) and `.rpm` (`aarch64`), for glibc 2.28 or later as the x86_64 ones. They are tested less: in an emulated Ubuntu 24.04 VM (the service, recording at the full level, the eBPF self-test in three modes) and, without the service, in Rocky Linux 8. Built from source, the unit tests and the end-to-end test pass on Ubuntu 22.04 and 24.04. Not tested on arm64: the ground truth, long recordings and the cost. Raspberry Pi OS (Trixie, kernel 6.18) is recorded by sampling only: its kernel has neither BTF nor the proc connector, so processes and connections that start and end between two samples are lost.
+
+**openSUSE Leap 16 and Tumbleweed**: installed with zypper, recorded at the full level with SELinux enforcing. clifr prints as their own tools do (`--style opensuse-leap-16`, `opensuse-tumbleweed`, chosen by itself for a recording made there): `df` with devtmpfs, GNU coreutils' `who` and `uptime`, `wtmpdb`'s `last`; for Tumbleweed (snapshot 20261225) also its newer `w`, `ps auxf`, `netstat -s`, `-i` and `-ie`, and `lsof`. Not followed there: the columns of `atop` 2.13 and the new lines of `lscpu` and `lsmem`.
 
 **Fixed:**
-- **Failed commands with an empty argument lost the rest of their arguments**: `prog "one arg" "" three` was recorded as `prog "one arg"` (`clifr execsnoop -x`). Seen on the kernels of RHEL 8 and 9 and Ubuntu 22.04 and 24.04 (4.18, 5.14, 5.15, 6.8), not on 7.0. Commands that started were not affected. Existing recordings stay as they are: the missing arguments were never stored.
+- **Failed commands with an empty argument lost the rest of their arguments**: `prog "one arg" "" three` was recorded as `prog "one arg"` (`clifr execsnoop -x`). Seen on RHEL 8 and 9, Ubuntu 22.04 and 24.04, Debian 13 and openSUSE Leap 16 (kernels 4.18 to 6.12), not on RHEL 10 or on Linux 7. Commands that started were not affected. Existing recordings stay as they are: the missing arguments were never stored.
 - **clifrd said "proc connector" where the kernel sends no process events.** On a kernel with neither BTF nor the proc connector (Raspberry Pi OS), the log, `clifrd doctor` and `clifr info` named it as the source although no event ever came. They now say that there are none: processes that start and end between two samples are missed.
 - **UDP sockets were missing, without a warning, where the kernel cannot list them over netlink** (built without `CONFIG_INET_UDP_DIAG`, as Raspberry Pi OS). clifrd now reads them from `/proc/net/udp` and `udp6`.
 - Without BTF, `clifrd doctor` and the log give the reason once, not once per variant of the eBPF programs.
-
 - `clifrd --test-ebpf` reported a false failure ("oom kill: victim and its RSS") on openSUSE Leap 16 and Tumbleweed: its limit left out the pages of the clifrd binary itself. The recorded value was right.
-
-**openSUSE Leap 16**: the 0.6.0 packages install with `zypper install --allow-unsigned-rpm` and record at the full level (tested in a VM, SELinux enforcing). clifr now prints as its tools do (`--style opensuse-leap-16`, chosen by itself for a recording made there): `df` with devtmpfs, GNU coreutils' `who` and `uptime`, and `wtmpdb`'s `last`.
-
-**openSUSE Tumbleweed** (snapshot 20261225, kernel 7.3): tested the same way. The style `opensuse-tumbleweed` also follows its newer `w`, `ps auxf`, `netstat -s`, `-i` and `-ie`, and `lsof`. Not followed: the columns of `atop` 2.13 and the new lines of `lscpu` and `lsmem`.
-
-**arm64 packages**: `.deb` (`arm64`) and `.rpm` (`aarch64`) beside the x86_64 ones, for glibc 2.28 or later as those. Tested in an emulated Ubuntu 24.04 VM (the service, recording at the full level) and, without the service, in Rocky Linux 8. On Ubuntu 22.04 and 24.04 (GitHub's runners, kernels 6.8 and 7.0) the unit tests, the eBPF self-test in all three modes and the end-to-end test pass. Raspberry Pi OS (Trixie, kernel 6.18, tested in QEMU, without systemd) is recorded by sampling only: short-lived processes and connections, those between two samples, are lost.
 
 ## clifr 0.6.0 (pre-release), 2026-12
 

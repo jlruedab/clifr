@@ -30,7 +30,7 @@ Once it is installed, continue with the [user guide](userguide.md).
 
 | | Requirement |
 |---|---|
-| Architecture | x86_64 and arm64 (from 0.6.1). arm64 is tested less: its packages in an emulated Ubuntu 24.04 VM and, installed without starting the service, in Rocky Linux 8; the unit, eBPF and end-to-end tests on Ubuntu 22.04 and 24.04. On Raspberry Pi OS (a Raspberry Pi 4) it records by sampling only, see below. |
+| Architecture | x86_64 and, from 0.6.1, arm64. arm64 is tested less: its packages in an emulated Ubuntu 24.04 VM and, installed without starting the service, in Rocky Linux 8; the unit, eBPF and end-to-end tests on Ubuntu 22.04 and 24.04. On Raspberry Pi OS (a Raspberry Pi 4) it records by sampling only, see below. |
 | Kernel | Linux with BTF type information, i.e. the file `/sys/kernel/btf/vmlinux` exists. That is the case on RHEL 8.2 and later, RHEL 9, Ubuntu 22.04 and later, current Debian, and openSUSE Leap 16 and Tumbleweed. |
 | Distributions tested | Ubuntu 26.04 (kernel 7.0, bare metal, weeks of use), and in VMs on 2026-10-20: Rocky Linux 8.10 (kernel 4.18, SELinux enforcing), AlmaLinux 9.8 (5.14, SELinux enforcing), Ubuntu 22.04.5 (5.15); later also AlmaLinux 10, Debian 13, Ubuntu 24.04 and openSUSE Leap 16.0 (6.12) and Tumbleweed (snapshot 20261225, 7.3), both SELinux enforcing, 2026-12-27. |
 | systemd | Required by the packages (the recorder runs as a service). |
@@ -50,6 +50,40 @@ If `/sys/kernel/btf/vmlinux` is missing, clifrd still runs but without eBPF: it 
 
 ## 2. Getting the packages
 
+### From the repository
+
+The simplest way: apt, dnf or zypper then also brings the upgrades. The [repository](https://github.com/jlruedab/clifr-packages) has the packages from 0.6.0 on (arm64 from 0.6.1), the last three versions.
+
+Debian and Ubuntu:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/clifr.asc https://jlruedab.github.io/clifr-packages/clifr.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/clifr.sources https://jlruedab.github.io/clifr-packages/clifr.sources
+sudo apt update
+sudo apt install clifrd clifr
+```
+
+RHEL, AlmaLinux and Rocky Linux:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/clifr.repo https://jlruedab.github.io/clifr-packages/clifr.repo
+sudo dnf install clifrd clifr
+sudo systemctl enable --now clifrd
+```
+
+openSUSE:
+
+```sh
+sudo curl -fsSLo /etc/zypp/repos.d/clifr.repo https://jlruedab.github.io/clifr-packages/clifr.repo
+sudo zypper install clifrd clifr
+sudo systemctl enable --now clifrd
+```
+
+dnf and zypper ask whether to accept the key: it must be `2AD06804EA2D2396197179AC6336C307D7212C5F`, the one in [`KEYS`](KEYS). It signs the repository's index, which holds the SHA-256 of every package, and each download is checked against that. The packages themselves are not signed: a system set to require signed packages refuses them.
+
+Then read your distribution's section below for what the installation does, and [check the installation](#check-the-installation).
+
 ### From a release
 
 Download the packages for your distribution, `SHA256SUMS` and `SHA256SUMS.asc` from the [releases page](https://github.com/jlruedab/clifr/releases), and the release key, the file [`KEYS`](KEYS) of this repository. Then check them:
@@ -60,7 +94,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS   # must say "Good signature"
 sha256sum -c --ignore-missing SHA256SUMS # each downloaded package: OK
 ```
 
-`gpg --verify` must report the key `2AD06804EA2D2396197179AC6336C307D7212C5F`; compare it with the fingerprint in `KEYS` and in the release notes. A warning that the key "is not certified with a trusted signature" only means you have not signed it yourself; "BAD signature", or a `sha256sum` line that does not say `OK`, means the files were changed: do not install them. There is no apt, dnf or zypper repository yet: upgrades are downloaded and installed the same way.
+`gpg --verify` must report the key `2AD06804EA2D2396197179AC6336C307D7212C5F`; compare it with the fingerprint in `KEYS` and in the release notes. A warning that the key "is not certified with a trusted signature" only means you have not signed it yourself; "BAD signature", or a `sha256sum` line that does not say `OK`, means the files were changed: do not install them.
 
 ### From the source
 
@@ -101,7 +135,7 @@ What the packages contain:
 
 ## 3. Debian and Ubuntu
 
-Install both packages with apt, which also installs their dependencies:
+Install both packages with apt, which also installs their dependencies (from the [repository](#from-the-repository): `sudo apt install clifrd clifr`):
 
 ```sh
 sudo apt install ./clifrd_*_amd64.deb ./clifr_*_amd64.deb   # on arm64: ..._arm64.deb
@@ -127,7 +161,7 @@ Now [check the installation](#check-the-installation).
 
 ## 4. RHEL, AlmaLinux and Rocky Linux
 
-Install both packages with dnf:
+Install both packages with dnf (from the [repository](#from-the-repository): `sudo dnf install clifrd clifr`):
 
 ```sh
 sudo dnf install ./clifrd-*.x86_64.rpm ./clifr-*.x86_64.rpm   # on arm64: ....aarch64.rpm
@@ -170,7 +204,7 @@ Now [check the installation](#check-the-installation).
 
 ## 5. openSUSE
 
-For Leap 16 and Tumbleweed. Install the same `.rpm` packages with zypper. They are not signed themselves (the release's `SHA256SUMS` is), so zypper refuses them without `--allow-unsigned-rpm`: [check the download](#from-a-release) first.
+For Leap 16 and Tumbleweed. Use the [repository](#from-the-repository), or install the same `.rpm` packages with zypper. Downloaded files are not signed themselves (the release's `SHA256SUMS` is), so zypper refuses them without `--allow-unsigned-rpm`: [check the download](#from-a-release) first.
 
 ```sh
 sudo zypper install --allow-unsigned-rpm ./clifrd-*.x86_64.rpm ./clifr-*.x86_64.rpm
@@ -185,8 +219,8 @@ sudo systemctl enable --now clifrd
 Notes for openSUSE:
 
 - **SELinux** is enforcing on Leap 16 and Tumbleweed. There were no denials for clifrd in the tested VMs; check on your host as in [section 4](#4-rhel-almalinux-and-rocky-linux).
-- **`clifrd --test-ebpf` of 0.6.0** reports one false failure there, "oom kill: victim and its RSS": the test's limit was too low, the recorded value is right. Fixed after 0.6.0.
-- **Output.** After 0.6.0, clifr prints `df`, `who`, `last` and `uptime` as Leap 16's own tools do, and for Tumbleweed also `w`, `ps auxf`, `netstat` and `lsof`; 0.6.0 prints them in its default style. Tumbleweed moves on: a later snapshot's tools may differ from the one checked (20261225).
+- **`clifrd --test-ebpf` of 0.6.0** reports one false failure there, "oom kill: victim and its RSS": the test's limit was too low, the recorded value is right. Fixed in 0.6.1.
+- **Output.** From 0.6.1, clifr prints `df`, `who`, `last` and `uptime` as Leap 16's own tools do, and for Tumbleweed also `w`, `ps auxf`, `netstat` and `lsof`; 0.6.0 prints them in its default style. Tumbleweed moves on: a later snapshot's tools may differ from the one checked (20261225).
 - **sos report.** openSUSE has no `sos` package (it has `supportutils`, for which clifr has no plugin). To hand a recording to someone else, use `sudo clifrd bundle -o FILE.tar`.
 - Leap 15 and SUSE Linux Enterprise have not been tested. `sudo clifrd doctor` shows what clifrd can record there.
 
@@ -336,7 +370,7 @@ A restart starts a new *run*. Nothing is lost except what was not flushed yet; c
 
 ## 8. Upgrading
 
-Install the newer packages the same way (`apt install ./...deb`, `dnf upgrade ./...rpm`, or `zypper install --allow-unsigned-rpm ./...rpm`). The service is restarted by the package. Recordings made by older versions stay readable by the newer `clifr`; a recording made by a *newer* clifrd than the `clifr` reading it is refused with a message to upgrade clifr. `/etc/clifr/clifrd.yml` is kept if you changed it (on Debian, dpkg asks when the packaged default changed too; on RPM, the new default is saved as `clifrd.yml.rpmnew`).
+With the [repository](#from-the-repository), the system's own upgrade brings them (`apt upgrade`, `dnf upgrade`, `zypper update`). Otherwise install the newer packages as you did the first ones (`apt install ./...deb`, `dnf upgrade ./...rpm`, or `zypper install --allow-unsigned-rpm ./...rpm`). The service is restarted by the package. Recordings made by older versions stay readable by the newer `clifr`; a recording made by a *newer* clifrd than the `clifr` reading it is refused with a message to upgrade clifr. `/etc/clifr/clifrd.yml` is kept if you changed it (on Debian, dpkg asks when the packaged default changed too; on RPM, the new default is saved as `clifrd.yml.rpmnew`).
 
 **From 0.4.0 or older to 0.5.0:** clifrd now makes its finished files immutable, so an accidental `rm -rf` leaves the recording ([user guide](userguide.md#protecting-the-recording-from-an-accidental-rm)). This is on without any change to `clifrd.yml`; `protect_files: false` turns it off. To delete files in `/var/lib/clifr` yourself, or to go back to an older version, stop clifrd and run `sudo clifrd unprotect` first.
 

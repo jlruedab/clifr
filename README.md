@@ -44,7 +44,7 @@ It comes in two parts:
 
 It complements those tools: Prometheus tells you *when* something happened, clifr tells you *what* happened.
 
-**Status:** 0.6.0, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8, Alma 9 and 10, openSUSE Leap 16 and Tumbleweed; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages: the [0.6.0 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
+**Status:** 0.6.1, licensed AGPL-3.0. Tested on Ubuntu 22.04, 24.04 and 26.04, Debian 13, RHEL/Rocky 8, Alma 9 and 10, openSUSE Leap 16 and Tumbleweed; two soak tests (7 days of desktop use, 4 days under a mixed server load in VMs); benchmarked on one machine; not yet run on a production server ([Status](#status)). Packages for x86_64 and arm64: the [apt, dnf and zypper repository](install.md#from-the-repository), or the [0.6.1 pre-release](https://github.com/jlruedab/clifr/releases) ([release notes](RELEASE-NOTES.md)).
 
 ## What commands can I see with clifr?
 
@@ -334,10 +334,13 @@ and has not been tested:
    (its limit for the OOM victim's RSS, since raised). openSUSE Tumbleweed
    (snapshot 20261225, kernel 7.3.10, the same day) passes the same tests
    (ground truth 43/43), with the same false failure. openSUSE has no sos
-   package. arm64: built from source on GitHub's
+   package. The 0.6.1 code passed all of these tests on 2026-12-28 in eight VMs
+   (Rocky 8, Alma 9 and 10, Ubuntu 22.04 and 24.04, Debian 13, Leap 16,
+   Tumbleweed; ground truth 43/43 in each), and the upgrade from 0.6.0 and back.
+   arm64: built from source on GitHub's
    runners (Ubuntu 22.04 and 24.04, kernels 6.8 and 7.0, 2026-12-27), the unit
    tests, `--test-ebpf` in all three modes and the end-to-end test pass. The
-   arm64 packages (from 0.6.1) are tested in an emulated Ubuntu 24.04 VM and, without
+   arm64 packages are tested in an emulated Ubuntu 24.04 VM and, without
    the service, in Rocky Linux 8 (2026-12-28); not tested there: the ground truth, long recordings
    and cost. Raspberry Pi OS (Trixie, kernel 6.18, 2026-12-27, in QEMU, without
    systemd): its kernel has neither BTF nor the proc connector, so clifrd only
@@ -353,12 +356,13 @@ and has not been tested:
    release; on small machines it can be lowered by hand (see the user guide,
    [Memory: what to expect and how to use less](userguide.md#memory-what-to-expect-and-how-to-use-less)),
    and a measured low-memory profile is planned.
-6. **Packages, but no repository.** The .deb and .rpm packages (x86_64; arm64 from 0.6.1),
+6. **Packages.** The .deb and .rpm packages (x86_64 and, from 0.6.1, arm64),
    the bundle and the sos plugin are tested in containers and VMs (see
    [Build](#build) and the [installation guide](install.md)), under the
    AGPL-3.0 ([License](#license)). They are published as GitHub releases
-   with signed checksums ([release notes](RELEASE-NOTES.md)); there is no
-   apt, dnf or zypper repository yet, so updates are installed by hand.
+   with signed checksums ([release notes](RELEASE-NOTES.md)) and, from 0.6.1,
+   in an [apt, dnf and zypper repository](install.md#from-the-repository) whose
+   index is signed; the packages themselves are not.
 
 Not tested yet: a recording on a production server checked with
 `clifr verify`. Reports from anyone running it are welcome (open an issue).
