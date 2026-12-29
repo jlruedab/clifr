@@ -165,7 +165,7 @@ func kmergeFile(parts []string, out string, durable bool) (err error) {
 type mergeSrc struct {
 	path string
 	f    *os.File
-	r    *parquet.GenericReader[procSampleRow]
+	r    *rowReader[procSampleRow]
 	buf  []procSampleRow
 	i, n int
 	eof  bool

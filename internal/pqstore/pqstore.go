@@ -286,8 +286,8 @@ type Store struct {
 	// directories: a flush creates a day directory before its first file
 	// there, and expire would remove it in between.
 	dirs sync.Mutex
-	// maintUS is the CPU the maintenance thread used so far (µs), updated
-	// after each table it compacts.
+	// maintUS is the CPU maintenance used so far (µs), its garbage
+	// collection included (maintMeter), updated after each table compacted.
 	maintUS atomic.Int64
 	wg      sync.WaitGroup
 	ctx     context.Context
@@ -354,8 +354,9 @@ func (s *Store) MaxID(string) (int64, error) { return s.idBase(), nil }
 func (s *Store) Bytes() int64 { return s.bytes.Load() }
 
 // MaintenanceCPUUS is the CPU time compaction and retention used so far
-// (µs, their own low-priority thread): the recorder's CPU guard rail leaves
-// it out, as it runs only on idle CPU and does not depend on sampling.
+// (µs, their own low-priority thread and the garbage collection they cause):
+// the recorder's CPU guard rail leaves it out, as it runs on idle CPU and does
+// not depend on sampling.
 func (s *Store) MaintenanceCPUUS() int64 { return s.maintUS.Load() }
 
 func (s *Store) SetMeta(key, value string) error {
@@ -1102,19 +1103,8 @@ func (s *Store) maintain() {
 	const ioprioClassIdle, ioprioWhoProcess = 3, 1
 	unix.Syscall(unix.SYS_IOPRIO_SET, ioprioWhoProcess, uintptr(tid), ioprioClassIdle<<13)
 
-	threadCPU := func() int64 {
-		var ru unix.Rusage
-		if unix.Getrusage(unix.RUSAGE_THREAD, &ru) != nil {
-			return 0
-		}
-		return ru.Utime.Sec*1e6 + int64(ru.Utime.Usec) + ru.Stime.Sec*1e6 + int64(ru.Stime.Usec)
-	}
-	last := threadCPU()
-	account := func() {
-		now := threadCPU()
-		s.maintUS.Add(now - last)
-		last = now
-	}
+	meter := newMaintMeter()
+	account := func() { s.maintUS.Add(meter.next().Microseconds()) }
 	if err := s.compact(time.Now().UTC().Truncate(time.Hour), account); err != nil {
 		s.opt.Logf("pqstore: compaction: %v", err)
 	}
@@ -1264,7 +1254,7 @@ func copyRowsKeep[T any](path string, w *groupWriter[T], buf []T, keep func(*T) 
 	return readSafely(path, func() error { return copyAll(r, w, buf, keep) })
 }
 
-func copyAll[T any](r *parquet.GenericReader[T], w *groupWriter[T], buf []T, keep func(*T) bool) error {
+func copyAll[T any](r *rowReader[T], w *groupWriter[T], buf []T, keep func(*T) bool) error {
 	for {
 		n, err := r.Read(buf)
 		if keep != nil {
