@@ -47,7 +47,10 @@ type globals struct {
 	sealKeys, sealAnchors     atList      // verify --integrity --seal-key / --seal-anchor (repeatable)
 	bundle                    *bundleInfo // --data-dir named a bundle checked with --integrity
 	fromBundle                bool        // --data-dir named a bundle (unpacked)
-	moreData                  []string    // --data-dir given again: the other parts of a split bundle
+	now                       bool        // --now: a sample taken for this command
+	nowMS                     int64       // its time (askNow)
+	nowNote                   string
+	moreData                  []string // --data-dir given again: the other parts of a split bundle
 }
 
 // bundleInfo is what verify --integrity reports of a bundle besides its
@@ -80,6 +83,7 @@ func newFlags(g *globals, out io.Writer) *flag.FlagSet {
 	fs.Var(&g.ats, "at", "")
 	str(&g.since, "S", "since", "")
 	str(&g.until, "U", "until", "")
+	boolean(&g.now, "", "now")
 	str(&g.tz, "T", "tz", os.Getenv("CLIFR_TZ"))
 	boolean(&g.summary, "", "summary")
 	boolean(&g.changes, "", "changes")
@@ -215,6 +219,9 @@ func run(args []string) error {
 		return err
 	}
 	defer cleanup()
+	if err := checkNow(&g, sub); err != nil {
+		return err
+	}
 	if sub != "" {
 		return runSub(&g, sub, subArgs)
 	}
@@ -393,18 +400,20 @@ func version() string {
 // half of the range not given); without a time on the command line the
 // variables apply, and both forms set is an error.
 func timeFromEnv(g *globals, fs *flag.FlagSet) error {
-	var at, rng bool
+	var at, rng, now bool
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "a", "at":
 			at = true
 		case "S", "since", "U", "until":
 			rng = true
+		case "now":
+			now = true
 		}
 	})
 	envAt, envSince, envUntil := os.Getenv("CLIFR_AT"), os.Getenv("CLIFR_SINCE"), os.Getenv("CLIFR_UNTIL")
 	switch {
-	case at:
+	case at, now: // --now, --now --since: no variable fills the rest
 		return nil
 	case !rng && envAt != "" && (envSince != "" || envUntil != ""):
 		return usageError{errors.New("CLIFR_AT and CLIFR_SINCE/CLIFR_UNTIL are both set: unset one, or give --at or --since on the command line")}
@@ -448,6 +457,18 @@ func resolve(g *globals, need bool) (query.Window, error) {
 	var w query.Window
 	var err error
 	switch {
+	case g.now && g.since != "":
+		if w.From, err = parse("since", g.since); err != nil {
+			return w, err
+		}
+		w.To = g.nowMS
+		if w.To <= w.From {
+			return w, usageError{fmt.Errorf("--since (%s) is not before now's sample (%s)", query.FormatMS(w.From), query.FormatMS(w.To))}
+		}
+		nowHeader(g, w)
+	case g.now:
+		w.At = g.nowMS
+		nowHeader(g, w)
 	case g.at != "" && g.since != "":
 		return w, usageError{errors.New("use either --at or --since/--until")}
 	case g.until != "" && g.since == "":
@@ -472,7 +493,7 @@ func resolve(g *globals, need bool) (query.Window, error) {
 		}
 		query.Header("time: %s .. %s %s", query.FormatMS(w.From), query.FormatMS(w.To), query.ZoneLabel(time.UnixMilli(w.From)))
 	case need:
-		return w, usageError{errors.New("--at or --since is required")}
+		return w, usageError{errors.New("--at, --since or --now is required")}
 	default:
 		w.From, w.To = 0, now.UnixMilli() // the whole recording
 	}
@@ -555,7 +576,15 @@ func runToolAt(g *globals, words []string, diff []string) error {
 	if g.list && t.name != "ss" && t.name != "netstat" {
 		return usageError{fmt.Errorf("--list is for ss and netstat (every TCP connection over a range); %s has no connection list", t.name)}
 	}
+	if t.name == "events" && p.has("follow") && diff == nil {
+		return followEvents(g, p)
+	}
 	c := &runCtx{g: g}
+	if g.now {
+		if err := askNow(g, nowNeeds(t.name, p)); err != nil {
+			return err
+		}
+	}
 	if diff != nil {
 		if !t.diff {
 			return usageError{fmt.Errorf("diff: %s has no rows to compare (it is for %s)", t.name, diffCommands)}
@@ -656,7 +685,7 @@ func misplaced(a string) bool {
 		return false
 	}
 	switch name {
-	case "at", "since", "until", "tz", "data-dir", "style", "json", "summary", "changes", "samples", "list", "every", "number":
+	case "at", "since", "until", "now", "tz", "data-dir", "style", "json", "summary", "changes", "samples", "list", "every", "number":
 		return true
 	}
 	return false

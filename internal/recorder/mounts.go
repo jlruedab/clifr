@@ -25,6 +25,7 @@ type mountWatch struct {
 	rewrite *rewriteMark // the recorder's (rewrite.go)
 	mu      sync.Mutex
 	pending []store.MountEvent
+	told    int // of pending: already given by fresh
 	known   map[int]procfs.MountInfo
 	order   []procfs.MountInfo // the table in mountinfo order
 	snapAt  int64              // the last "present" snapshot (unix ms)
@@ -55,11 +56,22 @@ func (w *mountWatch) table() []procfs.MountInfo {
 	return w.order
 }
 
-func (w *mountWatch) take() []store.MountEvent {
+// take is every row since the last take, and of them those fresh has not
+// returned.
+func (w *mountWatch) take() (all, fresh []store.MountEvent) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	p := w.pending
-	w.pending = nil
+	all, fresh = w.pending, w.pending[w.told:]
+	w.pending, w.told = nil, 0
+	return all, fresh
+}
+
+// fresh is what take will return and fresh has not returned yet.
+func (w *mountWatch) fresh() []store.MountEvent {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	p := w.pending[w.told:]
+	w.told = len(w.pending)
 	return p
 }
 

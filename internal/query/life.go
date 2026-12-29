@@ -32,10 +32,12 @@ type lifeProc struct {
 }
 
 // processesInRange returns processes that existed at some point in [from, to].
+// A zombie (its parent has not waited for it) ended at its exit event,
+// though its row is still open: ps shows it.
 func processesInRange(db *store.DB, from, to int64) ([]lifeProc, error) {
 	steps := clockSteps(db) // before the rows: one connection
 	rows, err := db.Query(`
-		SELECT id, pid, ppid, start_time, first_seen, last_seen, ended, comm, cmdline, source,
+		SELECT id, pid, ppid, start_time, first_seen, last_seen, COALESCE(ended, exit_ts), comm, cmdline, source,
 		       exit_code, signal, COALESCE(oom_killed, 0), killer_pid, killer_uid, killer_comm, uid
 		FROM processes
 		WHERE first_seen <= ?2 AND COALESCE(ended, last_seen, ?3) >= ?1

@@ -282,7 +282,7 @@ func Covered(db *store.DB, t int64) error {
 			FormatMS(t), FormatMS(prev.Int64), FormatMS(next.Int64))
 	}
 	return fmt.Errorf("%s is after the end of the recording (last sample %s): clifrd writes to disk %s, "+
-		"so the latest minutes may not be there yet, or it was not running", FormatMS(t), FormatMS(prev.Int64), flushEvery(db))
+		"so the latest minutes may not be there yet (on the recorded host, clifr --now has them written at once), or it was not running", FormatMS(t), FormatMS(prev.Int64), flushEvery(db))
 }
 
 // runBetween says why the samples at prev and next belong to different

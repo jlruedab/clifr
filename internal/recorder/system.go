@@ -65,6 +65,7 @@ func (r *Recorder) noteClockStep(ts, boot int64, b *store.Batch) {
 			time.UnixMilli(prev).UTC().Format("15:04:05.000"), time.UnixMilli(boot).UTC().Format("15:04:05.000"))
 		b.Guard = append(b.Guard, store.GuardEvent{TS: ts, Kind: "clock_step", Detail: detail})
 		r.log.Printf("clock step: %s", detail)
+		r.follow.steps = append(r.follow.steps, clockStep{ts, d})
 	}
 }
 

@@ -263,6 +263,8 @@ type Store struct {
 
 	lastAny, lastFD int64 // last sample, last fd-walk sample (unix ms)
 	lastFlush       time.Time
+	flushedAny      int64 // lastAny and lastFD of the last flush (Flushed)
+	flushedFD       int64
 	early           string                 // why the next sample flushes early ("": no reason)
 	requested       atomic.Pointer[string] // RequestFlush's reason, from any goroutine
 	openMonoUS      int64                  // CLOCK_MONOTONIC at Open: older kernel messages are a replay
@@ -786,6 +788,7 @@ func (s *Store) flushOnce() error {
 	s.procSamples.reset()
 	s.sockSamples.reset()
 	s.lastFlush, s.textBytes, s.early = time.Now(), 0, ""
+	s.flushedAny, s.flushedFD = s.lastAny, s.lastFD
 	if err := s.ilog.sync(); err != nil {
 		s.opt.Logf("pqstore: integrity log: %v", err)
 	}

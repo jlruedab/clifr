@@ -133,6 +133,19 @@ wait for the user's go-ahead.
   with TLS; `deploy/clifrd-metrics.conf` is the opt-in unit drop-in (TCP, loopback-only IP
   unless its `IPAddressAllow=` line is uncommented). A failed listen is logged and clifrd
   records without metrics; an invalid web config at start stops it.
+- `internal/live/` — `clifr --now` (2026-12-28): the local socket (`--live-socket`, auto = `$RUNTIME_DIRECTORY/live.sock`, so
+  only the unit's clifrd has one; mode 660, SO_PEERCRED logged, 16 connections, `acceptRate` 20 a second, one request each):
+  `POST /v1/now?files=1&sockets=1` -> `Recorder.Now` (`recorder/now.go`), served in `Run`'s loop: a sample, a full fd walk
+  storing each fd at first sight and/or a keyframe with a traffic read, then `FlushNow`. An answer stands for 10 s
+  (`nowEvery`; 20 x its cost if more, at most 1 min) and is given again from `nowLast` without reaching the loop; the second sample
+  in a hold reads everything, so there is no third. Refused in a flood, on `storeBusy` or when the write fails (the
+  answer then has the last flushed sample). `cmd/clifr/now.go`: `nowNeeds` per command.
+  `GET /v1/events?kinds=&mark=1` (2026-12-29, `events --follow`): a JSON line per event from `live.Hub`, published only by the
+  recorder's loop (`recorder/follow.go`), so that `Hub.Flushed` (after `FlushNow`) marks exactly what the files hold; the starts of
+  processes only in `evProcs` are not in them and are sent again after the mark. Drained every `followEvery` (0.5 s) while someone
+  reads; a start held for its exec, an accept for its owner, at most `followHold`. At most 8 readers, 32,768 events / 4 MiB each, then
+  one `lost` line; publishing never waits. `cmd/clifr/follow.go` joins the past; `query.LiveEvent` = the event as `query.Events` has it
+  (same text functions). `events`' kinds `unit` (default) and `tcp` (only with `--type`). Test: `test/e2e/follow_test.go`.
 - `internal/bundle/` — `clifrd bundle` (pure Go): a window's data files as one tar with
   `bundle.json`; `Extract` for `clifr --data-dir FILE.tar`. `deploy/sos/clifr.py` — sos plugin (copies only
   /etc/clifr/clifrd.yml: the directory may hold tokens, web configs, TLS keys).
@@ -299,6 +312,10 @@ wait for the user's go-ahead.
   clifrd at every start. `pqstore.Options.Busy` (`Recorder.storeBusy`: flooding, or heap within
   `compactionHeap` 128 MiB of the memory guard, at least half of it) puts compaction off to the next flush
   (half the guard until 2026-12-05: at the busy load the heap stayed above it and no hour was ever compacted).
+- Exits and the process walk (2026-12-29, `recorder/events.go`): a process gone from /proc whose exit is unknown is closed only
+  after a second `events.sync()` (`applyLateExits`); when that times out (`syncWait` 200 ms, a busy machine) it stays open one more
+  sample (`awaitExit`). Two threads ending together can both send the exit: `endedProcs` drops the second one after the row was
+  written. A zombie's row is open with `exit_ts` set: `processesInRange` takes that as its end. Each gave double rows or a lost exit.
 - Mounts: `mounts` table (present/mount/unmount/remount; the whole table as `present` rows at start and
   hourly, each snapshot replacing the table, so retention never removes a running run's base) from POLLPRI on mountinfo, opened
   with raw open(2): Go's own epoll would consume the kernel's change notification. Since

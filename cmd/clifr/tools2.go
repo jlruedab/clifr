@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"clifr/internal/live"
 	"clifr/internal/query"
 )
 
@@ -491,11 +492,12 @@ func netstatTool() *tool {
 
 func eventsTool() *tool {
 	return &tool{
-		name: "events", synopsis: "[--name REGEX] [--type KINDS]",
-		about: "clifr only: a timeline of process starts and exits, OOM kills, mounts and recorder gaps",
+		name: "events", synopsis: "[-f] [--name REGEX] [--type KINDS]",
+		about: "clifr only: a timeline of process starts and exits, OOM kills, mounts, systemd units and recorder gaps",
 		opts: []opt{
+			{short: 'f', long: "follow", help: "what happens from now on, as it happens (Ctrl-C ends it); with --since: the past first"},
 			{long: "name", arg: "REGEX", help: "only process events whose command line matches"},
-			{long: "type", arg: "KINDS", help: "comma separated: " + strings.Join(query.EventKinds, ",")},
+			{long: "type", arg: "KINDS", help: "comma separated: " + strings.Join(query.EventKinds, ",") + " (without it: all but tcp)"},
 			{long: "signal", arg: "SIGNALS", optional: true, help: "only exits ended by a signal; --signal=KILL,TERM: those (names or numbers)"},
 		},
 		notes: []string{
@@ -504,68 +506,43 @@ func eventsTool() *tool {
 			"STATUS: an exit's code, the signal that ended it, or OOM; an OOM kill's RSS. SENT BY:",
 			"who sent that signal (shown when some event has a sender; its command line is in",
 			"--json's detail). The last column, cut when too long: the command line, or what happened.",
+			"unit: a systemd unit's change of state. tcp: a connection opened or closed, with its owner.",
+			"--follow asks the clifrd running on this machine (root or the clifr group). A start is",
+			"printed once its program is known, within about a second; mounts and units as they change;",
+			"clifrd's own warnings, and exits marked ~, at its next sample. A reader too slow for the",
+			"events gets a line with how many it missed: the recording has them.",
 		},
 		examples: []string{`clifr --since "1 hour ago" events`, `clifr --since today "events --type oom,gap"`,
-			`clifr --since yesterday "events --signal=KILL,TERM"`},
+			`clifr --since yesterday "events --signal=KILL,TERM"`,
+			`clifr events --follow`, `clifr --since "10 minutes ago" "events -f --type exit,oom,unit"`},
 		prepare: func(p parsed, c *runCtx) (func() error, error) {
 			if !c.w.IsRange() {
 				return nil, errors.New("events: needs a range (--since), or no time for the whole recording")
 			}
-			if len(p.pos) > 0 {
-				hint := ""
-				if _, ok := p.set["signal"]; ok {
-					hint = " (a list of signals goes after an equals sign: --signal=KILL,TERM)"
-				}
-				return nil, fmt.Errorf("events: unexpected argument %q%s", p.pos[0], hint)
-			}
-			var re *regexp.Regexp
-			if v, ok := p.set["name"]; ok {
-				var err error
-				if re, err = regexp.Compile(v); err != nil {
-					return nil, fmt.Errorf("events: --name: %w", err)
-				}
-			}
-			var bySignal func(query.Event) bool
-			if v, ok := p.set["signal"]; ok {
-				var err error
-				if bySignal, err = query.SignalFilter(v); err != nil {
-					return nil, fmt.Errorf("events: --signal: %w", err)
-				}
-			}
-			var kinds map[string]bool
-			if v, ok := p.set["type"]; ok {
-				kinds = map[string]bool{}
-				for _, k := range splitList([]string{v}) {
-					if !strings.Contains(","+strings.Join(query.EventKinds, ",")+",", ","+k+",") {
-						return nil, fmt.Errorf("events: unknown type %q (%s)", k, strings.Join(query.EventKinds, ","))
-					}
-					kinds[k] = true
-				}
+			f, err := eventFilterOf(p)
+			if err != nil {
+				return nil, err
 			}
 			return func() error {
 				if c.w.From == 0 { // the whole recording: from its first sample
 					c.w.From = query.RecordingStart(c.db)
 				}
-				if bySignal != nil {
-					kinds = map[string]bool{"exit": true}
-				}
-				evs, err := query.Events(c.db, c.w.From, c.w.To, re, kinds)
+				evs, err := f.events(c.db, c.w.From, c.w.To)
 				if err != nil {
 					return err
-				}
-				if bySignal != nil {
-					evs = slices.DeleteFunc(evs, func(e query.Event) bool { return !bySignal(e) })
 				}
 				c.header("%d events %s .. %s", len(evs), query.FormatMS(c.w.From), query.FormatMS(c.w.To))
 				if n := query.BudgetNote(c.db, c.w.From, c.w.To, "processes"); n != "" {
 					c.header("%s", n)
 				}
-				return c.emit(evs, func(i int) rowMeta {
-					if !evs[i].Exact {
-						return rowMeta{Sampled: []string{"ts_ms"}}
+				if f.kinds["tcp"] {
+					if !query.TCPFromEvents(c.db) {
+						c.header("%s", live.NoTCPText)
+					} else if n := query.BudgetNote(c.db, c.w.From, c.w.To, "tcp"); n != "" {
+						c.header("%s", n)
 					}
-					return rowMeta{}
-				}, func(w io.Writer) { query.PrintEvents(w, evs) })
+				}
+				return c.emit(evs, func(i int) rowMeta { return eventMeta(evs[i]) }, func(w io.Writer) { query.PrintEvents(w, evs) })
 			}, nil
 		},
 	}

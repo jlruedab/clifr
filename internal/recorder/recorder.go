@@ -19,6 +19,7 @@ import (
 
 	"clifr/internal/bpfproc"
 	"clifr/internal/bpftcp"
+	"clifr/internal/live"
 	"clifr/internal/metrics"
 	"clifr/internal/pqstore"
 	"clifr/internal/procfs"
@@ -86,6 +87,7 @@ type procEntry struct {
 	exit    int64  // exit time from a proc connector event, 0 if unknown
 	born    uint64 // generation of the sample that first saw it
 	closed  bool   // closed in the current sample
+	oom     bool   // the OOM killer chose it
 	sample  store.ProcSample
 	hasSamp bool
 	runNS   int64 // the main thread's CPU time (schedstat) when last read
@@ -180,6 +182,13 @@ type Recorder struct {
 	heapNow         func() uint64 // the heap with its uncollected garbage (heapObjects)
 	lastCmdlineCut  int64         // of those, already reported
 	afterSample     func()        // test hook
+	// clifr --now (now.go): requests for the loop; what the sample being
+	// taken must read; the last answer; closed when Run ends.
+	nowCh   chan nowCall
+	nowReq  live.Request
+	nowLast atomic.Pointer[nowState]
+	stopped chan struct{}
+	follow  follower
 	// With cfg.Metrics: the next snapshot, built by the sampling loop, and
 	// the published one, read by /metrics (never changed once published).
 	live metrics.Snapshot
@@ -256,6 +265,7 @@ func New(cfg Config, logger *Logger) (*Recorder, error) {
 	}
 	r := &Recorder{cfg: cfg, fs: fs, db: db, log: logger, redact: redact, heapLive: liveHeap, heapNow: heapObjects, boot: preciseBootMS(fs, btime), sys: newSysSampler(cfg.ProcRoot),
 		procs: map[procKey]*procEntry{}, ids: map[string]int64{},
+		nowCh: make(chan nowCall, 16), stopped: make(chan struct{}), follow: newFollower(),
 		socks: map[sockKey]*sockEntry{}, byInode: map[uint64]*sockEntry{}, owners: map[ownKey]*ownEntry{},
 		evProcs: map[procKey]*evProc{}, evByPID: map[int]procKey{}, byPID: map[int]*procEntry{}, cgroups: map[string]cgroupSeen{}}
 	rp = r
@@ -471,6 +481,7 @@ func (r *Recorder) nextID(table string) int64 {
 // The store's Close error (rows it could not write at the stop) is returned.
 func (r *Recorder) Run(ctx context.Context) (err error) {
 	defer func() { err = errors.Join(err, r.db.Close()) }()
+	defer close(r.stopped)
 	stopEvents, err := r.startEvents(ctx)
 	if err != nil {
 		return err
@@ -513,6 +524,9 @@ func (r *Recorder) Run(ctx context.Context) (err error) {
 		defer stop()
 		defer close(tcpDone)
 	}
+	if r.tcp == nil {
+		r.follow.hub.NoTCP()
+	}
 	if r.heldMode() {
 		r.db.SetMeta("fds", "held")
 	} else {
@@ -527,7 +541,7 @@ func (r *Recorder) Run(ctx context.Context) (err error) {
 	if sysEvery <= 0 || sysEvery >= r.cfg.Interval {
 		sysEvery = 0
 	}
-	var nextSys time.Time
+	var nextSys, lastDrain time.Time
 	for {
 		if r.cfg.Duration > 0 && time.Since(start) >= r.cfg.Duration {
 			break
@@ -538,21 +552,46 @@ func (r *Recorder) Run(ctx context.Context) (err error) {
 				break
 			}
 			if r.tcp != nil || r.events != nil {
-				d = min(d, tcpDrainEvery)
+				every := tcpDrainEvery
+				if r.follow.on() {
+					every = followEvery
+				}
+				// From the last time: what else ends the wait (a request,
+				// readers that come and go) does not put it off.
+				d = min(d, time.Until(lastDrain.Add(every)))
+			} else if r.follow.on() {
+				d = min(d, followEvery) // mounts, units
 			}
 			if sysEvery > 0 {
-				d = max(min(d, time.Until(nextSys)), 0)
+				d = min(d, time.Until(nextSys))
 			}
+			d = max(d, 0)
 			select {
 			case <-ctx.Done():
 				return r.shutdown()
+			case c := <-r.nowCh:
+				sampled, walked, err := r.serveNow(c)
+				if err != nil {
+					return fmt.Errorf("sample: %w", err)
+				}
+				if walked {
+					lastFD = time.Now()
+				}
+				if sampled {
+					nextSys = time.Now().Add(sysEvery) // the sample took them
+				}
+				continue
+			case <-r.follow.hub.Changed():
+				continue // a reader came: drain more often from now on
 			case <-time.After(d):
 			}
-			if r.tcp != nil && time.Until(next) > 0 {
-				r.drainTCP()
-			}
+			lastDrain = time.Now()
 			if time.Until(next) > 0 {
-				r.drainEvents()
+				r.drainEvents() // first: the connections' owners
+				if r.tcp != nil {
+					r.drainTCP()
+				}
+				r.followRest(nil)
 			}
 			// Not right before a sample, which reads them anyway.
 			if sysEvery > 0 && !time.Now().Before(nextSys) && time.Until(next) > sysEvery/2 {
@@ -581,6 +620,7 @@ func (r *Recorder) Run(ctx context.Context) (err error) {
 		r.verifySample = verify
 		err := r.sample(now, fdWalk)
 		r.verifySample = false
+		lastDrain = time.Now()
 		if err != nil {
 			return fmt.Errorf("sample: %w", err)
 		}
@@ -683,13 +723,17 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 		b.Kmsg = append(b.Kmsg, r.kmsg.take()...)
 	}
 	if r.units != nil {
-		b.Units = append(b.Units, r.units.take()...)
+		rows, evs := r.units.take()
+		b.Units = append(b.Units, rows...)
+		r.follow.add(evs)
 	}
 	if r.mounts != nil {
 		// at ts, as the hourly usage rows: df takes a mount's usage only
 		// from the time the table shows it
 		r.mounts.refresh(ts)
-		b.Mounts = append(b.Mounts, r.mounts.take()...)
+		all, fresh := r.mounts.take()
+		b.Mounts = append(b.Mounts, all...)
+		r.follow.mounts(fresh)
 		b.FSSamples = append(b.FSSamples, r.fsUsage.take()...)
 		b.Guard = append(b.Guard, r.fsUsage.takeGuard()...)
 		r.fsUsage.start(ts, r.mounts.table(), r.log)
@@ -737,7 +781,7 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 		}
 		// After the keyframe, which may adopt connections the events missed.
 		// Verify compares nethogs from a checkpoint to the sample at its end.
-		r.readTraffic(ts, dump, r.verifySample || r.bgRuns["nethogs"] != nil, &b)
+		r.readTraffic(ts, dump, r.verifySample || r.nowReq.Sockets || r.bgRuns["nethogs"] != nil, &b)
 		r.trafficRows(ts, &b)
 		r.flushTCP(ts, &b)
 		b.Stats = append(b.Stats, r.tcp.stats(ts)...)
@@ -791,6 +835,7 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 	if r.cfg.Metrics {
 		r.metricsSample(&b)
 	}
+	r.followRest(&b)
 	t1 := time.Now()
 	if err := r.db.Write(&b); err != nil {
 		return err
@@ -892,6 +937,9 @@ func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) (nproc, l
 				ended = &e.exit
 				r.ended.add(e.key, time.Now())
 			}
+			if ended == nil {
+				r.followVanished(e)
+			}
 			b.ProcCloses = append(b.ProcCloses, store.Close{ID: e.id, LastSeen: e.last, Ended: ended})
 			e.closed = true // removed by dropClosedProcs after owners are swept
 			r.closeFiles(e, b)
@@ -949,6 +997,8 @@ func (r *Recorder) newProc(key procKey, st procfs.Stat, status procfs.Status, ts
 			row.ExitTS = &e.exit
 		}
 		delete(r.evProcs, key)
+	} else if r.gen > 1 { // no event of its start (or not yet)
+		r.follow.started(key, e.upd)
 	}
 	row.FirstSeen = e.first
 	e.born = r.gen

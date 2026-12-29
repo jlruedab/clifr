@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"net"
 	"regexp"
 	"sort"
 	"strconv"
@@ -13,13 +14,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"clifr/internal/live"
 	"clifr/internal/store"
 )
 
 // Event is one line of the clifr events timeline.
 type Event struct {
 	TS    int64  `json:"ts_ms"`
-	Kind  string `json:"kind"` // start, exit, oom, mount, unmount, remount, gap, skipped, guard
+	Kind  string `json:"kind"` // one of EventKinds; followed events also lost
 	Exact bool   `json:"exact"`
 	PID   int    `json:"pid,omitempty"`
 	// Detail: the whole event as one text (the table's columns together).
@@ -42,15 +44,17 @@ type Event struct {
 // detail (--json has it whole, in life).
 const killerCmdMax = 60
 
-// EventKinds are the kinds Events can return, in the order help lists them.
-var EventKinds = []string{"start", "exit", "oom", "mount", "unmount", "remount", "gap", "skipped", "guard"}
+// EventKinds are the kinds Events can return, in the order help lists them;
+// tcp only when asked for.
+var EventKinds = []string{"start", "exit", "oom", "mount", "unmount", "remount", "unit", "gap", "skipped", "guard", "tcp"}
 
 // Events merges what happened in [from, to]: process starts and exits
 // (exact from events, else bounded by samples), OOM kills, mount changes,
-// recorder gaps and skipped samples, and guard-rail events. re filters the
-// process events by command line; kinds (nil = all) selects kinds.
+// systemd units' changes of state, recorder gaps and skipped samples,
+// guard-rail events and TCP connections. re filters the process events and
+// connections by command line; kinds selects kinds (nil: all but tcp).
 func Events(db *store.DB, from, to int64, re *regexp.Regexp, kinds map[string]bool) ([]Event, error) {
-	want := func(k string) bool { return kinds == nil || kinds[k] }
+	want := func(k string) bool { return kinds == nil && k != "tcp" || kinds[k] }
 	var out []Event
 	if want("start") || want("exit") {
 		rows, err := Life(db, from, to, re)
@@ -62,43 +66,14 @@ func Events(db *store.DB, from, to int64, re *regexp.Regexp, kinds map[string]bo
 			return nil, err
 		}
 		for _, r := range rows {
-			user := ""
-			if r.UID != nil {
-				user = UserName(int(*r.UID), false)
-			}
 			if want("start") && r.Start >= from && r.Start <= to {
-				out = append(out, Event{TS: r.Start, Kind: "start", Exact: true, PID: r.PID,
-					Detail: fmt.Sprintf("ppid %d: %s", r.PPID, r.Command),
-					PPID:   r.PPID, User: user, Command: r.Command})
+				out = append(out, startEvent(r))
 			}
 			// Without an exit event, a process that was not seen again is an
 			// exit only if the recorder took another sample; otherwise the
 			// recorder stopped.
 			if want("exit") && (r.EndKind == "exact" || r.EndKind == "after" && sampled(r.End)) && r.End >= from && r.End <= to {
-				exit := r.Exit()
-				if by := r.SentBy(); by != "" {
-					exit += " from " + by
-					if c := []rune(r.KillerCommand); len(c) > killerCmdMax {
-						exit += " [" + string(c[:killerCmdMax]) + "...]"
-					} else if len(c) > 0 {
-						exit += " [" + r.KillerCommand + "]"
-					}
-				}
-				d := fmt.Sprintf("%s after %s: %s", exit, fmtDur(r.Duration), r.Command)
-				if r.EndKind == "after" {
-					d = "between this sample and the next, " + d
-				}
-				e := Event{TS: r.End, Kind: "exit", Exact: r.EndKind == "exact", PID: r.PID, Detail: d,
-					PPID: r.PPID, User: user, Status: r.Exit(), ExitCode: r.ExitCode, SentBy: r.SentBy(), Command: r.Command}
-				if r.Signal != nil {
-					e.Signal = r.Exit()
-					if r.OOMKilled {
-						e.Signal = "SIGKILL"
-					}
-				}
-				life := r.Duration
-				e.LifeMS = &life
-				out = append(out, e)
+				out = append(out, exitEvent(r))
 			}
 		}
 	}
@@ -109,9 +84,7 @@ func Events(db *store.DB, from, to int64, re *regexp.Regexp, kinds map[string]bo
 		}
 		for _, k := range kills {
 			if re == nil || re.MatchString(k.Command) {
-				out = append(out, Event{TS: k.TS, Kind: "oom", Exact: true, PID: k.PID,
-					Detail: fmt.Sprintf("RSS %d kB: %s", k.RSSKB, k.Command),
-					Status: "RSS " + shortKB(k.RSSKB), Command: k.Command, PPID: k.PPID, User: k.User})
+				out = append(out, oomEvent(k))
 			}
 		}
 	}
@@ -123,9 +96,23 @@ func Events(db *store.DB, from, to int64, re *regexp.Regexp, kinds map[string]bo
 		for _, m := range ms {
 			if want(m.Action) {
 				out = append(out, Event{TS: m.TS, Kind: m.Action, Exact: true,
-					Detail: fmt.Sprintf("%s type %s from %s (%s)", m.Point, m.FSType, m.Source, m.Options)})
+					Detail: live.MountText(m.Point, m.FSType, m.Source, m.Options)})
 			}
 		}
+	}
+	if want("unit") {
+		ev, err := unitEvents(db, from, to)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ev...)
+	}
+	if want("tcp") {
+		ev, err := tcpEvents(db, from, to, re)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ev...)
 	}
 	if want("gap") || want("skipped") {
 		ev, err := recorderGaps(db, from, to, want("gap"), want("skipped"))
@@ -153,6 +140,212 @@ func Events(db *store.DB, from, to int64, re *regexp.Regexp, kinds map[string]bo
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
 	return out, nil
+}
+
+// userOf names a recorded user ("" when unknown).
+func userOf(uid *int64) string {
+	if uid == nil {
+		return ""
+	}
+	return UserName(int(*uid), false)
+}
+
+func startEvent(r LifeRow) Event {
+	return Event{TS: r.Start, Kind: "start", Exact: true, PID: r.PID,
+		Detail: fmt.Sprintf("ppid %d: %s", r.PPID, r.Command),
+		PPID:   r.PPID, User: userOf(r.UID), Command: r.Command}
+}
+
+func exitEvent(r LifeRow) Event {
+	exit := r.Exit()
+	if by := r.SentBy(); by != "" {
+		exit += " from " + by
+		if c := []rune(r.KillerCommand); len(c) > killerCmdMax {
+			exit += " [" + string(c[:killerCmdMax]) + "...]"
+		} else if len(c) > 0 {
+			exit += " [" + r.KillerCommand + "]"
+		}
+	}
+	d := fmt.Sprintf("%s after %s: %s", exit, fmtDur(r.Duration), r.Command)
+	if r.EndKind == "after" {
+		d = "between this sample and the next, " + d
+	}
+	e := Event{TS: r.End, Kind: "exit", Exact: r.EndKind == "exact", PID: r.PID, Detail: d,
+		PPID: r.PPID, User: userOf(r.UID), Status: r.Exit(), ExitCode: r.ExitCode, SentBy: r.SentBy(), Command: r.Command}
+	if r.Signal != nil {
+		e.Signal = r.Exit()
+		if r.OOMKilled {
+			e.Signal = "SIGKILL"
+		}
+	}
+	life := r.Duration
+	e.LifeMS = &life
+	return e
+}
+
+func oomEvent(k OOMKill) Event {
+	return Event{TS: k.TS, Kind: "oom", Exact: true, PID: k.PID,
+		Detail: fmt.Sprintf("RSS %d kB: %s", k.RSSKB, k.Command),
+		Status: "RSS " + shortKB(k.RSSKB), Command: k.Command, PPID: k.PPID, User: k.User}
+}
+
+// unitEvents: the changes of state of systemd's units (not of their jobs or
+// descriptions alone), units loaded and no longer loaded. The state before
+// comes from the snapshot and the changes before the range.
+func unitEvents(db *store.DB, from, to int64) ([]Event, error) {
+	rows, err := db.Query(`SELECT ts, action, name, load, active, sub FROM units WHERE ts <= ?
+		ORDER BY ts, action = 'present' DESC, seq`, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	state := map[string]string{}
+	var snap int64 = -1
+	for rows.Next() {
+		var ts int64
+		var action, name, load, active, sub string
+		if err := rows.Scan(&ts, &action, &name, &load, &active, &sub); err != nil {
+			return nil, err
+		}
+		now := live.UnitState(load, active, sub)
+		if action == "present" { // a snapshot replaces the table
+			if ts != snap {
+				clear(state)
+				snap = ts
+			}
+			state[name] = now
+			continue
+		}
+		was := state[name]
+		if action == "gone" {
+			now = live.UnitGone
+			delete(state, name)
+		} else {
+			state[name] = now
+		}
+		if ts >= from && now != was {
+			out = append(out, Event{TS: ts, Kind: "unit", Exact: true, Detail: live.UnitText(name, now, was)})
+		}
+	}
+	return out, rows.Err()
+}
+
+// tcpEvents: the connections opened (and listening sockets) and closed in
+// the range, from eBPF events: one only seen in a keyframe has no opening.
+func tcpEvents(db *store.DB, from, to int64, re *regexp.Regexp) ([]Event, error) {
+	rows, err := db.Query(`
+		SELECT c.open_ts, c.close_ts, c.source, c.direction, c.laddr, c.lport, c.raddr, c.rport, COALESCE(c.netns, 0),
+		       c.final_state = 2, c.pid, COALESCE(p.ppid, 0), p.uid, COALESCE(p.comm, ''), COALESCE(p.cmdline, '')
+		FROM tcp_conns c
+		LEFT JOIN `+procByKey+` p ON p.pid = c.pid AND p.start_time = c.start_time
+		WHERE c.laddr != '' AND (c.open_ts BETWEEN ?1 AND ?2 OR c.close_ts BETWEEN ?1 AND ?2)
+		ORDER BY c.open_ts, c.id`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var open int64
+		var closed, uid sql.NullInt64
+		var source, la, ra, comm, cmdline string
+		var lport, rport, pid, ppid int
+		var t live.TCP
+		var failed sql.NullBool
+		if err := rows.Scan(&open, &closed, &source, &t.Dir, &la, &lport, &ra, &rport, &t.NetNS, &failed, &pid, &ppid, &uid, &comm, &cmdline); err != nil {
+			return nil, err
+		}
+		t.Local, t.Peer = net.JoinHostPort(la, strconv.Itoa(lport)), net.JoinHostPort(ra, strconv.Itoa(rport))
+		var user *int64
+		if uid.Valid && uid.Int64 >= 0 {
+			user = &uid.Int64
+		}
+		cmd := ""
+		if comm != "" || cmdline != "" {
+			cmd = commandOf(cmdline, comm, "")
+		}
+		if re != nil && !re.MatchString(cmd) {
+			continue
+		}
+		if source == "ebpf" && t.Dir != "" && t.Dir != "unknown" && open >= from && open <= to {
+			t.Open, t.Closed = true, false
+			out = append(out, tcpEvent(t, open, 0, pid, ppid, user, cmd))
+		}
+		if source != "ebpf" && closed.Valid && closed.Int64 <= open {
+			continue // first seen by a keyframe as a time-wait socket: when it closed is not known
+		}
+		if closed.Valid && closed.Int64 >= from && closed.Int64 <= to {
+			t.Open, t.Closed, t.NeverSetUp = false, true, failed.Bool
+			out = append(out, tcpEvent(t, closed.Int64, open, pid, ppid, user, cmd))
+		}
+	}
+	return out, rows.Err()
+}
+
+func tcpEvent(t live.TCP, ts, open int64, pid, ppid int, uid *int64, cmd string) Event {
+	e := Event{TS: ts, Kind: "tcp", Exact: true, PID: pid, PPID: ppid, User: userOf(uid), Command: cmd}
+	e.Detail, e.Status = t.Text()
+	if t.Closed {
+		life := max(ts-open, 0)
+		e.LifeMS = &life
+	}
+	return e
+}
+
+// LiveEvent is an event from a running clifrd as Events returns it from the
+// recording.
+func LiveEvent(l live.Event) Event {
+	uid := func(u *int) *int64 {
+		if u == nil || *u < 0 {
+			return nil
+		}
+		v := int64(*u)
+		return &v
+	}
+	num := func(n *int) *int64 {
+		if n == nil {
+			return nil
+		}
+		v := int64(*n)
+		return &v
+	}
+	cmd := ""
+	if l.Comm != "" || l.Cmdline != "" {
+		cmd = commandOf(l.Cmdline, l.Comm, "")
+	}
+	switch l.Kind {
+	case "start", "exit":
+		r := LifeRow{Start: l.TS, PID: l.PID, PPID: l.PPID, Command: cmd, UID: uid(l.UID)}
+		if l.Kind == "start" {
+			return startEvent(r)
+		}
+		r.Start, r.End, r.EndKind = l.StartMS, l.TS, "after"
+		if l.Exact {
+			r.EndKind = "exact"
+		}
+		r.Duration = max(r.End-r.Start, 0)
+		r.ExitCode, r.Signal, r.OOMKilled = num(l.Code), num(l.Signal), l.OOM
+		if k := l.Killer; k != nil {
+			r.KillerPID, r.KillerUID, r.KillerComm = num(&k.PID), num(&k.UID), k.Comm
+			if k.Cmdline != "" && k.PID != 0 && k.PID != l.PID {
+				r.KillerCommand = commandOf(k.Cmdline, k.Comm, "")
+			}
+		}
+		return exitEvent(r)
+	case "oom":
+		return oomEvent(OOMKill{TS: l.TS, PID: l.PID, Command: cmd, RSSKB: l.RSSKB, PPID: l.PPID, User: userOf(uid(l.UID))})
+	case live.KindLost:
+		return Event{TS: l.TS, Kind: "lost", Exact: true,
+			Detail: fmt.Sprintf("%d events before this were not shown: they came faster than they were read (they are in the recording)", l.N)}
+	}
+	e := Event{TS: l.TS, Kind: l.Kind, Exact: l.Exact, PID: l.PID, PPID: l.PPID, User: userOf(uid(l.UID)),
+		Command: cmd, Detail: l.Detail, Status: l.Status}
+	if l.Kind == "tcp" && l.StartMS != 0 {
+		life := max(l.TS-l.StartMS, 0)
+		e.LifeMS = &life
+	}
+	return e
 }
 
 // RecordingStart is the time of the first sample (0 if there is none).
@@ -234,7 +427,7 @@ func recorderGaps(db *store.DB, from, to int64, gaps, skipped bool) ([]Event, er
 				Detail: fmt.Sprintf("no samples for %s, until %s", fmtDur(ts-prev), FormatMS(ts))})
 		}
 		if skipped && skip != 0 && ts >= from {
-			out = append(out, Event{TS: ts, Kind: "skipped", Exact: true, Detail: "sample skipped (the previous one overran the interval)"})
+			out = append(out, Event{TS: ts, Kind: "skipped", Exact: true, Detail: live.SkippedText})
 		}
 		prev = ts
 	}
@@ -295,6 +488,11 @@ func EventsHeader(by int) string {
 // column; a longer value is cut): the tui prints one event at a time.
 func PrintEventsWidth(w io.Writer, evs []Event, by int) {
 	fmt.Fprintln(w, EventsHeader(by))
+	PrintEventLines(w, evs, by)
+}
+
+// PrintEventLines is PrintEventsWidth without the header.
+func PrintEventLines(w io.Writer, evs []Event, by int) {
 	for _, e := range evs {
 		t := time.UnixMilli(e.TS).Format(msLayout)
 		if !e.Exact {
@@ -324,7 +522,7 @@ func PrintEventsWidth(w io.Writer, evs []Event, by int) {
 			sentBy = string(r[:by-1]) + "+"
 		}
 		text := e.Command
-		if text == "" {
+		if text == "" || e.Kind == "tcp" { // a connection's addresses, not its owner
 			text = strings.TrimSpace(e.Detail)
 		}
 		fmt.Fprintln(w, eventsLine(t, e.Kind, pid, ppid, user, status, life, sentBy, text, by))

@@ -13,6 +13,7 @@ it rebuilds the output from the recording.
 Usage:
   clifr --at TIME [OPTIONS] "COMMAND [ARGS]"
   clifr --since TIME [--until TIME] [OPTIONS] "COMMAND [ARGS]"
+  clifr --now [OPTIONS] "COMMAND [ARGS]"
   clifr diff --at TIME_A --at TIME_B [OPTIONS] "COMMAND [ARGS]"
   clifr info [OPTIONS]
   clifr tui [--since TIME [--until TIME]]
@@ -34,6 +35,11 @@ Time:
   -a, --at TIME        a single moment
   -S, --since TIME     start of a range
   -U, --until TIME     end of a range (default: now)
+      --now            the present: clifrd takes a sample and writes it to disk
+                       at once, and the command shows it (at most one every
+                       10 s; an older one's age is printed). With --since:
+                       a range that ends now. On the recorded host itself, as
+                       root or a member of the clifr group
   -T, --tz ZONE        time zone for TIME values and output (default: local time)
 
   TIME accepts "YYYY-MM-DD HH:MM:SS", "YYYY-MM-DD HH:MM", "YYYY-MM-DD",
@@ -134,13 +140,20 @@ Other commands:
 
 Environment variables:
   CLIFR_AT, CLIFR_SINCE, CLIFR_UNTIL, CLIFR_TZ, CLIFR_DATA_DIR, CLIFR_STYLE,
-  CLIFR_HOST, CLIFR_TOKEN, CLIFR_TLS_FINGERPRINT
+  CLIFR_HOST, CLIFR_TOKEN, CLIFR_TLS_FINGERPRINT, CLIFR_LIVE_SOCKET (the
+  socket of --now and events --follow, if not /run/clifr/live.sock)
   (--at on the command line ignores CLIFR_SINCE and CLIFR_UNTIL; --since
-  or --until ignores CLIFR_AT)
+  or --until ignores CLIFR_AT; --now ignores all three)
 
 Examples:
   # Processes at 02:45 this morning
   clifr --at "02:45" "ps aux"
+
+  # Open connections at this moment, also kept in the recording
+  clifr --now "ss -tnp"
+
+  # What happens from now on, as it happens
+  clifr events --follow
 
   # Every process whose name matches cron yesterday, one row each
   clifr --since yesterday --until today "ps aux" | grep cron
@@ -189,7 +202,7 @@ such as CPU, memory or queue sizes, never do):
   findmnt    a mount; changed: source or options
 
 Both moments must be in the recording: the last few minutes are not on disk
-yet (flush interval). For every change between consecutive samples over a
+yet (flush interval; clifr --now writes them). For every change between consecutive samples over a
 range, use --since A --until B "COMMAND" --changes. With --json each row has
 "change" ("+", "-" or "~"), ts_ms (B) and from_ms (A).
 

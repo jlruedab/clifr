@@ -1,5 +1,15 @@
 # Release notes
 
+## Unreleased (0.7.0)
+
+- **`clifr --now "COMMAND"`** shows the present: clifrd takes a sample, writes it to disk at once and clifr shows it. Every recorded command that takes a moment works, and `--now --since T` is a range that ends now. On the recorded host only, as root or a member of the `clifr` group; at most one sample every 10 s. See the user guide, "Time".
+- **`clifr events --follow`** prints events as they happen: process starts and exits, OOM kills, mounts, systemd units, clifrd's warnings, and TCP connections with `--type tcp`. `--since T` prints the past first and goes on without a gap. Same place and same users as `--now`.
+- `clifr events` has two new types. `unit` (systemd units that change state) is shown by default, so `events` prints more lines than in 0.6: `--type` selects. `tcp` (connections opened and closed) is shown only with `--type tcp`.
+- The hourly merge of the recording's files takes about a tenth of the CPU it took, and clifrd's CPU guard leaves out most of the memory cleanup that the merge causes.
+- Fixed: a process could be recorded twice, the first time without its end: when it ended while clifrd was taking a sample, when a busy machine delivered its exit late, or when two of its threads ended together. Rare: 13 of 9,651 in a test where a process ended every 5 ms.
+- Fixed: `events` left out the exit of a process whose parent had not collected it yet (a zombie), and `life` showed it as still running.
+- clifrd's service now has a local socket for `--now` and `--follow`, `/run/clifr/live.sock` (root and the `clifr` group). It opens no network port. `live_socket: off` in `clifrd.yml` turns it off; remove that line before going back to 0.6.1 or older, which refuses settings it does not know.
+
 ## clifr 0.6.1 (pre-release), 2026-12
 
 Packages for arm64, a repository for apt, dnf and zypper, openSUSE, and a fix for failed commands recorded without all their arguments.

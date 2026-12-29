@@ -60,6 +60,18 @@ if has service; then
 	out=$(su - tester -c "clifr --plain --at '$end' 'ss -tan'" 2>&1)
 	n=$(echo "$out" | grep -vc '^#')
 	[ "$n" -gt 1 ] && ok "clifr as a member of the clifr group: ss -tan $n lines" || bad "clifr as the clifr group at $end: $(echo "$out" | tail -3)"
+	# --now, through the unit's socket: the clifr group may ask, others may not.
+	sleep 97 & sp=$!
+	out=$(su - tester -c "clifr --plain --now 'ps -o pid,args -p $sp'" 2>&1)
+	echo "$out" | grep -q "sleep 97" && ok "clifr --now as a member of the clifr group: a process started just now" || bad "clifr --now: $(echo "$out" | tail -3)"
+	kill $sp
+	out=$(cd / && setpriv --reuid=65534 --regid=65534 --clear-groups clifr --plain --now "ps aux" 2>&1) && bad "clifr --now answered a user outside the clifr group" ||
+		{ echo "$out" | grep -q "clifr group" && ok "clifr --now refused to a user outside the clifr group" || bad "clifr --now as nobody: $(echo "$out" | tail -2)"; }
+	out=$( (sleep 2; sh -c 'exit 41') & su - tester -c "timeout 5 clifr --plain 'events -f --type start,exit'" 2>&1)
+	echo "$out" | grep -q "exit 41" && ok "clifr events --follow as a member of the clifr group: a process as it ran" || bad "clifr events --follow: $(echo "$out" | tail -3)"
+	out=$(cd / && setpriv --reuid=65534 --regid=65534 --clear-groups timeout 5 clifr --plain "events -f" 2>&1) && bad "events --follow answered a user outside the clifr group" ||
+		{ echo "$out" | grep -q "clifr group" && ok "events --follow refused to a user outside the clifr group" || bad "events --follow as nobody: $(echo "$out" | tail -2)"; }
+	stat -c '%a %U:%G %n' /run/clifr /run/clifr/live.sock
 	stat -c '%a %U:%G %n' /var/lib/clifr
 	if $rhel || $suse; then
 		d=$(denials | wc -l)

@@ -568,6 +568,7 @@ func (r *Recorder) drainTCP() {
 					end = c.lingerTS
 				}
 				t.finish(c, e.SK, end, c.state)
+				r.followClosed(c)
 				b.Guard = append(b.Guard, store.GuardEvent{TS: ts, Kind: "tcp_close_missed",
 					Detail: "close not reported, found when its socket address was reused: " + c.text()})
 				c = nil
@@ -584,6 +585,9 @@ func (r *Recorder) drainTCP() {
 			}
 			c.setOwner(r, e.Owner)
 			c.setIfIndex(e)
+			if c.seq == 0 {
+				r.follow.opened(c)
+			}
 			if e.New == bpftcp.Listen && c.row.V6Only != e.V6Only {
 				c.row.V6Only, c.dirty = e.V6Only, true
 			}
@@ -602,6 +606,7 @@ func (r *Recorder) drainTCP() {
 				add16(&c.row.ResetsReceived, uint32(e.ResetsReceived))
 				t.inferTimeWait(c, e.Old, ts)
 				t.finish(c, e.SK, ts, e.Old)
+				r.followClosed(c)
 			}
 		case bpftcp.Accept, bpftcp.AcceptFD:
 			if c == nil {
@@ -791,7 +796,7 @@ func (r *Recorder) prepareKeyframe(ts int64) bool {
 	t := r.tcp
 	since := time.Since(t.lastKeyframe)
 	lost := t.lostEvents()
-	if t.keyframes > 0 && since < r.cfg.KeyframeInterval {
+	if t.keyframes > 0 && since < r.cfg.KeyframeInterval && !r.nowReq.Sockets {
 		if lost == t.lostAtKeyframe || since < keyframeAfterLoss {
 			return false
 		}
@@ -974,6 +979,7 @@ func (r *Recorder) keyframe(b *store.Batch) {
 			rec.ExtraInEvents++
 		}
 		c.row.CloseTS, c.row.FinalState, c.dirty = start, uint8(c.state), true
+		r.followClosed(c)
 		t.closedNow = append(t.closedNow, c) // written by flushTCP
 		delete(t.conns, c.sk)
 		delete(t.unattached, tp)

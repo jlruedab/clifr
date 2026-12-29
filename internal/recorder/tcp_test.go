@@ -100,8 +100,15 @@ func TestMountDiff(t *testing.T) {
 	nfs.Options = "ro"
 	w.diff([]procfs.MountInfo{root, nfs}, 3000, "mount")
 	w.diff([]procfs.MountInfo{root}, 4000, "mount")
+	if f := w.fresh(); len(f) != 4 || len(w.fresh()) != 0 {
+		t.Errorf("fresh: %v", f)
+	}
 	var got []string
-	for _, e := range w.take() {
+	all, fresh := w.take()
+	if len(fresh) != 0 {
+		t.Errorf("take gave %v again", fresh)
+	}
+	for _, e := range all {
 		got = append(got, fmt.Sprintf("%d %s %s", e.TS, e.Action, e.Point))
 	}
 	want := "[1000 present / 2000 mount /srv 3000 remount /srv 4000 unmount /srv]"
@@ -119,12 +126,13 @@ func TestMountRefresh(t *testing.T) {
 	w.diff([]procfs.MountInfo{root, nfs}, w.snapAt, "present")
 	w.take()
 	w.refresh(w.snapAt + hour - 20_000) // 59:50 into the same hour
-	if p := w.take(); len(p) != 0 {
+	if p, _ := w.take(); len(p) != 0 {
 		t.Fatalf("snapshot within the hour: %+v", p)
 	}
 	w.refresh(w.snapAt + hour - 5_000) // 0:05 into the next
 	var got []string
-	for _, e := range w.take() {
+	left, _ := w.take()
+	for _, e := range left {
 		got = append(got, fmt.Sprintf("%s %s %d", e.Action, e.Point, e.Seq))
 	}
 	if fmt.Sprint(got) != "[present / 0 present /srv 1]" {
