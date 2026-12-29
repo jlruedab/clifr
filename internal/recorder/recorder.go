@@ -79,6 +79,7 @@ type procEntry struct {
 	last    int64  // ts of the last sample that saw it
 	owns    bool   // held sockets at its last fd walk
 	walked  uint64 // generation of its last fd walk
+	waited  bool   // gone for one sample already (awaitExit)
 	files   map[fileKey]*fileEntry
 	fdCount int    // fds at its last walk (held mode: unchanged count = presumed unchanged)
 	noFiles bool   // its open files are no longer tracked (memory guard)
@@ -154,8 +155,12 @@ type Recorder struct {
 	flooding                      atomic.Bool     // either kind in flooded (read by the store's maintenance)
 	tcpOverflowReported           int64
 	evProcs                       map[procKey]*evProc // known from events, not (yet) sampled
-	evByPID                       map[int]procKey
-	byPID                         map[int]*procEntry
+	// exitsSynced: the last process walk had every exit event sent before
+	// it (applyLateExits).
+	exitsSynced bool
+	ended       endedProcs
+	evByPID     map[int]procKey
+	byPID       map[int]*procEntry
 	// pending holds rows produced outside a sample (skips, guard events);
 	// they are written with the next sample's transaction.
 	pending   store.Batch
@@ -693,7 +698,8 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 		b.Stats = append(b.Stats, r.events.stats(ts)...)
 		b.Stats = append(b.Stats, r.procBudget.statRows(ts, "process_events")...)
 	}
-	nproc := r.sampleProcs(ts, fdWalk, &b)
+	nproc, late := r.sampleProcs(ts, fdWalk, &b)
+	nev += late
 	r.flushEventProcs(ts, &b)
 	durProc := time.Since(t0)
 
@@ -795,12 +801,13 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 }
 
 // sampleProcs walks the process list and fills the batch with new, changed
-// and closed processes. It returns the number of processes seen.
-func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) int {
+// and closed processes. It returns the number of processes seen and of the
+// events applied after the walk.
+func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) (nproc, late int) {
 	pids, err := r.fs.PIDs()
 	if err != nil {
 		r.log.Errorf("list processes: %v", err)
-		return 0
+		return 0, 0
 	}
 	n := 0
 	for _, pid := range pids {
@@ -872,20 +879,25 @@ func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) int {
 			e.sample, e.hasSamp = s, true
 		}
 	}
+	late, r.exitsSynced = r.applyLateExits(b)
 	for _, e := range r.procs {
 		if e.gen != r.gen {
+			if e.exit == 0 && r.awaitExit(&e.waited) {
+				continue
+			}
 			// ended is only set when an exit event gave the exact time;
 			// otherwise the process ended between last_seen and this sample.
 			var ended *int64
 			if e.exit != 0 {
 				ended = &e.exit
+				r.ended.add(e.key, time.Now())
 			}
 			b.ProcCloses = append(b.ProcCloses, store.Close{ID: e.id, LastSeen: e.last, Ended: ended})
 			e.closed = true // removed by dropClosedProcs after owners are swept
 			r.closeFiles(e, b)
 		}
 	}
-	return n
+	return n, late
 }
 
 func (r *Recorder) dropClosedProcs() {

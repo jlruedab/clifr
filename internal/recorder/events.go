@@ -73,6 +73,7 @@ type evProc struct {
 	signal   *int
 	killer   *store.Killer
 	oom      bool
+	waited   bool // gone for one sample already (awaitExit)
 }
 
 // eventQueue is filled by the event reader goroutine and drained by each
@@ -96,6 +97,7 @@ type eventQueue struct {
 	// synced once they are queued. Nil for the proc connector.
 	flush  func() error
 	synced chan struct{}
+	owed   bool // a sync timed out: its signal is still to come (sampling goroutine only)
 }
 
 // syncWait bounds how long a sample waits for the event reader.
@@ -105,23 +107,31 @@ const syncWait = 200 * time.Millisecond
 // syncWait). Most process events do not wake the reader (see OUTPUT in
 // procevents.bpf.c), so without it an exit could arrive after the sample
 // that found the process gone and be recorded as a second process.
-func (q *eventQueue) sync() {
+// It returns false when the reader did not get there in time.
+func (q *eventQueue) sync() bool {
 	if q.flush == nil {
-		return
-	}
-	select {
-	case <-q.synced: // left over from an earlier sync that timed out
-	default:
-	}
-	if q.flush() != nil {
-		return
+		return true
 	}
 	t := time.NewTimer(syncWait)
 	defer t.Stop()
-	select {
-	case <-q.synced:
-	case <-t.C:
+	wait := func() bool {
+		select {
+		case <-q.synced:
+			q.owed = false
+		case <-t.C:
+			q.owed = true
+		}
+		return !q.owed
 	}
+	// The signal of an earlier sync that timed out says nothing about the
+	// events sent since: take it before asking again.
+	if q.owed && !wait() {
+		return false
+	}
+	if q.flush() != nil {
+		return true // the reader is closed: nothing more comes
+	}
+	return wait()
 }
 
 // recorder_stats sources for the eBPF programs' own cost (with --bpf-stats):
@@ -624,7 +634,7 @@ func (r *Recorder) applyEvents(ts int64, b *store.Batch) int {
 		return 0
 	}
 	r.events.sync()
-	evs, lost := r.events.take()
+	n, lost := r.applyQueued(b)
 	r.afterFlood("processes", r.procBudget.report(ts, "processes"), b)
 	if n := r.events.overflowed(); n > r.overflowReported {
 		b.Guard = append(b.Guard, store.GuardEvent{TS: ts, Kind: "events_lost",
@@ -636,14 +646,81 @@ func (r *Recorder) applyEvents(ts int64, b *store.Batch) int {
 			Detail: "proc connector receive buffer overflowed; some process events were dropped"})
 		r.lostReported = lost
 	}
-	n := 0
+	return n
+}
+
+// applyQueued folds the events queued now into the trackers.
+func (r *Recorder) applyQueued(b *store.Batch) (n, lost int) {
+	evs, lost := r.events.take()
 	for _, chunk := range evs {
 		n += len(chunk)
 		for _, ev := range chunk {
 			r.applyEvent(ev, b)
 		}
 	}
-	return n
+	return n, lost
+}
+
+// applyLateExits runs after the process walk: a process that ended after
+// applyEvents is gone from /proc, its exit event still in the queue. Closed
+// without it, the exit became a second row when it came (2026-12-29: 13 of
+// 9,651 processes in a test where one ended every 5 ms). The kernel sends
+// the event before the process leaves /proc, so after a sync it is here.
+// It returns false when the reader is behind (a busy machine): exits may
+// still come, and the processes gone wait for the next sample (awaitExit).
+func (r *Recorder) applyLateExits(b *store.Batch) (n int, synced bool) {
+	if r.events == nil {
+		return 0, true
+	}
+	gone := false
+	for _, e := range r.procs {
+		gone = gone || e.gen != r.gen && e.exit == 0
+	}
+	for _, ep := range r.evProcs { // the walk has adopted those alive
+		gone = gone || ep.exit == 0
+	}
+	if !gone {
+		return 0, true
+	}
+	synced = r.events.sync()
+	n, _ = r.applyQueued(b) // events_lost: at the next sample
+	return n, synced
+}
+
+// endedKeep is how long endedProcs remembers a process, at least.
+const endedKeep = 5 * time.Second
+
+// endedProcs remembers the processes written with their exit a moment ago.
+// Two threads of a process that end together can both find that no thread is
+// left and both send its exit, a few ms apart on a busy machine: without
+// this, the second one after the row was written became a second row.
+type endedProcs struct {
+	cur, prev map[procKey]struct{}
+	since     time.Time // of cur
+}
+
+func (e *endedProcs) add(key procKey, now time.Time) {
+	if e.cur == nil || now.Sub(e.since) >= endedKeep {
+		e.prev, e.cur, e.since = e.cur, map[procKey]struct{}{}, now
+	}
+	e.cur[key] = struct{}{}
+}
+
+func (e *endedProcs) has(key procKey) bool {
+	_, a := e.cur[key]
+	_, b := e.prev[key]
+	return a || b
+}
+
+// awaitExit reports whether a process that is gone, its exit unknown, stays
+// open until the next sample: once at most (waited), as its exit event may
+// have been lost.
+func (r *Recorder) awaitExit(waited *bool) bool {
+	if r.exitsSynced || *waited {
+		return false
+	}
+	*waited = true
+	return true
 }
 
 // applyEvent folds one queued event into the trackers.
@@ -715,6 +792,9 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 				if r.procBudget.shedBorn(key.start) {
 					r.procBudget.dropped(1) // its fork was only counted (event budget)
 					return
+				}
+				if r.ended.has(key) {
+					return // a second exit event of a process already written
 				}
 				ep = r.evProc(ev) // eBPF: seen only at its exit, which says who it was
 			}
@@ -823,6 +903,9 @@ func (r *Recorder) flushEvProcs(ts int64, b *store.Batch, exitedOnly bool) {
 		if ep.exit == 0 && (exitedOnly || ev.ts > ts-1000) {
 			continue
 		}
+		if ep.exit == 0 && ts != openRowsFlushAll && r.awaitExit(&ep.waited) {
+			continue
+		}
 		row := store.ProcRow{ID: r.nextID("processes"), PID: key.pid, StartTime: key.start,
 			PPID: ev.attrs.PPID, UID: ev.attrs.UID, RUID: ev.attrs.UID, RGID: -1, Comm: ev.attrs.Comm, Cmdline: ev.attrs.Cmdline, Argv0Len: ev.attrs.Argv0Len,
 			TTY: ev.tty, SID: ev.sid, PGRP: ev.pgrp, FirstSeen: key.start, Source: ev.attrs.Source,
@@ -840,6 +923,9 @@ func (r *Recorder) flushEvProcs(ts int64, b *store.Batch, exitedOnly bool) {
 		}
 		row.LastSeen = &last
 		b.ProcInserts = append(b.ProcInserts, row)
+		if ep.exit != 0 {
+			r.ended.add(key, time.Now())
+		}
 		delete(r.evProcs, key)
 		if r.evByPID[key.pid] == key {
 			delete(r.evByPID, key.pid)
