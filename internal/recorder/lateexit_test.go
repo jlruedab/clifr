@@ -166,3 +166,56 @@ func TestSyncStaleSignal(t *testing.T) {
 		t.Error("not in step again after the late answers")
 	}
 }
+
+// Two threads that end together can both send the process's exit. The second
+// one, after the row was written, makes no second row: neither for a process
+// known from events only (written between samples) nor for a sampled one.
+func TestExitTwice(t *testing.T) {
+	fp := newFakeProc(t)
+	fp.set(10, "alpha", 100, 5)
+	r, dataDir := newTestRecorder(t, fp.root)
+	r.events = newEventQueue()
+	t1 := time.UnixMilli(1790001000000)
+	must(t, r.sample(t1, true))
+	fp.remove(10)
+	born, ended, code := t1.UnixMilli()+1000, t1.UnixMilli()+2000, 7
+	exit := func(pid int, start, ts int64) procEvent {
+		return procEvent{kind: evExit, pid: pid, ts: ts, haveStat: true, key: procKey{pid: pid, start: start},
+			attrs: store.ProcUpdate{PPID: 1, Comm: "p", Source: srcEBPF}, exitCode: &code}
+	}
+	r.events.push([]procEvent{exit(10, r.boot+1000, ended), exit(20, born, ended)}, "ebpf_exit", 2)
+	r.drainEvents() // writes 20
+	r.events.push([]procEvent{exit(20, born, ended+2)}, "ebpf_exit", 1)
+	must(t, r.sample(t1.Add(30*time.Second), false)) // closes 10
+	r.events.push([]procEvent{exit(10, r.boot+1000, ended+2)}, "ebpf_exit", 1)
+	must(t, r.sample(t1.Add(60*time.Second), false))
+	must(t, r.shutdown())
+	r.db.Close()
+
+	db, err := duck.Open(dataDir)
+	must(t, err)
+	defer db.Close()
+	for _, pid := range []int{10, 20} {
+		var n int
+		var end int64
+		must(t, db.QueryRow(`SELECT count(*), COALESCE(any_value(ended), 0) FROM processes WHERE pid = ?`, pid).Scan(&n, &end))
+		if n != 1 || end != ended {
+			t.Errorf("pid %d: %d rows, ended %d, want 1 and %d", pid, n, end, ended)
+		}
+	}
+}
+
+func TestEndedProcs(t *testing.T) {
+	var e endedProcs
+	k := func(pid int) procKey { return procKey{pid: pid, start: 1} }
+	t0 := time.Unix(1790001000, 0)
+	e.add(k(1), t0)
+	e.add(k(2), t0.Add(endedKeep))
+	if !e.has(k(1)) || !e.has(k(2)) || e.has(k(3)) {
+		t.Error("forgotten too early, or never known")
+	}
+	e.add(k(3), t0.Add(2*endedKeep))
+	if e.has(k(1)) || !e.has(k(2)) {
+		t.Error("kept too long, or forgotten too early")
+	}
+}

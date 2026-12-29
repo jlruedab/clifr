@@ -687,6 +687,31 @@ func (r *Recorder) applyLateExits(b *store.Batch) (n int, synced bool) {
 	return n, synced
 }
 
+// endedKeep is how long endedProcs remembers a process, at least.
+const endedKeep = 5 * time.Second
+
+// endedProcs remembers the processes written with their exit a moment ago.
+// Two threads of a process that end together can both find that no thread is
+// left and both send its exit, a few ms apart on a busy machine: without
+// this, the second one after the row was written became a second row.
+type endedProcs struct {
+	cur, prev map[procKey]struct{}
+	since     time.Time // of cur
+}
+
+func (e *endedProcs) add(key procKey, now time.Time) {
+	if e.cur == nil || now.Sub(e.since) >= endedKeep {
+		e.prev, e.cur, e.since = e.cur, map[procKey]struct{}{}, now
+	}
+	e.cur[key] = struct{}{}
+}
+
+func (e *endedProcs) has(key procKey) bool {
+	_, a := e.cur[key]
+	_, b := e.prev[key]
+	return a || b
+}
+
 // awaitExit reports whether a process that is gone, its exit unknown, stays
 // open until the next sample: once at most (waited), as its exit event may
 // have been lost.
@@ -767,6 +792,9 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 				if r.procBudget.shedBorn(key.start) {
 					r.procBudget.dropped(1) // its fork was only counted (event budget)
 					return
+				}
+				if r.ended.has(key) {
+					return // a second exit event of a process already written
 				}
 				ep = r.evProc(ev) // eBPF: seen only at its exit, which says who it was
 			}
@@ -895,6 +923,9 @@ func (r *Recorder) flushEvProcs(ts int64, b *store.Batch, exitedOnly bool) {
 		}
 		row.LastSeen = &last
 		b.ProcInserts = append(b.ProcInserts, row)
+		if ep.exit != 0 {
+			r.ended.add(key, time.Now())
+		}
 		delete(r.evProcs, key)
 		if r.evByPID[key.pid] == key {
 			delete(r.evByPID, key.pid)
