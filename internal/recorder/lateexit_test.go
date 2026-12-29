@@ -72,3 +72,97 @@ func TestLateExit(t *testing.T) {
 		}
 	}
 }
+
+// The event reader is behind (a busy machine) and the sync after the walk
+// times out: the processes gone wait one sample for their exits, which then
+// come. An exit that never comes holds its process for that one sample.
+func TestLateExitReaderBehind(t *testing.T) {
+	fp := newFakeProc(t)
+	fp.set(10, "alpha", 100, 5)
+	fp.set(11, "lost", 100, 5)
+	r, dataDir := newTestRecorder(t, fp.root)
+	r.events = newEventQueue()
+	r.events.synced = make(chan struct{}, 1)
+	signal := func() error { r.events.synced <- struct{}{}; return nil }
+	r.events.flush = signal
+	t1 := time.UnixMilli(1790001000000)
+	must(t, r.sample(t1, true))
+
+	fp.remove(10)
+	fp.remove(11)
+	t2 := t1.Add(30 * time.Second)
+	born, ended, code := t2.UnixMilli()-5000, t2.UnixMilli()-3, 7
+	ev := func(kind evKind, pid int, start, ts int64) procEvent {
+		e := procEvent{kind: kind, pid: pid, ts: ts, haveStat: true, key: procKey{pid: pid, start: start},
+			attrs: store.ProcUpdate{PPID: 1, Comm: "p", Source: srcEBPF}}
+		if kind == evExit {
+			e.exitCode = &code
+		} else {
+			e.attrs.Cmdline, e.attrs.ExecTS = "p --long", ts
+		}
+		return e
+	}
+	r.events.push([]procEvent{ev(evExec, 20, born, born)}, "ebpf_exec", 1)
+	n := 0
+	r.events.flush = func() error { // answers the sync before the walk, not the one after
+		if n++; n == 1 {
+			return signal()
+		}
+		return nil
+	}
+	must(t, r.sample(t2, false))
+	if !r.events.owed || r.exitsSynced {
+		t.Errorf("owed %v, synced %v after a sync that timed out", r.events.owed, r.exitsSynced)
+	}
+	if len(r.procs) != 2 || len(r.evProcs) != 1 {
+		t.Errorf("%d and %d processes wait, want 2 and 1", len(r.procs), len(r.evProcs))
+	}
+
+	r.events.push([]procEvent{ev(evExit, 10, r.boot+1000, ended), ev(evExit, 20, born, ended)}, "ebpf_exit", 2)
+	signal() // the earlier sync's, late
+	r.events.flush = signal
+	must(t, r.sample(t2.Add(30*time.Second), false))
+	if len(r.procs) != 0 || len(r.evProcs) != 0 {
+		t.Errorf("%d and %d processes still open", len(r.procs), len(r.evProcs))
+	}
+	must(t, r.shutdown())
+	r.db.Close()
+
+	db, err := duck.Open(dataDir)
+	must(t, err)
+	defer db.Close()
+	for _, c := range []struct {
+		pid         int
+		ended, last int64
+	}{{10, ended, t1.UnixMilli()}, {11, 0, t1.UnixMilli()}, {20, ended, ended}} {
+		var n int
+		var end, last int64
+		must(t, db.QueryRow(`SELECT count(*), COALESCE(any_value(ended), 0), any_value(last_seen) FROM processes WHERE pid = ?`, c.pid).Scan(&n, &end, &last))
+		if n != 1 || end != c.ended || last != c.last {
+			t.Errorf("pid %d: %d rows, ended %d (want %d), last seen %d (want %d)", c.pid, n, end, c.ended, last, c.last)
+		}
+	}
+}
+
+// The signal of a sync that timed out does not answer the next one.
+func TestSyncStaleSignal(t *testing.T) {
+	q := newEventQueue()
+	q.synced = make(chan struct{}, 1)
+	flushes := 0
+	q.flush = func() error { flushes++; return nil }
+	if q.sync() || !q.owed {
+		t.Fatal("a sync without an answer reported success")
+	}
+	if q.sync() || flushes != 1 {
+		t.Errorf("asked again (%d times) before the first answer", flushes)
+	}
+	q.synced <- struct{}{} // the first one's
+	if q.sync() || flushes != 2 {
+		t.Errorf("the first answer was taken for the second sync's (%d flushes)", flushes)
+	}
+	q.synced <- struct{}{}
+	q.flush = func() error { q.synced <- struct{}{}; return nil }
+	if !q.sync() || q.owed {
+		t.Error("not in step again after the late answers")
+	}
+}
