@@ -624,7 +624,7 @@ func (r *Recorder) applyEvents(ts int64, b *store.Batch) int {
 		return 0
 	}
 	r.events.sync()
-	evs, lost := r.events.take()
+	n, lost := r.applyQueued(b)
 	r.afterFlood("processes", r.procBudget.report(ts, "processes"), b)
 	if n := r.events.overflowed(); n > r.overflowReported {
 		b.Guard = append(b.Guard, store.GuardEvent{TS: ts, Kind: "events_lost",
@@ -636,13 +636,42 @@ func (r *Recorder) applyEvents(ts int64, b *store.Batch) int {
 			Detail: "proc connector receive buffer overflowed; some process events were dropped"})
 		r.lostReported = lost
 	}
-	n := 0
+	return n
+}
+
+// applyQueued folds the events queued now into the trackers.
+func (r *Recorder) applyQueued(b *store.Batch) (n, lost int) {
+	evs, lost := r.events.take()
 	for _, chunk := range evs {
 		n += len(chunk)
 		for _, ev := range chunk {
 			r.applyEvent(ev, b)
 		}
 	}
+	return n, lost
+}
+
+// applyLateExits runs after the process walk: a process that ended after
+// applyEvents is gone from /proc, its exit event still in the queue. Closed
+// without it, the exit became a second row when it came (2026-12-29: 13 of
+// 9,651 processes in a test where one ended every 5 ms). The kernel sends
+// the event before the process leaves /proc, so after a sync it is here.
+func (r *Recorder) applyLateExits(b *store.Batch) int {
+	if r.events == nil {
+		return 0
+	}
+	gone := false
+	for _, e := range r.procs {
+		gone = gone || e.gen != r.gen && e.exit == 0
+	}
+	for _, ep := range r.evProcs { // the walk has adopted those alive
+		gone = gone || ep.exit == 0
+	}
+	if !gone {
+		return 0
+	}
+	r.events.sync()
+	n, _ := r.applyQueued(b) // events_lost: at the next sample
 	return n
 }
 

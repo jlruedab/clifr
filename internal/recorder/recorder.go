@@ -737,7 +737,8 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 		b.Stats = append(b.Stats, r.events.stats(ts)...)
 		b.Stats = append(b.Stats, r.procBudget.statRows(ts, "process_events")...)
 	}
-	nproc := r.sampleProcs(ts, fdWalk, &b)
+	nproc, late := r.sampleProcs(ts, fdWalk, &b)
+	nev += late
 	r.flushEventProcs(ts, &b)
 	durProc := time.Since(t0)
 
@@ -840,12 +841,13 @@ func (r *Recorder) sample(now time.Time, fdWalk bool) error {
 }
 
 // sampleProcs walks the process list and fills the batch with new, changed
-// and closed processes. It returns the number of processes seen.
-func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) int {
+// and closed processes. It returns the number of processes seen and of the
+// events applied after the walk.
+func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) (nproc, late int) {
 	pids, err := r.fs.PIDs()
 	if err != nil {
 		r.log.Errorf("list processes: %v", err)
-		return 0
+		return 0, 0
 	}
 	n := 0
 	for _, pid := range pids {
@@ -917,6 +919,7 @@ func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) int {
 			e.sample, e.hasSamp = s, true
 		}
 	}
+	late = r.applyLateExits(b)
 	for _, e := range r.procs {
 		if e.gen != r.gen {
 			// ended is only set when an exit event gave the exact time;
@@ -933,7 +936,7 @@ func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) int {
 			r.closeFiles(e, b)
 		}
 	}
-	return n
+	return n, late
 }
 
 func (r *Recorder) dropClosedProcs() {
