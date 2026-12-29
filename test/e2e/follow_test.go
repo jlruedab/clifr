@@ -215,6 +215,13 @@ func TestFollow(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorded := parse("recorded", out)
+	once := map[string]bool{}
+	for _, e := range recorded {
+		if once[e.key()] {
+			t.Errorf("recorded twice: %+v", e)
+		}
+		once[e.key()] = true
+	}
 	for i, f := range fs {
 		from := begin.Add(500 * time.Millisecond).UnixMilli()
 		if i > 0 {
