@@ -73,6 +73,7 @@ type evProc struct {
 	signal   *int
 	killer   *store.Killer
 	oom      bool
+	waited   bool // gone for one sample already (awaitExit)
 }
 
 // eventQueue is filled by the event reader goroutine and drained by each
@@ -96,6 +97,7 @@ type eventQueue struct {
 	// synced once they are queued. Nil for the proc connector.
 	flush  func() error
 	synced chan struct{}
+	owed   bool // a sync timed out: its signal is still to come (sampling goroutine only)
 }
 
 // syncWait bounds how long a sample waits for the event reader.
@@ -105,23 +107,31 @@ const syncWait = 200 * time.Millisecond
 // syncWait). Most process events do not wake the reader (see OUTPUT in
 // procevents.bpf.c), so without it an exit could arrive after the sample
 // that found the process gone and be recorded as a second process.
-func (q *eventQueue) sync() {
+// It returns false when the reader did not get there in time.
+func (q *eventQueue) sync() bool {
 	if q.flush == nil {
-		return
-	}
-	select {
-	case <-q.synced: // left over from an earlier sync that timed out
-	default:
-	}
-	if q.flush() != nil {
-		return
+		return true
 	}
 	t := time.NewTimer(syncWait)
 	defer t.Stop()
-	select {
-	case <-q.synced:
-	case <-t.C:
+	wait := func() bool {
+		select {
+		case <-q.synced:
+			q.owed = false
+		case <-t.C:
+			q.owed = true
+		}
+		return !q.owed
 	}
+	// The signal of an earlier sync that timed out says nothing about the
+	// events sent since: take it before asking again.
+	if q.owed && !wait() {
+		return false
+	}
+	if q.flush() != nil {
+		return true // the reader is closed: nothing more comes
+	}
+	return wait()
 }
 
 // recorder_stats sources for the eBPF programs' own cost (with --bpf-stats):
@@ -656,9 +666,11 @@ func (r *Recorder) applyQueued(b *store.Batch) (n, lost int) {
 // without it, the exit became a second row when it came (2026-12-29: 13 of
 // 9,651 processes in a test where one ended every 5 ms). The kernel sends
 // the event before the process leaves /proc, so after a sync it is here.
-func (r *Recorder) applyLateExits(b *store.Batch) int {
+// It returns false when the reader is behind (a busy machine): exits may
+// still come, and the processes gone wait for the next sample (awaitExit).
+func (r *Recorder) applyLateExits(b *store.Batch) (n int, synced bool) {
 	if r.events == nil {
-		return 0
+		return 0, true
 	}
 	gone := false
 	for _, e := range r.procs {
@@ -668,11 +680,22 @@ func (r *Recorder) applyLateExits(b *store.Batch) int {
 		gone = gone || ep.exit == 0
 	}
 	if !gone {
-		return 0
+		return 0, true
 	}
-	r.events.sync()
-	n, _ := r.applyQueued(b) // events_lost: at the next sample
-	return n
+	synced = r.events.sync()
+	n, _ = r.applyQueued(b) // events_lost: at the next sample
+	return n, synced
+}
+
+// awaitExit reports whether a process that is gone, its exit unknown, stays
+// open until the next sample: once at most (waited), as its exit event may
+// have been lost.
+func (r *Recorder) awaitExit(waited *bool) bool {
+	if r.exitsSynced || *waited {
+		return false
+	}
+	*waited = true
+	return true
 }
 
 // applyEvent folds one queued event into the trackers.
@@ -850,6 +873,9 @@ func (r *Recorder) flushEvProcs(ts int64, b *store.Batch, exitedOnly bool) {
 	for key, ep := range r.evProcs {
 		ev := ep.ev
 		if ep.exit == 0 && (exitedOnly || ev.ts > ts-1000) {
+			continue
+		}
+		if ep.exit == 0 && ts != openRowsFlushAll && r.awaitExit(&ep.waited) {
 			continue
 		}
 		row := store.ProcRow{ID: r.nextID("processes"), PID: key.pid, StartTime: key.start,
