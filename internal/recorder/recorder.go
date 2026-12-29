@@ -160,6 +160,7 @@ type Recorder struct {
 	// exitsSynced: the last process walk had every exit event sent before
 	// it (applyLateExits).
 	exitsSynced bool
+	ended       endedProcs
 	evByPID     map[int]procKey
 	byPID       map[int]*procEntry
 	// pending holds rows produced outside a sample (skips, guard events);
@@ -934,6 +935,7 @@ func (r *Recorder) sampleProcs(ts int64, refresh bool, b *store.Batch) (nproc, l
 			var ended *int64
 			if e.exit != 0 {
 				ended = &e.exit
+				r.ended.add(e.key, time.Now())
 			}
 			if ended == nil {
 				r.followVanished(e)
