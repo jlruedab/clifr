@@ -1261,7 +1261,7 @@ func copyRowsKeep[T any](path string, w *groupWriter[T], buf []T, keep func(*T) 
 	return readSafely(path, func() error { return copyAll(r, w, buf, keep) })
 }
 
-func copyAll[T any](r *parquet.GenericReader[T], w *groupWriter[T], buf []T, keep func(*T) bool) error {
+func copyAll[T any](r *rowReader[T], w *groupWriter[T], buf []T, keep func(*T) bool) error {
 	for {
 		n, err := r.Read(buf)
 		if keep != nil {

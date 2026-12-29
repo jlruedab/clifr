@@ -79,16 +79,38 @@ func mkdirDurable(dir string, perm fs.FileMode) error {
 	return errors.Join(errs...)
 }
 
-// newReader is parquet.NewGenericReader, which panics on a file that is not
-// Parquet (a damaged file): an error instead. Without it a damaged part
-// crashed clifrd in compaction, at every flush.
-func newReader[T any](f *os.File) (r *parquet.GenericReader[T], err error) {
+// rowReader reads a file's rows, never asking parquet-go for more than are
+// left. For every row asked beyond a row group's end, ReadRows (v0.32) tries
+// to read another page of every column, allocating a page header each time:
+// merging an hour of five-minute parts, a few dozen rows each, with a buffer
+// of 4096 rows made 16 million of them, 5 GB (2026-12-29).
+type rowReader[T any] struct {
+	*parquet.GenericReader[T]
+	left int64 // rows not yet read, by the file's footer
+}
+
+// Read is GenericReader's. Past the footer's count it still asks for a row:
+// that gives io.EOF, or the rows a wrong count would hide.
+func (r *rowReader[T]) Read(rows []T) (int, error) {
+	if n := max(r.left, 1); n < int64(len(rows)) {
+		rows = rows[:n]
+	}
+	n, err := r.GenericReader.Read(rows)
+	r.left -= int64(n)
+	return n, err
+}
+
+// newReader opens a file for rowReader. parquet.NewGenericReader panics on a
+// file that is not Parquet (a damaged file): an error instead. Without it a
+// damaged part crashed clifrd in compaction, at every flush.
+func newReader[T any](f *os.File) (r *rowReader[T], err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			r, err = nil, fmt.Errorf("%s: %v", f.Name(), p)
 		}
 	}()
-	return parquet.NewGenericReader[T](f), nil
+	g := parquet.NewGenericReader[T](f)
+	return &rowReader[T]{g, g.NumRows()}, nil
 }
 
 // readSafely runs fn, turning a panic in parquet-go's reading of a damaged
