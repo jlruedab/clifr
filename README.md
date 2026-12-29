@@ -1398,7 +1398,11 @@ ends now. clifrd takes at most one such sample every 10 s, and further apart
 where one takes more than half a second; commands in between share it and say
 its age. Measured on 2026-12-28 (22 CPUs): 0.05–0.16 s of CPU a request on a
 desktop; at the busy load, a client asking in a loop cost clifrd 0.12 of a
-core and no sample was skipped.
+core and no sample was skipped. On 2026-12-29, `ps aux` asked for every 11 s
+for an hour on a desktop: 355 answers, all complete. Over 42 minutes of it
+clifrd used 1.96% of one core, against 0.53% for one that nobody asked: about
+0.15 s of CPU a request. While clifrd is shedding events (a flood of
+processes) it takes no sample on request, and the command shows the last one.
 
 ### Events as they happen: `clifr events --follow`
 
