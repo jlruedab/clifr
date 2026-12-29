@@ -122,7 +122,7 @@ func run(args []string) error {
 	maxSize := fs.String("max-size", "2G", "size cap for the data directory, e.g. 2G or 500M (0 = none); the oldest hours go first")
 	metricsAddr := fs.String("metrics", "", "serve Prometheus metrics (Node Exporter names, and clifr_*) at ADDR/metrics, e.g. 127.0.0.1:9100; addresses other than loopback need --metrics-tls-config with TLS (off by default)")
 	metricsWebConfig := fs.String("metrics-tls-config", "", "--metrics: TLS and basic authentication, in Node Exporter's web configuration format (its --web.config.file: tls_server_config, basic_auth_users)")
-	liveSocket := fs.String("live-socket", "auto", "Unix socket on which clifr --now asks for a sample: auto (live.sock in the systemd unit's runtime directory, /run/clifr; none when run by hand), off or a path. Root and clifrd's group (clifr) may use it")
+	liveSocket := fs.String("live-socket", "auto", "Unix socket on which clifr --now asks for a sample and clifr events --follow reads events: auto (live.sock in the systemd unit's runtime directory, /run/clifr; none when run by hand), off or a path. Root and clifrd's group (clifr) may use it")
 	serveAddr := fs.String("serve", "", "serve the recording's files to clifr --host at ADDR (e.g. :8443): every request needs a token (clifrd token new), TLS with clifrd's self-signed certificate except on loopback (off by default)")
 	serveTokens := fs.String("serve-tokens", remote.DefaultTokenFile, "--serve: file of the accepted tokens' SHA-256 (clifrd token)")
 	serveTLSDir := fs.String("serve-tls-dir", "", "--serve: directory of clifrd's TLS key and certificate, made at first start (default DATA-DIR/serve-tls)")

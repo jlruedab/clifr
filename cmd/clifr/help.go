@@ -140,8 +140,8 @@ Other commands:
 
 Environment variables:
   CLIFR_AT, CLIFR_SINCE, CLIFR_UNTIL, CLIFR_TZ, CLIFR_DATA_DIR, CLIFR_STYLE,
-  CLIFR_HOST, CLIFR_TOKEN, CLIFR_TLS_FINGERPRINT, CLIFR_LIVE_SOCKET (--now's
-  socket, if not /run/clifr/live.sock)
+  CLIFR_HOST, CLIFR_TOKEN, CLIFR_TLS_FINGERPRINT, CLIFR_LIVE_SOCKET (the
+  socket of --now and events --follow, if not /run/clifr/live.sock)
   (--at on the command line ignores CLIFR_SINCE and CLIFR_UNTIL; --since
   or --until ignores CLIFR_AT; --now ignores all three)
 
@@ -151,6 +151,9 @@ Examples:
 
   # Open connections at this moment, also kept in the recording
   clifr --now "ss -tnp"
+
+  # What happens from now on, as it happens
+  clifr events --follow
 
   # Every process whose name matches cron yesterday, one row each
   clifr --since yesterday --until today "ps aux" | grep cron

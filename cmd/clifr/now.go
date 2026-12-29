@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -32,11 +33,7 @@ func nowNeeds(tool string, p parsed) live.Request {
 // (--now) and sets g.nowMS, the moment to show. When clifrd refuses, that is
 // its last sample on disk, and a warning says so.
 func askNow(g *globals, need live.Request) error {
-	path := os.Getenv("CLIFR_LIVE_SOCKET")
-	if path == "" {
-		path = live.DefaultSocket
-	}
-	res, err := live.Now(path, need)
+	res, err := live.Now(liveSocket(), need)
 	if err != nil {
 		return fmt.Errorf("--now: %w", err)
 	}
@@ -55,6 +52,11 @@ func askNow(g *globals, need live.Request) error {
 		g.nowNote = fmt.Sprintf("the sample of %s ago: clifrd takes one every 10 s on request (fewer when they are slow)", age)
 	}
 	return nil
+}
+
+// liveSocket is the socket of the clifrd running here.
+func liveSocket() string {
+	return cmp.Or(os.Getenv("CLIFR_LIVE_SOCKET"), live.DefaultSocket)
 }
 
 func sameDir(a, b string) bool {

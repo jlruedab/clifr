@@ -576,6 +576,9 @@ func runToolAt(g *globals, words []string, diff []string) error {
 	if g.list && t.name != "ss" && t.name != "netstat" {
 		return usageError{fmt.Errorf("--list is for ss and netstat (every TCP connection over a range); %s has no connection list", t.name)}
 	}
+	if t.name == "events" && p.has("follow") && diff == nil {
+		return followEvents(g, p)
+	}
 	c := &runCtx{g: g}
 	if g.now {
 		if err := askNow(g, nowNeeds(t.name, p)); err != nil {

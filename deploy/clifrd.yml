@@ -43,7 +43,7 @@ memory_guard: 384M     # live heap above which data is shed (guard event) before
                        # the unit's MemoryMax (768M) is reached
 
 # The local socket on which "clifr --now" asks for a sample that is written at
-# once: /run/clifr/live.sock, for root and the clifr group (who may read the
+# once, and "clifr events --follow" reads events as they happen: /run/clifr/live.sock, for root and the clifr group (who may read the
 # recording). It opens no port. off, or another path.
 #live_socket: auto
 

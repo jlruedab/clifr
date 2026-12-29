@@ -6,6 +6,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"clifr/internal/live"
 	"clifr/internal/sdunits"
 	"clifr/internal/store"
 )
@@ -16,6 +17,7 @@ import (
 type unitWatch struct {
 	mu   sync.Mutex
 	rows []store.UnitRow
+	evs  []live.Event // the changes of state among rows, for clifr events --follow
 	last map[string]sdunits.Unit
 }
 
@@ -24,13 +26,25 @@ const (
 	unitQuietMS = 200
 )
 
-func (w *unitWatch) take() []store.UnitRow {
+// take is every row since the last take, and what takeEvents would return.
+func (w *unitWatch) take() ([]store.UnitRow, []live.Event) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	out := w.rows
-	w.rows = nil
+	rows, evs := w.rows, w.evs
+	w.rows, w.evs = nil, nil
+	return rows, evs
+}
+
+// takeEvents is what changed since the last call or take.
+func (w *unitWatch) takeEvents() []live.Event {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := w.evs
+	w.evs = nil
 	return out
 }
+
+func unitState(u *sdunits.Unit) string { return live.UnitState(u.Load, u.Active, u.Sub) }
 
 func unitRow(ts int64, action string, seq int, u *sdunits.Unit) store.UnitRow {
 	return store.UnitRow{TS: ts, Action: action, Seq: seq, Name: u.Name, Description: u.Description, Load: u.Load,
@@ -47,6 +61,10 @@ func (w *unitWatch) record(c *sdunits.Conn, snapshot bool) error {
 	ts := time.Now().UnixMilli()
 	now := make(map[string]sdunits.Unit, len(units))
 	var rows []store.UnitRow
+	var evs []live.Event
+	event := func(name, state, was string) {
+		evs = append(evs, live.Event{TS: ts, Kind: "unit", Exact: true, Detail: live.UnitText(name, state, was)})
+	}
 	for i := range units {
 		u := &units[i]
 		now[u.Name] = *u
@@ -55,18 +73,26 @@ func (w *unitWatch) record(c *sdunits.Conn, snapshot bool) error {
 			rows = append(rows, unitRow(ts, "present", i, u))
 		case !ok || prev != *u:
 			rows = append(rows, unitRow(ts, "change", i, u))
+			was := ""
+			if ok {
+				was = unitState(&prev)
+			}
+			if state := unitState(u); state != was { // not only its job or description
+				event(u.Name, state, was)
+			}
 		}
 	}
 	if !snapshot {
 		for name, u := range w.last {
 			if _, ok := now[name]; !ok {
 				rows = append(rows, unitRow(ts, "gone", 0, &u))
+				event(name, live.UnitGone, unitState(&u))
 			}
 		}
 	}
 	w.last = now
 	w.mu.Lock()
-	w.rows = append(w.rows, rows...)
+	w.rows, w.evs = append(w.rows, rows...), append(w.evs, evs...)
 	w.mu.Unlock()
 	return nil
 }

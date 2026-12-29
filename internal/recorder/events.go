@@ -667,6 +667,9 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 				}
 			}
 			if e := r.procs[ev.key]; e != nil {
+				if ev.kind == evExec {
+					r.follow.execed(ev.key, ev.attrs)
+				}
 				if ev.kind == evExec { // a sampled process exec'd: new command line
 					if e.upd.ExecTS != 0 { // its previous exec, now replaced
 						b.Execs = append(b.Execs, execRowOf(e.key, e.upd, e.execArgs))
@@ -691,6 +694,12 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 			if prev := r.evProcs[ev.key]; prev != nil && ev.kind == evExec && prev.ev.kind == evExec && prev.ev.attrs.ExecTS != 0 {
 				b.Execs = append(b.Execs, execRowOf(prev.ev.key, prev.ev.attrs, prev.ev.args)) // replaced by this one
 			}
+			if r.evProcs[ev.key] == nil {
+				r.follow.started(ev.key, ev.attrs)
+			}
+			if ev.kind == evExec {
+				r.follow.execed(ev.key, ev.attrs)
+			}
 			ep := r.evProc(ev)
 			if ep.ev.kind == 0 || ev.kind == evExec || ep.ev.attrs.Cmdline == "" {
 				ep.ev = ev
@@ -701,6 +710,7 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 				return
 			}
 			if e := r.procs[key]; e != nil {
+				r.followExit(key, e.upd, ev, e.oom, e.exit != 0)
 				e.exit = ev.ts
 				if ev.exitCode != nil || ev.signal != nil {
 					b.ProcExits = append(b.ProcExits, store.ProcExit{ID: e.id, ExitTS: &ev.ts, ExitCode: ev.exitCode, Signal: ev.signal, Killer: ev.killer})
@@ -717,7 +727,9 @@ func (r *Recorder) applyEvent(ev procEvent, b *store.Batch) {
 					return
 				}
 				ep = r.evProc(ev) // eBPF: seen only at its exit, which says who it was
+				r.follow.started(key, ev.attrs)
 			}
+			r.followExit(key, ep.ev.attrs, ev, ep.oom, ep.exit != 0)
 			ep.exit, ep.exitCode, ep.signal, ep.killer = ev.ts, ev.exitCode, ev.signal, ev.killer
 		case evOOM:
 			r.applyOOM(ev, b)
@@ -776,6 +788,7 @@ func (r *Recorder) applyOOM(ev procEvent, b *store.Batch) {
 			e.sample = s
 			o.Snapshot = true
 		}
+		e.oom = true
 		b.ProcExits = append(b.ProcExits, store.ProcExit{ID: e.id, OOMKilled: true})
 	} else if ok {
 		ep := r.evProcs[key]
@@ -786,6 +799,7 @@ func (r *Recorder) applyOOM(ev procEvent, b *store.Batch) {
 			ep.oom = true
 		}
 	}
+	r.followOOM(o, key, ev)
 	b.OOMEvents = append(b.OOMEvents, o)
 }
 
@@ -807,6 +821,9 @@ func (r *Recorder) flushEventProcs(ts int64, b *store.Batch) {
 func (r *Recorder) drainEvents() {
 	if r.events == nil {
 		return
+	}
+	if r.follow.on() {
+		r.events.sync() // someone reads along: the events waiting in the kernel's buffer too
 	}
 	evs, _ := r.events.take()
 	for _, chunk := range evs {

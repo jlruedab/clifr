@@ -132,7 +132,7 @@ BCC's tracing tools, over a recorded period (`--since`/`--until`), as each print
 
 | Command | What it shows |
 |---|---|
-| `events` | a timeline of process starts and exits, OOM kills and mounts |
+| `events` | a timeline of process starts and exits, OOM kills, mounts and systemd units; `--follow`: as it happens |
 | `life` | when each process started and ended, even if it lived for milliseconds |
 | `oom` | the processes the OOM killer killed and what was using the memory |
 | `pstore` | the kernel's own crash message (panic, oops) from a boot that crashed, when the machine saved it across the reboot (pstore) |
@@ -457,7 +457,7 @@ Every setting, the configuration file and the unit's limits are explained in the
 | `--event-budget-retransmits` | 1000 | TCP retransmits (and tail loss probes) a second recorded; above it only counted, in the kernel, in an `events_shed` guard event; `0` = no limit |
 | `--protect-files` | on | make finished files immutable (`chattr +i`; the integrity log append-only), so an accidental `rm -rf` leaves them, root's too; clifrd clears the flag before it compacts or expires a file. Checked with `rm -rf --no-preserve-root /` on ext4 and XFS (2026-12-13). Against accidents, not an intruder with root; `clifrd unprotect` undoes it, `--protect-files=false` turns it off; `clifrd unprotect` before going back to a version older than 0.5.0 |
 | `--redact` | none | regular expression masked (as `***`) in command lines before they are stored; repeatable; with capture groups only the groups are masked |
-| `--live-socket` | auto | Unix socket on which `clifr --now` asks for a sample: `auto` (`/run/clifr/live.sock` under the systemd unit, none when clifrd is run by hand), `off` or a path; mode 660, for root and the `clifr` group |
+| `--live-socket` | auto | Unix socket on which `clifr --now` asks for a sample and `clifr events --follow` reads events: `auto` (`/run/clifr/live.sock` under the systemd unit, none when clifrd is run by hand), `off` or a path; mode 660, for root and the `clifr` group |
 | `--metrics` | off | serve Prometheus metrics at `ADDR/metrics` (e.g. `127.0.0.1:9100`; other addresses need TLS from `--metrics-tls-config`): Node Exporter's names for CPU, memory, load, disks, network interfaces, file systems and pressure, and `clifr_*` for the recorder itself; from the last sample (no file read per scrape). Under the systemd unit it also needs the drop-in `/usr/share/clifr/clifrd-metrics.conf`; if the port cannot be opened clifrd logs it and records without metrics |
 | `--metrics-tls-config` | none | TLS and basic authentication for `--metrics`, in Node Exporter's web configuration format (its `--web.config.file`: `tls_server_config`, `basic_auth_users`, `http_server_config.headers`); reloaded when the file or its certificates change |
 | `--serve` | off | serve the recording's files to `clifr --host` on another machine at `ADDR` (e.g. `:8443`): every request needs a token (`clifrd token new`), and TLS with clifrd's own self-signed certificate (made at first start, its fingerprint logged; clifr pins it) except on a loopback address. Under the systemd unit it also needs the drop-in `/usr/share/clifr/clifrd-serve.conf`; if it cannot serve (no token, the port) clifrd logs it and records anyway |
@@ -1399,6 +1399,25 @@ where one takes more than half a second; commands in between share it and say
 its age. Measured on 2026-12-28 (22 CPUs): 0.05–0.16 s of CPU a request on a
 desktop; at the busy load, a client asking in a loop cost clifrd 0.12 of a
 core and no sample was skipped.
+
+### Events as they happen: `clifr events --follow`
+
+`clifr events --follow` prints what clifrd records as it happens: process
+starts and exits, OOM kills, mounts, systemd units and clifrd's own warnings;
+TCP connections with `--type tcp`. It uses the same socket as `--now`.
+`--since T` prints the past first and goes on without a gap or a repeated
+event: clifrd writes a sample and marks in the stream what its files hold.
+
+- While someone follows, clifrd applies events every 0.5 s instead of 5 s. A
+  start waits up to 0.5 s more for its program's name (its exec).
+- At most 8 readers. Each has a buffer of 4 MiB; one that reads too slowly
+  gets a line saying how many events it missed. clifrd never waits for one.
+- The events are the recorded ones: after redaction and the event budget.
+- Checked on 2026-12-29 (22 CPUs): of about 8,000 events in 20 s, none missing
+  and none extra against the recording, from now on and joined to the past at
+  two moments, with two readers that never read and 389 that came and went;
+  readers that kept up lost none in a flood of 20,000 processes. One reader cost
+  clifrd 0.3 point of one core on a desktop (0.29% to 0.58%, one 48 s run).
 
 ### Bundles and sos report
 

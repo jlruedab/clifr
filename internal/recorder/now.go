@@ -152,6 +152,7 @@ func (r *Recorder) serveNow(c nowCall) (sampled, walked bool, err error) {
 		refuse("it cannot write: " + err.Error())
 		return true, req.Files, nil
 	}
+	r.followFlushed()
 	res := live.Result{SampleMS: now.UnixMilli()}
 	_, res.FilesMS = f.Flushed()
 	res.SocketsMS = r.socketsAt(res.SampleMS)

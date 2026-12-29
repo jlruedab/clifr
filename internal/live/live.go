@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -135,13 +136,19 @@ func (p peer) String() string  { return string(p) }
 type Server struct {
 	Version, DataDir string
 	Now              func(context.Context, Request) (Result, error)
+	Hub              *Hub // nil: no events
 	Logf             func(format string, args ...any)
+
+	logMu    sync.Mutex // logReader
+	logged   time.Time
+	unlogged int
 }
 
 // HTTPServer is s with timeouts; Serve it on Listen's listener.
 func (s *Server) HTTPServer() *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/now", s.now)
+	mux.HandleFunc("GET /v1/events", s.events)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second,
 		WriteTimeout: nowTimeout + 10*time.Second, MaxHeaderBytes: 8 << 10}
 	srv.SetKeepAlivesEnabled(false) // one request a connection: acceptRate bounds both
@@ -172,14 +179,29 @@ func (s *Server) now(w http.ResponseWriter, q *http.Request) {
 	json.NewEncoder(w).Encode(res)
 }
 
-// Now asks the clifrd listening at path for a sample.
-func Now(path string, req Request) (Result, error) {
-	var res Result
-	cl := &http.Client{Timeout: nowTimeout + 5*time.Second, Transport: &http.Transport{
+func client(path string, timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", path)
 		}}}
+}
+
+// dialError explains why the socket did not answer option's request.
+func dialError(path, option, doing string, err error) error {
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return fmt.Errorf("%s: permission denied: %s needs root or membership of the clifr group, as reading the recording does", path, option)
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ECONNREFUSED):
+		return fmt.Errorf("%s: no clifrd listens there: is the service running (systemctl status clifrd), version 0.7.0 or later, "+
+			"and live_socket not off? What is recorded can be read with --at", path)
+	}
+	return fmt.Errorf("%s: %w", doing, err)
+}
+
+// Now asks the clifrd listening at path for a sample.
+func Now(path string, req Request) (Result, error) {
+	var res Result
 	v := url.Values{}
 	if req.Files {
 		v.Set("files", "1")
@@ -187,15 +209,9 @@ func Now(path string, req Request) (Result, error) {
 	if req.Sockets {
 		v.Set("sockets", "1")
 	}
-	resp, err := cl.Post("http://clifrd/v1/now?"+v.Encode(), "", nil)
-	switch {
-	case errors.Is(err, os.ErrPermission):
-		return res, fmt.Errorf("%s: permission denied: --now needs root or membership of the clifr group, as reading the recording does", path)
-	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ECONNREFUSED):
-		return res, fmt.Errorf("%s: no clifrd listens there: is the service running (systemctl status clifrd), version 0.7.0 or later, "+
-			"and live_socket not off? What is recorded can be read with --at", path)
-	case err != nil:
-		return res, fmt.Errorf("asking clifrd for a sample: %w", err)
+	resp, err := client(path, nowTimeout+5*time.Second).Post("http://clifrd/v1/now?"+v.Encode(), "", nil)
+	if err != nil {
+		return res, dialError(path, "--now", "asking clifrd for a sample", err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))

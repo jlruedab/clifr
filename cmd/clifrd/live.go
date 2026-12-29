@@ -31,16 +31,16 @@ func liveSocketPath(v string) (string, error) {
 	return v, nil
 }
 
-// startLive opens the socket clifr --now asks on. Without it (an error is
+// startLive opens the socket clifr --now and events --follow ask on. Without it (an error is
 // logged) clifrd records as always.
 func startLive(path, dataDir, version string, r *recorder.Recorder, log *recorder.Logger) *http.Server {
 	ln, err := live.Listen(path)
 	if err != nil {
-		log.Errorf("live socket: %v; recording without it (clifr --now will not work)", err)
+		log.Errorf("live socket: %v; recording without it (clifr --now and events --follow will not work)", err)
 		return nil
 	}
-	srv := (&live.Server{Version: version, DataDir: dataDir, Now: r.Now, Logf: log.Printf}).HTTPServer()
+	srv := (&live.Server{Version: version, DataDir: dataDir, Now: r.Now, Hub: r.Hub(), Logf: log.Printf}).HTTPServer()
 	go srv.Serve(ln)
-	log.Printf("live socket at %s (clifr --now)", path)
+	log.Printf("live socket at %s (clifr --now, clifr events --follow)", path)
 	return srv
 }

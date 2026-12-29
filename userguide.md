@@ -122,6 +122,8 @@ clifrd takes a sample, writes it with everything still in memory, and clifr show
 - **A little older than now:** what clifrd reads once a minute (`sysctl`, `slabtop`, `lsblk`, `lsipc`, `lscpu`…) and `df`'s usage (up to one sample old).
 - Each new sample is a log line in clifrd's journal, with the user and process that asked.
 
+To watch events as they happen, see [`events --follow`](#events-as-they-happen-events---follow).
+
 ### What is recorded: `clifr info`
 
 ```console
@@ -337,7 +339,7 @@ clifr diff --at "1 hour ago" --at "10 minutes ago" --json "ss -tnp" | jq -c '{ch
 
 ### Timeline and lifetimes: `events`, `life`
 
-`events` is a timeline of everything recorded as an event: process starts and exits, OOM kills, mounts, recorder gaps, skipped samples and the recorder's guard events:
+`events` is a timeline of everything recorded as an event: process starts and exits, OOM kills, mounts, systemd units that change state (since 0.7.0), recorder gaps, skipped samples and the recorder's guard events. `--type tcp` lists TCP connections opened and closed, with their owners (since 0.7.0; not shown unless asked for):
 
 ```console
 $ clifr --since "2026-11-23 18:35:03" --until "2026-11-23 18:35:05" "events --name dbus-daemon"
@@ -363,6 +365,27 @@ A clock corrected while clifrd runs shows up as a `clock_step` guard event, typi
 ```
 2026-11-21 10:58:50.906  guard         -       - -                                - -                          clock_step: the clock moved +1.493 s (boot time 10:58:08.926 -> 10:58:10.419)
 ```
+
+#### Events as they happen: `events --follow`
+
+(since 0.7.0)
+
+```sh
+clifr events --follow                                   # from now on; Ctrl-C ends it
+clifr --since "10 minutes ago" "events -f"              # the last 10 minutes, then live
+clifr "events -f --type exit,oom,unit"                  # only what ended, OOM kills and units
+clifr "events -f --name nginx"                          # one program's starts and exits
+clifr "events -f --type tcp --name nginx"               # its connections
+clifr --json "events -f --signal=KILL" | jq -c .        # for a script, a line per event
+```
+
+The lines are those of `events`, and what you see is also in the recording.
+
+- **Where.** On the recorded host, as root or a member of the `clifr` group, with clifrd 0.7.0 or later running as the service. Not with `--at`, `--until`, `--now`, `--host` or a bundle. For another machine: `ssh HOST clifr events --follow`.
+- **How soon.** Starts and exits within about a second: a start waits for the name of its program. If the process later runs another program (`exec`), there is no second line, while `events` afterwards shows the last one. Units and mounts come within a second or two. clifrd's own warnings, and exits marked `~`, come with the next sample (30 s by default).
+- **Joining the past.** With `--since`, clifrd writes what it has to disk first, and no event is missing or shown twice. As with `--now`, it does that at most every 10 s, so you may wait a little (a `#` line says so). If clifrd refuses, because it is above its event budget or near its memory limit, a `# incomplete:` line says which period is not shown.
+- **Too slow a reader** (a pager, a stopped terminal) gets a `lost` line with how many events it missed. clifrd does not wait for it; the recording has them.
+- At most 8 readers at once. The command ends with an error when clifrd stops.
 
 A flood of processes or connections shows up as `events_shed` guard events: above clifrd's [event budget](#clifrd-the-configuration-file), process events are recorded with less detail or only counted, and each event says how many, and from which users and commands. The lists that cover that time say so in a header line:
 
@@ -871,7 +894,7 @@ clifr free
 
 A time on the command line replaces the variables of the other form: `--at` ignores `CLIFR_SINCE` and `CLIFR_UNTIL`, and `--since` or `--until` ignores `CLIFR_AT` (with only one of `--since` and `--until` given, the variable fills the other). With no time on the command line, `CLIFR_AT` together with `CLIFR_SINCE` or `CLIFR_UNTIL` is an error.
 
-`--now` ignores all three. `CLIFR_LIVE_SOCKET` is the socket `--now` asks on, if not `/run/clifr/live.sock`.
+`--now` ignores all three. `CLIFR_LIVE_SOCKET` is the socket `--now` and `events --follow` ask on, if not `/run/clifr/live.sock`.
 
 `sudo` drops these variables. Run clifr as a member of the `clifr` group, or pass them through: `sudo --preserve-env=CLIFR_SINCE,CLIFR_UNTIL clifr vmstat`.
 
@@ -2222,7 +2245,7 @@ Options on the command line override the file. `CLIFR_DATA_DIR` in the environme
 |---|---|---|---|
 | `-C`, `--config FILE` | | `/etc/clifr/clifrd.yml` | Configuration file. A missing default file is not an error. |
 | `-D`, `--data-dir DIR` | `data_dir` | `/var/lib/clifr` | Where the recording is kept. |
-| `--live-socket WHERE` | `live_socket` | `auto` | The local socket of `clifr --now`: `auto` (`/run/clifr/live.sock` under the service), `off` or a path. |
+| `--live-socket WHERE` | `live_socket` | `auto` | The local socket of `clifr --now` and `clifr events --follow`: `auto` (`/run/clifr/live.sock` under the service), `off` or a path. |
 | `--retention DUR` | `retention` | `72h` | Delete data older than this (`0` = keep). |
 | `--max-size SIZE` | `max_size` | `2G` | Size cap; the oldest hours go first (`0` = none). |
 | `--protect-files` | `protect_files` | `true` | Make finished files immutable: an accidental `rm -rf` leaves them (`--protect-files=false`: off). |
@@ -2283,7 +2306,7 @@ Subcommands:
 | `ProtectSystem=strict`, `ProtectHome=read-only` | | Read-only everywhere except `/var/lib/clifr`. |
 | `RestrictAddressFamilies=AF_NETLINK AF_UNIX` | | No IP sockets: the recorder cannot send anything over the network. |
 | `SystemCallFilter=` | `@system-service bpf perf_event_open` | Only the system calls a service needs, plus the two for eBPF; anything else fails with `EPERM` (`SystemCallErrorNumber=EPERM`). |
-| `RuntimeDirectory=clifr`, `RuntimeDirectoryMode=0750` | | `/run/clifr/live.sock`, the socket of `clifr --now`: a local file, not a network port, for root and the `clifr` group. |
+| `RuntimeDirectory=clifr`, `RuntimeDirectoryMode=0750` | | `/run/clifr/live.sock`, the socket of `clifr --now` and `clifr events --follow`: a local file, not a network port, for root and the `clifr` group. |
 | `Group=clifr`, `UMask=0027`, `StateDirectoryMode=0750` | | The recording is readable by root and the `clifr` group only. |
 
 Examples of drop-ins:
