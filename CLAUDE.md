@@ -312,6 +312,10 @@ wait for the user's go-ahead.
   clifrd at every start. `pqstore.Options.Busy` (`Recorder.storeBusy`: flooding, or heap within
   `compactionHeap` 128 MiB of the memory guard, at least half of it) puts compaction off to the next flush
   (half the guard until 2026-12-05: at the busy load the heap stayed above it and no hour was ever compacted).
+- Exits and the process walk (2026-12-29, `recorder/events.go`): a process gone from /proc whose exit is unknown is closed only
+  after a second `events.sync()` (`applyLateExits`); when that times out (`syncWait` 200 ms, a busy machine) it stays open one more
+  sample (`awaitExit`). Two threads ending together can both send the exit: `endedProcs` drops the second one after the row was
+  written. A zombie's row is open with `exit_ts` set: `processesInRange` takes that as its end. Each gave double rows or a lost exit.
 - Mounts: `mounts` table (present/mount/unmount/remount; the whole table as `present` rows at start and
   hourly, each snapshot replacing the table, so retention never removes a running run's base) from POLLPRI on mountinfo, opened
   with raw open(2): Go's own epoll would consume the kernel's change notification. Since
