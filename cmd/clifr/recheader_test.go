@@ -47,3 +47,24 @@ func TestRecordingHeaders(t *testing.T) {
 		t.Errorf("a range ending within a sample interval of the end warned:\n%s", e)
 	}
 }
+
+// info has no moment or range, and once printed its times in this machine's
+// zone whatever --tz said.
+func TestInfoZone(t *testing.T) {
+	old := time.Local
+	defer func() { time.Local = old }()
+	dir, at := testRecording(t)
+	for _, tz := range []string{"UTC", "Asia/Tokyo"} {
+		loc, err := time.LoadLocation(tz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := capture(t, "--data-dir", dir, "--tz", tz, "info")
+		if want := ".. " + at.Add(-5*time.Second).In(loc).Format("2006-01-02 15:04:05"); err != nil || !strings.Contains(out, want) {
+			t.Errorf("%s: %v, no %q in:\n%s", tz, err, want, out)
+		}
+	}
+	if _, err := capture(t, "--data-dir", dir, "--tz", "Nowhere", "info"); err == nil || !strings.Contains(err.Error(), "--tz") {
+		t.Errorf("a wrong zone: %v", err)
+	}
+}

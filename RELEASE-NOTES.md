@@ -7,6 +7,7 @@
 - `clifr events` has two new types. `unit` (systemd units that change state) is shown by default, so `events` prints more lines than in 0.6: `--type` selects. `tcp` (connections opened and closed) is shown only with `--type tcp`.
 - The hourly merge of the recording's files takes about a tenth of the CPU it took, and clifrd's CPU guard leaves out most of the memory cleanup that the merge causes.
 - Fixed: a process could be recorded twice, the first time without its end: when it ended while clifrd was taking a sample, when a busy machine delivered its exit late, or when two of its threads ended together. Rare: 13 of 9,651 in a test where a process ended every 5 ms.
+- Fixed: `clifr info` and `clifr verify` ignored `--tz` and `CLIFR_TZ`.
 - Fixed: `events` left out the exit of a process whose parent had not collected it yet (a zombie), and `life` showed it as still running.
 - clifrd's service now has a local socket for `--now` and `--follow`, `/run/clifr/live.sock` (root and the `clifr` group). It opens no network port. `live_socket: off` in `clifrd.yml` turns it off; remove that line before going back to 0.6.1 or older, which refuses settings it does not know.
 
