@@ -1,7 +1,12 @@
 package recorder
 
 import (
+	"context"
+	"net"
 	"net/netip"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,5 +92,51 @@ func TestFollowOpenAddress(t *testing.T) {
 	r.followClosed(d)
 	if len(f.opens) != 0 || len(f.out) != 1 {
 		t.Fatalf("%d held, %+v", len(f.opens), f.out)
+	}
+}
+
+// A mount or unit that changed while the files were written is not in them:
+// it comes after the mark (before it, the reader would look for it there).
+func TestFollowChangedInFlush(t *testing.T) {
+	r := &Recorder{follow: newFollower(), byPID: map[int]*procEntry{}, evProcs: map[procKey]*evProc{}, evByPID: map[int]procKey{}}
+	r.mounts, r.units = &mountWatch{}, &unitWatch{}
+	sock := filepath.Join(t.TempDir(), "s")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := (&live.Server{Hub: r.Hub(), Logf: t.Logf}).HTTPServer()
+	go srv.Serve(l)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	s, err := live.Follow(ctx, sock, []string{"mount", "unit"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now().UnixMilli()
+	change := func(name string) {
+		r.mounts.pending = append(r.mounts.pending, store.MountEvent{TS: now, Action: "mount", Point: "/" + name})
+		r.units.evs = append(r.units.evs, live.Event{TS: now, Kind: "unit", Exact: true, Detail: name})
+	}
+	change("before")
+	r.followRest(nil)
+	change("during")
+	r.followFlushed()
+	r.followRest(nil)
+	var got []string
+	for len(got) < 5 {
+		e, err := s.Next()
+		if err != nil {
+			t.Fatalf("%v after %q", err, got)
+		}
+		if e.Kind != live.KindHello {
+			got = append(got, e.Kind+" "+strings.Fields(e.Detail + " -")[0])
+		}
+	}
+	want := []string{"mount /before", "unit before", live.KindFlushed + " -", "mount /during", "unit during"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

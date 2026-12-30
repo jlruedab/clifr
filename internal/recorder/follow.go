@@ -257,8 +257,21 @@ func (f *follower) mounts(ms []store.MountEvent) {
 }
 
 // followRest sends what is published, with the starts and connections held
-// long enough and a sample's own rows (b; nil between samples).
+// long enough, and a sample's own rows (b) or, between samples (nil), the
+// mounts and units that changed since.
 func (r *Recorder) followRest(b *store.Batch) {
+	if b == nil && r.follow.on() { // a sample has taken them
+		if r.mounts != nil {
+			r.follow.mounts(r.mounts.fresh())
+		}
+		if r.units != nil {
+			r.follow.add(r.units.takeEvents())
+		}
+	}
+	r.followSend(b)
+}
+
+func (r *Recorder) followSend(b *store.Batch) {
 	f := &r.follow
 	if !f.on() {
 		if !f.endedAt.IsZero() || len(f.starts)+len(f.opens)+len(f.out) > 0 { // the last reader left
@@ -268,14 +281,6 @@ func (r *Recorder) followRest(b *store.Batch) {
 			f.endedAt = time.Time{}
 		}
 		return
-	}
-	if b == nil { // a sample has taken them
-		if r.mounts != nil {
-			f.mounts(r.mounts.fresh())
-		}
-		if r.units != nil {
-			f.add(r.units.takeEvents())
-		}
 	}
 	now := time.Now()
 	for k, h := range f.starts {
@@ -315,7 +320,9 @@ func (r *Recorder) followFlushed() {
 	for id := range f.opens { // in the files already, if they have an address
 		f.releaseOpen(r, id)
 	}
-	r.followRest(nil)
+	// Not followRest: mounts and units that changed while the files were
+	// written are not in them, and go after the mark.
+	r.followSend(nil)
 	var notYet []live.Event
 	for key, ep := range r.evProcs {
 		if _, held := f.starts[key]; !held && ep.exit == 0 {
