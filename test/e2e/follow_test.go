@@ -179,10 +179,12 @@ func TestFollow(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond) // a second is what an event takes at most
 
 	// The flood: 4 x "true" as fast as they go, one reader stopped.
+	// 64,000 events: more than its queue in clifrd (32,768) and the socket's
+	// buffers hold (40,000 once fitted, on Ubuntu 22.04).
 	stopped := follow("stopped", "events -f")
 	time.Sleep(500 * time.Millisecond)
 	stopped.cmd.Process.Signal(syscall.SIGSTOP)
-	flood := exec.Command("sh", "-c", `for i in 1 2 3 4; do (n=0; while [ $n -lt 5000 ]; do /bin/true; n=$((n+1)); done) & done; wait`)
+	flood := exec.Command("sh", "-c", `for i in 1 2 3 4; do (n=0; while [ $n -lt 8000 ]; do /bin/true; n=$((n+1)); done) & done; wait`)
 	if err := flood.Run(); err != nil {
 		t.Fatal(err)
 	}

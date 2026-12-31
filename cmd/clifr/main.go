@@ -430,6 +430,19 @@ func timeFromEnv(g *globals, fs *flag.FlagSet) error {
 	return nil
 }
 
+// setZone makes --tz (CLIFR_TZ) the zone times are read and printed in.
+func setZone(g *globals) error {
+	if g.tz == "" {
+		return nil
+	}
+	loc, err := time.LoadLocation(g.tz)
+	if err != nil {
+		return usageError{fmt.Errorf("--tz: %v", err)}
+	}
+	time.Local = loc
+	return nil
+}
+
 // resolve turns --at/--since/--until into a window and prints it on stderr.
 func resolve(g *globals, need bool) (query.Window, error) {
 	switch len(g.ats) {
@@ -439,12 +452,8 @@ func resolve(g *globals, need bool) (query.Window, error) {
 	default:
 		return query.Window{}, usageError{errors.New("--at given more than once; to compare two moments: clifr diff --at A --at B \"COMMAND\"")}
 	}
-	if g.tz != "" {
-		loc, err := time.LoadLocation(g.tz)
-		if err != nil {
-			return query.Window{}, usageError{fmt.Errorf("--tz: %v", err)}
-		}
-		time.Local = loc
+	if err := setZone(g); err != nil {
+		return query.Window{}, err
 	}
 	now := time.Now()
 	parse := func(name, s string) (int64, error) {
@@ -743,6 +752,9 @@ func runSub(g *globals, sub string, args []string) error {
 	}
 	if len(args) > 0 && sub != "export" {
 		return usageError{fmt.Errorf("%s: unexpected argument %q", sub, args[0])}
+	}
+	if err := setZone(g); err != nil {
+		return err
 	}
 	if g.integrity {
 		if g.host != "" {
