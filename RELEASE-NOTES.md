@@ -1,16 +1,56 @@
 # Release notes
 
-## Unreleased (0.7.0)
+## clifr 0.7.0 (pre-release), 2026-12
+
+The present as well as the past: `clifr --now` shows the system as it is, `clifr events --follow` prints events as they happen. And a much cheaper hourly merge.
+
+### Install or upgrade from the repository
+
+apt, dnf and zypper bring this version to everyone who set up the [repository](https://github.com/jlruedab/clifr/blob/master/install.md#from-the-repository). The recording and `/etc/clifr/clifrd.yml` stay.
+
+### Downloads
+
+| File | What |
+|---|---|
+| x86_64: [`clifrd_0.7.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifrd_0.7.0_amd64.deb), [`clifrd-0.7.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifrd-0.7.0-1.x86_64.rpm)<br>arm64: [`clifrd_0.7.0_arm64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifrd_0.7.0_arm64.deb), [`clifrd-0.7.0-1.aarch64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifrd-0.7.0-1.aarch64.rpm) | the recorder: a static Go binary, the systemd unit, the sos plugin |
+| x86_64: [`clifr_0.7.0_amd64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifr_0.7.0_amd64.deb), [`clifr-0.7.0-1.x86_64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifr-0.7.0-1.x86_64.rpm)<br>arm64: [`clifr_0.7.0_arm64.deb`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifr_0.7.0_arm64.deb), [`clifr-0.7.0-1.aarch64.rpm`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/clifr-0.7.0-1.aarch64.rpm) | the query tool (needs glibc 2.28 or later) |
+| [`SHA256SUMS`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/SHA256SUMS), [`SHA256SUMS.asc`](https://github.com/jlruedab/clifr/releases/download/v0.7.0/SHA256SUMS.asc) | checksums, and their signature |
+
+Check the download before installing, with the same release key as before ([`KEYS`](https://raw.githubusercontent.com/jlruedab/clifr/v0.7.0/KEYS), fingerprint `2AD0 6804 EA2D 2396 1971  79AC 6336 C307 D721 2C5F`):
+
+```sh
+gpg --import KEYS                       # once: the release key, from the repository
+gpg --verify SHA256SUMS.asc SHA256SUMS  # must say "Good signature"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+### Upgrading from 0.6.1
+
+```sh
+sudo apt install ./clifrd_0.7.0_amd64.deb ./clifr_0.7.0_amd64.deb       # Debian, Ubuntu
+sudo dnf install ./clifrd-0.7.0-1.x86_64.rpm ./clifr-0.7.0-1.x86_64.rpm  # RHEL, Rocky, Alma
+sudo zypper install --allow-unsigned-rpm ./clifrd-0.7.0-1.x86_64.rpm ./clifr-0.7.0-1.x86_64.rpm  # openSUSE
+```
+
+- The recording's format is the same (schema 21): 0.6.0, 0.6.1 and 0.7.0 read each other's recordings.
+- clifrd's service now has a local socket for `--now` and `--follow`, `/run/clifr/live.sock` (root and the `clifr` group). It opens no network port. `live_socket: off` in `clifrd.yml` turns it off; remove that line before going back to 0.6.1 or older, which refuses settings it does not know.
+- If you changed `/etc/clifr/clifrd.yml`, apt asks what to do with it, as the packaged file has a new comment: keep yours. dnf and zypper keep it by themselves.
+- `clifr events` prints more lines than before: see `unit` below.
+- From 0.5.0 or older, read "Upgrading" of 0.6.0 (and of the versions after yours) below first. The versions between need not be installed.
+- Tested in virtual machines with Rocky Linux 8, AlmaLinux 9 and 10, Ubuntu 22.04 and 24.04, Debian 13, openSUSE Leap 16 and Tumbleweed (x86_64): the upgrade from 0.6.1, back to it and again; the service, the eBPF self-test in three modes, the end-to-end test and the ground truth (43 of 43 checks in each). Also the direct upgrade from 0.1.0 (Rocky Linux 8) and from 0.4.0 (AlmaLinux 9): the older part of the recording gives the same answers after the upgrade's hour is merged.
+
+### What's new
 
 - **`clifr --now "COMMAND"`** shows the present: clifrd takes a sample, writes it to disk at once and clifr shows it. Every recorded command that takes a moment works, and `--now --since T` is a range that ends now. On the recorded host only, as root or a member of the `clifr` group; at most one sample every 10 s. See the user guide, "Time".
 - **`clifr events --follow`** prints events as they happen: process starts and exits, OOM kills, mounts, systemd units, clifrd's warnings, and TCP connections with `--type tcp`. `--since T` prints the past first and goes on without a gap. Same place and same users as `--now`.
 - `clifr events` has two new types. `unit` (systemd units that change state) is shown by default, so `events` prints more lines than in 0.6: `--type` selects. `tcp` (connections opened and closed) is shown only with `--type tcp`.
 - The hourly merge of the recording's files takes about a tenth of the CPU it took, and clifrd's CPU guard leaves out most of the memory cleanup that the merge causes.
-- Fixed: a process could be recorded twice, the first time without its end: when it ended while clifrd was taking a sample, when a busy machine delivered its exit late, or when two of its threads ended together. Rare: 13 of 9,651 in a test where a process ended every 5 ms.
-- Fixed: after an upgrade from an older clifrd that records less, above all 0.1.0, the hour of the upgrade was merged with 0 for what the older version had not recorded: `iotop` showed no I/O in that hour, `atop` no idle threads, and the lines that say so were gone. Such an hour now keeps its separate files until it expires. An hour already merged this way by an earlier upgrade stays as it is.
-- Fixed: `clifr info` and `clifr verify` ignored `--tz` and `CLIFR_TZ`.
-- Fixed: `events` left out the exit of a process whose parent had not collected it yet (a zombie), and `life` showed it as still running.
-- clifrd's service now has a local socket for `--now` and `--follow`, `/run/clifr/live.sock` (root and the `clifr` group). It opens no network port. `live_socket: off` in `clifrd.yml` turns it off; remove that line before going back to 0.6.1 or older, which refuses settings it does not know.
+
+**Fixed:**
+- After an upgrade from an older clifrd that records less, above all 0.1.0, the hour of the upgrade was merged with 0 for what the older version had not recorded: `iotop` showed no I/O in that hour, `atop` no idle threads, and the lines that say so were gone. Such an hour now keeps its separate files until it expires. An hour already merged this way by an earlier upgrade stays as it is.
+- A process could be recorded twice, the first time without its end: when it ended while clifrd was taking a sample, when a busy machine delivered its exit late, or when two of its threads ended together. Rare: 13 of 9,651 in a test where a process ended every 5 ms.
+- `events` left out the exit of a process whose parent had not collected it yet (a zombie), and `life` showed it as still running.
+- `clifr info` and `clifr verify` ignored `--tz` and `CLIFR_TZ`.
 
 ## clifr 0.6.1 (pre-release), 2026-12
 

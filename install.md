@@ -107,13 +107,13 @@ packaging/build.sh                         # or: DOCKER="sudo docker" packaging/
 ls dist/
 ```
 
-`dist/` then holds eight files: a `.deb` and an `.rpm` of each program for x86_64 (`amd64`, `x86_64` in the names) and for arm64 (`arm64`, `aarch64`). Built at a release tag (`git checkout v0.6.1`), they carry that version (`clifrd_0.6.1_amd64.deb`, `clifrd-0.6.1-1.x86_64.rpm`). Otherwise the version is a snapshot of the next release, taken from the last git commit: its time in UTC (date and time to the second), then its hash, so a package built from a later commit always installs as an upgrade, and the release itself as an upgrade of its snapshots:
+`dist/` then holds eight files: a `.deb` and an `.rpm` of each program for x86_64 (`amd64`, `x86_64` in the names) and for arm64 (`arm64`, `aarch64`). Built at a release tag (`git checkout v0.7.0`), they carry that version (`clifrd_0.7.0_amd64.deb`, `clifrd-0.7.0-1.x86_64.rpm`). Otherwise the version is a snapshot of the next release, taken from the last git commit: its time in UTC (date and time to the second), then its hash, so a package built from a later commit always installs as an upgrade, and the release itself as an upgrade of its snapshots:
 
 ```
-clifr_0.6.1~git20261105.142233.6f30dcebea9e_amd64.deb
-clifrd_0.6.1~git20261105.142233.6f30dcebea9e_amd64.deb
-clifr-0.6.1-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
-clifrd-0.6.1-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
+clifr_0.7.0~git20261105.142233.6f30dcebea9e_amd64.deb
+clifrd_0.7.0~git20261105.142233.6f30dcebea9e_amd64.deb
+clifr-0.7.0-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
+clifrd-0.7.0-0.git20261105.142233.6f30dcebea9e.x86_64.rpm
 ```
 
 Copy the two files for your distribution and architecture to the host (`uname -m`: `x86_64` or `aarch64`).

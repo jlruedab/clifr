@@ -25,7 +25,7 @@ if [ -n "$tag" ] && [ -n "${VERSION:-}" ] && [ "$VERSION" != "${tag#v}" ]; then
 	exit 1
 fi
 VERSION=${VERSION:-${tag#v}}
-VERSION=${VERSION:-0.6.1}
+VERSION=${VERSION:-0.7.0}
 DOCKER=${DOCKER:-docker}
 ARCHES=${ARCHES:-amd64 arm64}
 for a in $ARCHES; do
