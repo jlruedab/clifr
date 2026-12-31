@@ -277,6 +277,7 @@ type Store struct {
 	ilog            *integrityLog          // checksums of the files written (integrity.go)
 	protect         *protector
 	merged          map[string]bool // parts in their hour file that could not be deleted (compact)
+	kept            map[string]bool // table-hours not merged: files of an older clifrd (keepParts)
 	textBytes       int64           // command lines and paths written since the last flush (FlushBytes)
 	unknown         int             // updates/closes for ids this run does not hold
 
@@ -1117,7 +1118,7 @@ func (s *Store) maintain() {
 
 // compact merges the files of every hour that ended before current into
 // <HH>.parquet (including an earlier hour file, if any), calling done after
-// each table-hour.
+// each table-hour. Hours with files of an older clifrd stay (keepParts).
 func (s *Store) compact(current time.Time, done func()) error {
 	var errs []error
 	groups := map[string][]hourFile{}
@@ -1146,6 +1147,9 @@ func (s *Store) compact(current time.Time, done func()) error {
 		}
 		if s.ctx.Err() != nil || s.opt.Busy != nil && s.opt.Busy() {
 			return errors.Join(errs...)
+		}
+		if s.keepParts(k, g) {
+			continue
 		}
 		var paths []string
 		for _, h := range g {
