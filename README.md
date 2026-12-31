@@ -342,7 +342,7 @@ and has not been tested:
    runners (Ubuntu 22.04 and 24.04, kernels 6.8 and 7.0, 2026-12-27), the unit
    tests, `--test-ebpf` in all three modes and the end-to-end test pass. The
    arm64 packages are tested in an emulated Ubuntu 24.04 VM and, without
-   the service, in Rocky Linux 8 (2026-12-28); not tested there: the ground truth, long recordings
+   the service, in Rocky Linux 8 (2026-12-28 and, 0.7.0, 2026-12-31); not tested there: the ground truth, long recordings
    and cost. Raspberry Pi OS (Trixie, kernel 6.18, 2026-12-27, in QEMU, without
    systemd): its kernel has neither BTF nor the proc connector, so clifrd only
    samples: processes and connections that live between two samples are missed.

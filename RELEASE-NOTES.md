@@ -38,6 +38,7 @@ sudo zypper install --allow-unsigned-rpm ./clifrd-0.7.0-1.x86_64.rpm ./clifr-0.7
 - `clifr events` prints more lines than before: see `unit` below.
 - From 0.5.0 or older, read "Upgrading" of 0.6.0 (and of the versions after yours) below first. The versions between need not be installed.
 - Tested in virtual machines with Rocky Linux 8, AlmaLinux 9 and 10, Ubuntu 22.04 and 24.04, Debian 13, openSUSE Leap 16 and Tumbleweed (x86_64): the upgrade from 0.6.1, back to it and again; the service, the eBPF self-test in three modes, the end-to-end test and the ground truth (43 of 43 checks in each). Also the direct upgrade from 0.1.0 (Rocky Linux 8) and from 0.4.0 (AlmaLinux 9): the older part of the recording gives the same answers after the upgrade's hour is merged.
+- The arm64 packages: the upgrade from 0.6.1, the service, `--now`, `events --follow` and the eBPF self-test in three modes in an emulated Ubuntu 24.04 VM; installed in Rocky Linux 8, without the service. Not tested on arm64: the ground truth, long recordings and the cost.
 
 ### What's new
 
